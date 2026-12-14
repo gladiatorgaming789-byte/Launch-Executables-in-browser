@@ -20,6 +20,7 @@ There is no local server, companion executable, browser extension, account, or i
 - A local WebAssembly runner using an isolated Web Worker.
 - A restricted WASI Preview 1 command-line environment.
 - A persistent virtual `/work` filesystem for WASI programs.
+- An in-app filesystem test suite covering preopens, directory creation, file I/O, seeking, metadata, directory listing, path traversal protection, and deletion.
 - Import files into `/work`, export them, or remove them through the runtime UI.
 - Program-created and modified virtual files are saved back to IndexedDB when the module exits normally.
 - Execution time limits and a Stop control to terminate a running worker.
@@ -47,7 +48,7 @@ Changes are saved when the program exits or fails in a way that returns control 
 
 Many WebAssembly files—especially browser-oriented Emscripten modules—will therefore not run in this first version. The runtime expects a command-line WASI Preview 1 module that exports `_start` or `main`.
 
-To run a module, import a `.wasm` file and select **Run** in the library, or open **WASM Runtime** and choose the file there. The runtime includes a **Run built-in demo** smoke test that prints a message through WASI stdout.
+To run a module, import a `.wasm` file and select **Run** in the library, or open **WASM Runtime** and choose the file there. The runtime includes a **Run built-in demo** smoke test that prints a message through WASI stdout. Use **Run filesystem tests** in the runtime to execute the built-in host compatibility checks. Tests run against a fresh temporary virtual disk and do not alter the files saved in your `/work` directory.
 
 ## Important: native executable limitations
 

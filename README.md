@@ -32,7 +32,7 @@ The runtime implements a deliberately limited subset of WASI Preview 1:
 
 - Standard output and standard error through `fd_write`.
 - Standard input as immediate end-of-file through `fd_read`.
-- Empty argument and environment lists.
+- Configurable command-line arguments and environment variables through `args_sizes_get`, `args_get`, `environ_sizes_get`, and `environ_get`. The module filename is supplied as `argv[0]`.
 - Clock and random number calls.
 - Standard stream and file descriptor metadata.
 - File read/write, seek, tell, close, sync, and basic file stat operations.
@@ -48,7 +48,7 @@ Changes are saved when the program exits or fails in a way that returns control 
 
 Many WebAssembly files—especially browser-oriented Emscripten modules—will therefore not run in this first version. The runtime expects a command-line WASI Preview 1 module that exports `_start` or `main`.
 
-To run a module, import a `.wasm` file and select **Run** in the library, or open **WASM Runtime** and choose the file there. The runtime includes a **Run built-in demo** smoke test that prints a message through WASI stdout. Use **Run filesystem tests** in the runtime to execute the built-in host compatibility checks. The eight WASI host tests run against a fresh temporary virtual disk. A separate IndexedDB probe writes and verifies one temporary record, then deletes it. Neither part alters the files saved in your `/work` directory.
+To run a module, import a `.wasm` file and select **Run** in the library, or open **WASM Runtime** and choose the file there. In the runtime, set optional command-line arguments (one per line) and environment variables (`KEY=VALUE`, one per line) before running. The selected module filename is passed as `argv[0]`. The runtime includes a **Run built-in demo** smoke test that prints a message through WASI stdout. Use **Run filesystem tests** in the runtime to execute the built-in host compatibility checks. The eight WASI host tests run against a fresh temporary virtual disk. A separate IndexedDB probe writes and verifies one temporary record, then deletes it. Neither part alters the files saved in your `/work` directory.
 
 ## Important: native executable limitations
 

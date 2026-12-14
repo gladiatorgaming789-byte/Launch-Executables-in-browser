@@ -184,7 +184,7 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
     $("#wasmTimeout").onchange=e=>state.wasmTimeoutMs=Math.max(5000,Math.min(120000,Number(e.target.value)||30000));
   }
   function runWasmDemo() {
-    const encoded="AGFzbQEAAAABDAJgAABgBH9/f38BfwIjARZ3YXNpX3NuYXBzaG90X3ByZXZpZXcxCGZkX3dyaXRlAAEDAgEABQMBAAEHEwIGbWVtb3J5AgAGX3N0YXJ0AAEKDwENAEEBQQBBAUEIEAAaCwspAQBBAAsjEAAAABsAAABIZWxsbyBmcm9tIExhdW5jaEJveCBXQVNJIQo=";
+    const encoded="AGFzbQEAAAABDAJgAABgBH9/f38BfwIjARZ3YXNpX3NuYXBzaG90X3ByZXZpZXcxCGZkX3dyaXRlAAEDAgEABQMBAAEHEwIGbWVtb3J5AgAGX3N0YXJ0AAEKDwENAEEBQQBBAUEIEAAaCwspAQBBAAsjCAAAABsAAABIZWxsbyBmcm9tIExhdW5jaEJveCBXQVNJIQo=";
     const raw=atob(encoded),data=Uint8Array.from(raw,c=>c.charCodeAt(0));
     stopWasmRunner("Loading built-in test module…");
     state.wasmFile={name:"LaunchBox-Hello-WASI.wasm",blob:new Blob([data],{type:"application/wasm"})};

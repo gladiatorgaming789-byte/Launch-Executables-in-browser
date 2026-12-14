@@ -124,7 +124,7 @@ The PE32 guest now resolves a small allowlist of imports from `KERNEL32.dll` and
 - `GetStdHandle` — returns synthetic stdin/stdout/stderr handle values.
 - `WriteFile` — captures synchronous writes to the synthetic stdout/stderr handles. Writes are limited to 1 MiB per call and 1 MiB total output; no host files or operating-system handles are exposed.
 
-The CPU now supports indirect `CALL r/m32` and `JMP r/m32` for IAT dispatch. The resolver reports supported and unsupported imports; unsupported DLLs, names, and ordinals are represented by failure thunks and produce a descriptive guest error if called. This is not Wine, does not load DLLs, and does not provide CRT startup, a TEB/PEB, process arguments, GUI APIs, or general Windows compatibility. An EXE that imports other functions or executes unsupported instructions will still stop. The built-in suite currently has 33 checks, including import resolution, explicit unsupported-import behavior, `ExitProcess`, a synthetic console write, and process-parameter/API checks.
+The CPU now supports indirect `CALL r/m32` and `JMP r/m32` for IAT dispatch. The resolver reports supported and unsupported imports; unsupported DLLs, names, and ordinals are represented by failure thunks and produce a descriptive guest error if called. This is not Wine, does not load DLLs, and does not provide CRT startup, a TEB/PEB, process arguments, GUI APIs, or general Windows compatibility. An EXE that imports other functions or executes unsupported instructions will still stop. The built-in suite currently has 38 checks, including import resolution, explicit unsupported-import behavior, `ExitProcess`, a synthetic console write, process-parameter APIs, startup structures, and environment lookup.
 
 
 ### Guest process heap and initial heap APIs
@@ -151,4 +151,11 @@ The initial process API allowlist additionally includes:
 - `GetModuleHandleA/W` — recognizes the current executable module only.
 - `GetModuleFileNameA/W` — copies the current executable filename into a guest buffer.
 
-This is deliberately not a complete Windows process environment. It does not create a PEB/TEB, populate Windows startup structures, load DLLs, implement the C runtime, or provide the many APIs a normal CRT expects. The ANSI APIs use a simplified byte encoding rather than reproducing every Windows system code page. The new argument/environment fields make the tiny supported guest programs configurable; they do not make ordinary Windows applications generally runnable.
+The guest also initializes bounded 32-bit `STARTUPINFOA` and `STARTUPINFOW` templates with synthetic standard handles. `GetStartupInfoA/W` copies the appropriate structure to guest memory. Additional process APIs include `GetEnvironmentVariableA/W`, `GetCurrentProcess`, `GetCurrentThread`, `GetCurrentProcessId`, `GetCurrentThreadId`, and a fixed compatibility value from `GetVersion`. Process and thread handles/IDs are synthetic guest identifiers, not host handles.
+
+This is deliberately not a complete Windows process environment. It does not create a PEB/TEB, a Windows loader data table, TLS, DLL loading, full process parameter structures, or the many APIs a normal CRT expects. The ANSI APIs use a simplified UTF-8 byte encoding rather than reproducing every Windows system code page. The ANSI APIs use a simplified byte encoding rather than reproducing every Windows system code page. The new argument/environment fields make the tiny supported guest programs configurable; they do not make ordinary Windows applications generally runnable.
+
+
+### Startup API scope
+
+The startup-info structures are intentionally minimal: only the size, standard-handle flag, and synthetic stdin/stdout/stderr handles are initialized; all other fields remain zero. The environment-variable lookup functions support read-only lookup of the explicitly supplied guest environment. They do not mutate the environment. Process/thread pseudo-handles and IDs are stable only within the synthetic guest model. These APIs are useful foundations for later CRT work, but they do not constitute Windows process startup or make normal compiled applications compatible.

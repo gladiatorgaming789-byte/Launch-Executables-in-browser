@@ -330,7 +330,7 @@ function runFilesystemTests(){
   });
   result("Create, write, seek, and read a file",()=>{
     const p=path(640,"__launchbox_test__/sample.txt");
-    assert(wasi.path_open(3,0,p.ptr,p.len,OF.CREAT,RIGHT.FD_READ|RIGHT.FD_WRITE,0n,0,164)===0,"file creation failed");
+    assert(wasi.path_open(3,0,p.ptr,p.len,OF.CREAT,RIGHT.FD_READ|RIGHT.FD_WRITE|RIGHT.FD_SEEK|RIGHT.FD_TELL|RIGHT.FD_FILESTAT_GET,0n,0,164)===0,"file creation failed");
     const fd=view().getUint32(164,true);
     const payload="LaunchBox WASI filesystem test";
     const payloadLen=put(2048,payload);
@@ -350,7 +350,7 @@ function runFilesystemTests(){
     const p=path(640,"__launchbox_test__/sample.txt");
     assert(wasi.path_filestat_get(3,0,p.ptr,p.len,256)===0,"path_filestat_get failed");
     assert(view().getBigUint64(288,true)===30n,"file size in path stat is incorrect");
-    assert(wasi.path_open(3,0,p.ptr,p.len,0,RIGHT.FD_READ,0n,0,164)===0,"read-only open failed");
+    assert(wasi.path_open(3,0,p.ptr,p.len,0,RIGHT.FD_READ|RIGHT.FD_FILESTAT_GET,0n,0,164)===0,"read-only open failed");
     const fd=view().getUint32(164,true);
     assert(wasi.fd_filestat_get(fd,256)===0,"fd_filestat_get failed");
     assert(view().getBigUint64(288,true)===30n,"file size in fd stat is incorrect");
@@ -415,7 +415,7 @@ function runFilesystemTests(){
     assert(wasi.fd_seek(readOnly,0n,0,168)===E.ACCES,"seek without FD_SEEK was not denied");
     assert(wasi.fd_tell(readOnly,192)===E.ACCES,"tell without FD_TELL was not denied");
     assert(wasi.fd_close(readOnly)===0,"read-only descriptor close failed");
-    const dir=path(640,"__rights_dir__");
+    const dir=path(680,"__rights_dir__");
     assert(wasi.path_create_directory(3,dir.ptr,dir.len)===0,"rights test directory creation failed");
     assert(wasi.path_open(3,0,dir.ptr,dir.len,OF.DIRECTORY,RIGHT.FD_READDIR,0n,0,164)===0,"restricted directory open failed");
     const restrictedDir=view().getUint32(164,true);

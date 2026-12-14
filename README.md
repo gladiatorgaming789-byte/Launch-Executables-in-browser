@@ -159,3 +159,10 @@ This is deliberately not a complete Windows process environment. It does not cre
 ### Startup API scope
 
 The startup-info structures are intentionally minimal: only the size, standard-handle flag, and synthetic stdin/stdout/stderr handles are initialized; all other fields remain zero. The environment-variable lookup functions support read-only lookup of the explicitly supplied guest environment. They do not mutate the environment. Process/thread pseudo-handles and IDs are stable only within the synthetic guest model. These APIs are useful foundations for later CRT work, but they do not constitute Windows process startup or make normal compiled applications compatible.
+
+
+### Synthetic Windows loader structures
+
+The PE32 guest now constructs a deliberately minimal x86 loader environment for the main executable: a synthetic TEB with its self pointer and PEB pointer, a PEB with image-base and loader-data pointers, and a `PEB_LDR_DATA` in-load-order circular list containing one `LDR_DATA_TABLE_ENTRY` for the executable. The loader entry includes the mapped image base, entry point, image size, and UTF-16 full/base module-name descriptors. These structures are guest memory only and are initialized before the entry point runs.
+
+This is a structural foundation, not a complete NT process environment. The list contains only the main executable; there are no DLL modules, loader synchronization, activation contexts, a complete `RTL_USER_PROCESS_PARAMETERS`, TLS slots or callbacks, or FS-segment-based TEB access in the current CPU. In particular, the structures must not be treated as evidence that ordinary Windows CRT startup or arbitrary EXEs are compatible. A focused self-test checks TEB/PEB pointers, loader-list circular links, image metadata, and the module-name string.

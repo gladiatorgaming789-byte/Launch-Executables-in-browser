@@ -121,10 +121,13 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
     let added=0;
     for(const file of incoming){
       if(!file||!file.name)continue;
+      if(file.size>64*1024*1024){toast("A virtual file exceeds the 64 MB per-file limit and was skipped.");continue;}
       const relative=(file.webkitRelativePath||file.name).replace(/\\/g,"/").split("/").filter(Boolean);
       if(!relative.length||relative.some(p=>p==="."||p===".."||p.includes("\\0")))continue;
       const path="/work/"+relative.join("/");
       const buffer=await file.arrayBuffer();
+      const projected=Array.from(map.values()).reduce((sum,x)=>sum+(x.size||0),0)-(map.get(path)?.size||0)+buffer.byteLength;
+      if(projected>128*1024*1024){toast("The virtual disk has a 128 MB limit; remaining files were skipped.");break;}
       map.set(path,{path,blob:new Blob([buffer],{type:"application/octet-stream"}),size:buffer.byteLength,modified:Date.now()});added++;
     }
     try{await persistWasiFiles(Array.from(map.values()));toast("Imported "+added+" file"+(added===1?"":"s")+" into /work.");}
@@ -274,10 +277,10 @@ function fdstat(fd,ptr){const path=statFd(fd);if(path===null)return E.BADF;const
 function iovecs(ptr,count,fn){const d=view();if(count>4096)return E.INVAL;for(let i=0;i<count;i++){const p=d.getUint32(ptr+i*8,true),n=d.getUint32(ptr+i*8+4,true);fn(p,n,i);}return 0;}
 function pathArg(ptr,len){const p=readString(ptr,len);return p;}
 function fileBytes(path){return files.get(path)||new Uint8Array(0);}
-function saveFile(path,data){if(data.byteLength>64*1024*1024)throw new Error("Virtual file exceeds the 64 MB per-file limit.");files.set(path,data);}
+function saveFile(path,data){if(data.byteLength>64*1024*1024)throw new Error("Virtual file exceeds the 64 MB per-file limit.");let total=data.byteLength;for(const [key,value] of files)if(key!==path)total+=value.byteLength;if(total>128*1024*1024)throw new Error("Virtual disk exceeds the 128 MB total limit.");files.set(path,data);}
 function wasiCall(fn){try{return fn();}catch(e){send("warning",{message:e.message||String(e)});return E.INVAL;}}
 const wasi={
-fd_write(fd,iovs,count,written){return wasiCall(()=>{if(fd!==1&&fd!==2&&!fds.has(fd))return E.BADF;const d=view();let total=0;let chunks=[];iovecs(iovs,count,(p,n)=>{const a=u8(p,n);total+=n;if(fd===1||fd===2)chunks.push(decoder.decode(a));else chunks.push(a.slice());});if(fd===1||fd===2){send("output",{stream:fd===2?"stderr":"stdout",text:chunks.join("")});}else{const x=fds.get(fd);let old=fileBytes(x.path),incomingLength=chunks.reduce((a,b)=>a+b.length,0),start=x.append?old.length:x.offset,end=start+incomingLength;if(end>64*1024*1024)return E.INVAL;const next=new Uint8Array(Math.max(old.length,end));next.set(old);let pos=start;for(const c of chunks){next.set(c,pos);pos+=c.length;}saveFile(x.path,next);x.offset=end;}d.setUint32(written,total,true);return 0;});},
+fd_write(fd,iovs,count,written){return wasiCall(()=>{if(fd!==1&&fd!==2&&!fds.has(fd))return E.BADF;if(fd!==1&&fd!==2&&!fds.get(fd).write)return E.BADF;const d=view();let total=0;let chunks=[];iovecs(iovs,count,(p,n)=>{const a=u8(p,n);total+=n;if(fd===1||fd===2)chunks.push(decoder.decode(a));else chunks.push(a.slice());});if(fd===1||fd===2){send("output",{stream:fd===2?"stderr":"stdout",text:chunks.join("")});}else{const x=fds.get(fd);let old=fileBytes(x.path),incomingLength=chunks.reduce((a,b)=>a+b.length,0),start=x.append?old.length:x.offset,end=start+incomingLength;if(end>64*1024*1024)return E.INVAL;const next=new Uint8Array(Math.max(old.length,end));next.set(old);let pos=start;for(const c of chunks){next.set(c,pos);pos+=c.length;}saveFile(x.path,next);x.offset=end;}d.setUint32(written,total,true);return 0;});},
 fd_read(fd,iovs,count,read){return wasiCall(()=>{if(fd!==0&&!fds.has(fd))return E.BADF;const d=view();let total=0;if(fd===0){d.setUint32(read,0,true);return 0;}const x=fds.get(fd);if(!x.read)return E.BADF;const data=fileBytes(x.path);iovecs(iovs,count,(p,n)=>{const take=Math.min(n,Math.max(0,data.length-x.offset));u8(p,take).set(data.subarray(x.offset,x.offset+take));x.offset+=take;total+=take;});d.setUint32(read,total,true);return 0;});},
 args_sizes_get(argc,size){return wasiCall(()=>{const d=view();d.setUint32(argc,0,true);d.setUint32(size,0,true);return 0;});},args_get(){return 0;},
 environ_sizes_get(count,size){return wasiCall(()=>{const d=view();d.setUint32(count,0,true);d.setUint32(size,0,true);return 0;});},environ_get(){return 0;},

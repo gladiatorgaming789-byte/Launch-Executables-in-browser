@@ -16,7 +16,8 @@ There is no local server, companion executable, browser extension, account, or i
 - Import multiple local files or drag and drop them into the desktop.
 - Local executable library backed by IndexedDB when the browser allows it.
 - File signature inspection for Windows PE/MZ, Linux ELF, macOS Mach-O, and WebAssembly.
-- Basic platform and architecture identification.
+- Windows PE inspection: PE32/PE32+ bitness, CPU architecture, GUI/console subsystem, DLL-vs-EXE classification, entry point, image base, section names, build timestamp, .NET/CLR marker, and imported DLL names when the import table is valid.
+- Bounds-checked PE parsing that reports malformed/truncated headers instead of reading outside the imported file.
 - A local WebAssembly runner using an isolated Web Worker.
 - A restricted WASI Preview 1 command-line environment.
 - A persistent virtual `/work` filesystem for WASI programs.
@@ -63,11 +64,23 @@ That means:
 
 DOS emulation was investigated as a runtime target. Established DOSBox WebAssembly players such as js-dos explicitly require a hosted page and state that `file://` is unsupported. Their runtime loads additional worker and WebAssembly assets, which conflicts with LaunchBox's strict single-local-page/no-server requirement. DOS emulation is therefore not included rather than shipping a launcher that appears to work but fails when opened directly from disk.
 
-## Project direction
+## Windows EXE compatibility direction
 
-The intended approach is a browser desktop plus carefully scoped runtimes for formats that can run safely inside the browser without host installation. WASI support can be expanded with additional Preview 1 calls and compatibility tests. DOS emulation would require either relaxing the no-server constraint or engineering a specially embedded runtime that is verified to work from `file://`.
+Windows EXE support is now the primary development priority. The first compatibility target will be ordinary x86 PE32 Win32 applications, with console programs as the earliest execution milestone and simple GUI programs after that. PE32+ / x64 support is a later milestone, not an assumed capability.
 
-LaunchBox does **not** currently execute native Windows, Linux, macOS, or DOS binaries. It is not a Wine replacement or a universal operating-system emulator.
+The preferred architecture to investigate is **user-mode x86 execution plus a Windows API compatibility layer**. This avoids emulating an entire PC and avoids requiring a Windows disk image. The API layer would implement only the Win32 functions that supported applications actually need, and unsupported calls must fail clearly rather than being silently faked.
+
+Research indicates three useful reference approaches:
+
+- A WebAssembly-native x86/Win32 implementation such as [Berrry Wine](https://github.com/vgrichina/berrry-wine) demonstrates that a browser can execute selected unmodified legacy Windows programs without booting a Windows image. Its MIT license is attractive, but its substantial emulator/API implementation and legacy Windows target mean it is a reference and feasibility candidate—not an integration already adopted by LaunchBox.
+- [Boxedwine](https://github.com/danoon2/Boxedwine) with Wine demonstrates a more conventional CPU-emulator-plus-Wine architecture. Existing browser ports rely on a sizable runtime/root filesystem and commonly require a local HTTP server or separately fetched assets, which conflicts with LaunchBox's strict single-local-page, no-server, no-network design.
+- [SpecterCore](https://github.com/SnowLeopard-io/SpecterCore) demonstrates a direct PE loader, x86-to-WebAssembly JIT, and high-level Win32 API interception. It is an interesting architectural reference, but its early development status means it is not yet a proven drop-in runtime.
+
+LaunchBox's immediate step is to inspect PE files accurately before attempting execution. The File Details view now reports architecture, PE32/PE32+ format, subsystem, DLL status, entry point, image base, sections, timestamp, .NET marker, and imported DLL names where available. This metadata will guide compatibility decisions and help explain why a particular executable is not yet supported.
+
+The non-negotiable product constraint remains: one downloadable local website, opened directly from `file://`, with no server, companion executable, browser extension, installation, or runtime network fetch. Any eventual emulator must be bundled or embedded in a way that genuinely works under that constraint. Third-party code and assets will require license and provenance review before adoption.
+
+LaunchBox does **not yet execute native Windows, Linux, macOS, or DOS binaries**. PE inspection is not execution, and compatibility will be introduced in explicitly tested stages rather than advertised as universal Windows support.
 
 ## Privacy and safety
 

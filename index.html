@@ -270,6 +270,13 @@ function makePEWin32APIFixture(){
  w16(0x4c0,0);put(0x4c2,"GetStdHandle");w16(0x4e0,0);put(0x4e2,"WriteFile");
  return b;
 }
+function makePEErrorAPIFixture(){
+ const b=makePEWin32APIFixture(),v=new DataView(b.buffer),w32=(o,n)=>v.setUint32(o,n>>>0,true),w16=(o,n)=>v.setUint16(o,n,true);
+ w32(0x46c,0x1320);w32(0x470,0);w16(0x520,0);
+ for(let i=0;i<11;i++)b[0x522+i]="GetLastError".charCodeAt(i);
+ b[0x52e]=0;
+ return b;
+}
 function runTests(){
  const results=[];
  results.push(test("MOV immediate and register-to-register",()=>{const c=new X86CPU(Uint8Array.from([0xb8,0x78,0x56,0x34,0x12,0x89,0xc3]));const r=c.run();if(r.registers.EAX!==0x12345678||r.registers.EBX!==0x12345678)throw Error("Register values were incorrect.");return "EAX and EBX = 0x12345678";}));
@@ -301,6 +308,7 @@ function runTests(){
  results.push(test("Guest ExitProcess API call halts with the requested exit code",()=>{const b=makePEImportFixture();b.set([0x6a,42,0xff,0x15,0x80,0x12,0x40,0x00,0xb8,99,0,0,0,0xc3],0x200);const mapped=mapPE32(b,null),memory=preparePEGuest(mapped),imports=installPEImports(mapped,memory),r=new PEGuestCPU(memory,mapped,100,imports).run();if(r.exit!=="ExitProcess"||r.exitCode!==42||r.registers.EAX===99)throw Error("ExitProcess did not terminate guest execution correctly.");return "ExitProcess(42) halted before subsequent guest instructions";}));
  results.push(test("GetStdHandle and WriteFile capture bounded guest console output",()=>{const b=makePEWin32APIFixture(),code=[0x6a,0xf5,0xff,0x15,0x84,0x12,0x40,0x00,0x6a,0x00,0x68,0x00,0x10,0x00,0x70,0x6a,0x04,0x68,0x00,0x13,0x40,0x00,0x50,0xff,0x15,0x88,0x12,0x40,0x00,0xc3];b.set(code,0x200);b.set([72,105,33,10],0x500);const mapped=mapPE32(b,null),memory=preparePEGuest(mapped),imports=installPEImports(mapped,memory),r=new PEGuestCPU(memory,mapped,200,imports).run();if(r.output!=="Hi!\n"||r.outputBytes!==4||memory.read32(0x70001000)!==4||r.registers.EAX!==1)throw Error("WriteFile output, byte count, or BOOL result was incorrect: "+JSON.stringify(r));return "GetStdHandle(STD_OUTPUT_HANDLE) + WriteFile captured 4 bytes; byte count and BOOL verified";}));
  results.push(test("Unsupported imported API fails explicitly when called",()=>{const b=makePEImportFixture();b.set([0xff,0x15,0x84,0x12,0x40,0x00,0xc3],0x200);const mapped=mapPE32(b,null),memory=preparePEGuest(mapped),imports=installPEImports(mapped,memory);let ok=false;try{new PEGuestCPU(memory,mapped,100,imports).run()}catch(e){ok=/Unsupported Win32 import/.test(e.message)}if(!ok)throw Error("An unsupported ordinal import did not fail explicitly.");return "Unresolved ordinal import traps with a descriptive error";}));
+ results.push(test("GetLastError reports guest API failure state",()=>{const b=makePEErrorAPIFixture(),code=[0x6a,0x00,0x68,0x00,0x10,0x00,0x70,0x6a,0x00,0x68,0x00,0x13,0x40,0x00,0x6a,0x00,0xff,0x15,0x88,0x12,0x40,0x00,0xff,0x15,0x8c,0x12,0x40,0x00,0xc3];b.set(code,0x200);const mapped=mapPE32(b,null),memory=preparePEGuest(mapped),imports=installPEImports(mapped,memory),r=new PEGuestCPU(memory,mapped,300,imports).run();if(r.registers.EAX!==87||r.lastError!==87||imports.resolved!==4)throw Error("GetLastError did not return the preceding WriteFile error.");return "Invalid WriteFile handle set ERROR_INVALID_PARAMETER (87); GetLastError returned 87";}));
  results.push(test("Guest stack layout is reserved outside image",()=>{const m=mapPE32(makePEFixture(),0x400000);if(m.stack.size!==1024*1024||m.registers.ESP!==m.stack.top||m.stack.base<m.base+m.imageSize)throw Error("Guest stack layout is invalid.");return "1 MiB guest stack reserved; ESP initialized to stack top";}));
  return results;
 }

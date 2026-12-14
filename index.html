@@ -203,7 +203,7 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
     if(state.wasmWorker){state.wasmWorker.terminate();state.wasmWorker=null;}
     if(state.wasmWorkerUrl){URL.revokeObjectURL(state.wasmWorkerUrl);state.wasmWorkerUrl=null;}
     const status=$("#wasmStatus");if(status&&message)status.textContent=message;
-    const stop=$("#wasmStop");if(stop)stop.disabled=true;
+    const stop=$("#wasmStop");if(stop)stop.disabled=true;const testButton=$("#wasiTestRun");if(testButton)testButton.disabled=false;const run=$("#wasmRun");if(run)run.disabled=!state.wasmFile;
   }
   function openWasmRunner(id=null) {
     stopWasmRunner("Ready.");state.wasmFile=null;
@@ -215,13 +215,13 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
     const f=state.wasmFile;
     $("#windowBody").innerHTML=`<div class="toolbar"><button id="wasmBack">← Library</button><button id="wasmChoose">Choose .wasm file</button><button id="wasmDemo">Run built-in demo</button><span class="spacer"></span><label class="tiny muted">Execution limit <select id="wasmTimeout"><option value="10000">10 seconds</option><option value="30000">30 seconds</option><option value="60000">60 seconds</option><option value="120000">120 seconds</option></select></label></div>
       <div class="card"><h3>Selected module</h3><div id="wasmFileName" style="overflow-wrap:anywhere">${f?esc(f.name):"No WebAssembly module selected"}</div><p class="muted tiny" style="margin:7px 0 0">Runs locally in an isolated Web Worker. WASI programs receive access only to the virtual <code>/work</code> directory, never your real folders.</p></div>
-      <div class="section-title">Virtual disk · /work</div><div class="toolbar"><button id="wasiImport">＋ Import files to /work</button><button id="wasiClear" class="danger">Clear virtual disk</button><span class="muted tiny">Changes made by programs are saved locally in this browser profile.</span></div><div class="file-list" id="wasmFsList"></div>
+      <div class="section-title">Virtual disk · /work</div><div class="toolbar"><button id="wasiImport">＋ Import files to /work</button><button id="wasiClear" class="danger">Clear virtual disk</button><button id="wasiTestRun">🧪 Run filesystem tests</button><span class="muted tiny">Changes made by programs are saved locally in this browser profile.</span></div><div class="file-list" id="wasmFsList"></div><div id="wasiTestSummary" class="card tiny muted" style="margin-top:10px">Filesystem tests have not been run yet. Tests use a temporary isolated disk and do not modify your saved /work files.</div>
       <div class="toolbar" style="margin-top:14px"><button class="primary" id="wasmRun" ${f?"":"disabled"}>▶ Run module</button><button id="wasmStop" disabled>Stop</button><button id="wasmClear">Clear output</button><span class="spacer"></span><span id="wasmStatus" class="terminal-status">Ready.</span></div>
       <div class="terminal"><div class="terminal-head"><span class="terminal-lights"><i></i><i></i><i></i></span><span>WASM CONSOLE</span></div><pre id="wasmOutput" aria-live="polite">Output from the selected module will appear here.</pre></div>
       <div class="runtime-warning" style="margin-top:13px">This runtime supports a restricted WASI Preview 1 command-line environment and a sandboxed virtual /work disk. It does not expose your real filesystem, network, graphics, audio, sockets, or arbitrary operating-system calls. Unsupported imports are reported.</div>`;
     $("#windowFooter").textContent="WebAssembly runs inside the browser sandbox · no network requests";
     $("#wasmBack").onclick=()=>setView("library");$("#wasmChoose").onclick=()=>$("#wasmPicker").click();$("#wasmDemo").onclick=runWasmDemo;
-    $("#wasiImport").onclick=()=>$("#wasiFilePicker").click();$("#wasiClear").onclick=async()=>{if(!state.wasiFiles.length)return;try{await persistWasiFiles([]);renderWasmFiles();toast("Virtual /work disk cleared.");}catch(e){toast("Could not clear virtual disk.");}};renderWasmFiles();
+    $("#wasiImport").onclick=()=>$("#wasiFilePicker").click();$("#wasiTestRun").onclick=runWasiFilesystemTests;$("#wasiClear").onclick=async()=>{if(!state.wasiFiles.length)return;try{await persistWasiFiles([]);renderWasmFiles();toast("Virtual /work disk cleared.");}catch(e){toast("Could not clear virtual disk.");}};renderWasmFiles();
     $("#wasmRun").onclick=runWasmModule;$("#wasmStop").onclick=()=>stopWasmRunner("Stopped by user.");
     $("#wasmClear").onclick=()=>{$("#wasmOutput").textContent="";};
     $("#wasmTimeout").value=String(state.wasmTimeoutMs);
@@ -394,6 +394,52 @@ self.onmessage=async function(ev){try{
   const entry=instance.exports._start||instance.exports.main;if(typeof entry!=="function")throw new Error("No _start or main export was found; expected a command-line WASI program.");
   try{entry();send("done",{code:0,message:"Program finished normally.",fs:snapshot()});}catch(e){if(e&&Number.isInteger(e.__wasiExitCode))send("done",{code:e.__wasiExitCode,message:"Program exited with code "+e.__wasiExitCode+".",fs:snapshot()});else throw e;}
 }catch(e){send("error",{message:e&&e.message?e.message:String(e),fs:snapshot()});}};`;
+
+  async function runWasiFilesystemTests(){
+    if(state.wasmWorker)stopWasmRunner("Replacing current runtime task…");
+    const output=$("#wasmOutput"),status=$("#wasmStatus"),stop=$("#wasmStop"),run=$("#wasmRun"),button=$("#wasiTestRun"),summary=$("#wasiTestSummary");
+    stopWasmRunner("Preparing isolated filesystem tests…");
+    output.textContent="Starting WASI filesystem test suite…\n";
+    status.textContent="Running filesystem tests…";
+    button.disabled=true;stop.disabled=false;if(run)run.disabled=true;
+    let url=null,worker=null,finished=false;
+    const cleanup=(message)=>{
+      if(finished)return;finished=true;clearTimeout(state.wasmTimer);
+      if(worker)worker.terminate();if(state.wasmWorker===worker)state.wasmWorker=null;
+      if(url)URL.revokeObjectURL(url);if(state.wasmWorkerUrl===url)state.wasmWorkerUrl=null;
+      stop.disabled=true;button.disabled=false;if(run)run.disabled=!state.wasmFile;
+      if(message)status.textContent=message;
+    };
+    try{
+      url=URL.createObjectURL(new Blob([WASI_WORKER_SOURCE],{type:"text/javascript"}));
+      worker=new Worker(url);state.wasmWorker=worker;state.wasmWorkerUrl=url;
+      state.wasmTimer=setTimeout(()=>{cleanup("Filesystem test timed out; worker terminated.");output.textContent+="\n[FAIL] Test worker exceeded its 10-second limit.";summary.textContent="Test run timed out. No saved virtual disk data was changed.";},10000);
+      worker.onmessage=e=>{
+        const m=e.data||{};
+        if(m.type==="tests"){
+          const results=m.results||[],passed=results.filter(x=>x.passed).length,failed=results.length-passed;
+          output.textContent=results.map(x=>(x.passed?"[PASS] ":"[FAIL] ")+x.name+"\n       "+x.detail).join("\n");
+          summary.textContent=passed+"/"+results.length+" tests passed"+(failed?" · "+failed+" failed":" · all checks passed")+". Tests ran on a fresh temporary disk; your saved /work files were not modified.";
+        }else if(m.type==="done"){
+          cleanup(m.message||"Filesystem tests finished.");
+        }else if(m.type==="error"){
+          output.textContent+="\n[FAIL] "+(m.message||"Unknown test error.");
+          summary.textContent="The test worker reported an error. Your saved virtual disk was not modified.";
+          cleanup("Filesystem tests failed.");
+        }
+      };
+      worker.onerror=e=>{
+        output.textContent+="\n[FAIL] "+(e.message||"Filesystem test worker crashed.");
+        summary.textContent="The test worker crashed. Your saved virtual disk was not modified.";
+        cleanup("Filesystem test worker error.");
+      };
+      worker.postMessage({test:true});
+    }catch(e){
+      output.textContent+="\n[FAIL] "+(e&&e.message?e.message:String(e));
+      summary.textContent="Could not start the test worker.";
+      cleanup("Could not start filesystem tests.");
+    }
+  }
 
   async function runWasmModule() {
     if(!state.wasmFile||!state.wasmFile.blob){toast("Choose a .wasm file first.");return;}

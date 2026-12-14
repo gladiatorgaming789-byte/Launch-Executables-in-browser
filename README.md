@@ -79,6 +79,19 @@ Research indicates three useful reference approaches:
 
 LaunchBox's immediate step is to inspect PE files accurately before attempting execution. The File Details view now reports architecture, PE32/PE32+ format, subsystem, DLL status, entry point, image base, sections, timestamp, .NET marker, and imported DLL names where available. This metadata will guide compatibility decisions and help explain why a particular executable is not yet supported.
 
+### x86 CPU interpreter foundation
+
+LaunchBox now includes an early 32-bit x86 interpreter development harness, accessible from **Compatibility Center → Run x86 CPU self-tests**. It runs in a disposable Web Worker and currently exercises:
+
+- 32-bit general-purpose registers and immediate/register MOV operations.
+- Basic ADD, SUB, XOR, CMP, INC, and DEC operations.
+- Carry, zero, sign, and signed-overflow flag handling for the implemented arithmetic subset.
+- Register PUSH/POP, CALL/RET, and stack boundary checks.
+- Short and near relative jumps, plus JZ/JNZ conditional branches.
+- Explicit unsupported-opcode errors and a per-run instruction budget.
+
+The built-in suite currently contains ten focused checks. It is a CPU-engine development harness, **not an EXE runner**: the interpreter is not connected to PE loading, and does not yet implement general memory operands, interrupts, exceptions, floating-point/SIMD, privilege behavior, or Win32 APIs. The current instruction subset is intentionally small. No imported Windows program is executed by this feature.
+
 The non-negotiable product constraint remains: one downloadable local website, opened directly from `file://`, with no server, companion executable, browser extension, installation, or runtime network fetch. Any eventual emulator must be bundled or embedded in a way that genuinely works under that constraint. Third-party code and assets will require license and provenance review before adoption.
 
 LaunchBox does **not yet execute native Windows, Linux, macOS, or DOS binaries**. PE inspection is not execution, and compatibility will be introduced in explicitly tested stages rather than advertised as universal Windows support.

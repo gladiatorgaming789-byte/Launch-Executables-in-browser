@@ -405,7 +405,7 @@ function runFilesystemTests(){
 
 function snapshot(){return Array.from(files,([path,data])=>({path,bytes:data.slice().buffer}));}
 self.onmessage=async function(ev){try{
-  if(ev.data.test){const results=runFilesystemTests();send("tests",{results});send("done",{code:results.some(x=>!x.passed)?1:0,message:results.filter(x=>x.passed).length+"/"+results.length+" filesystem tests passed."});return;}
+  if(ev.data.test){const results=runFilesystemTests();send("tests",{results});send("done",{code:results.some(x=>!x.passed)?1:0,message:results.filter(x=>x.passed).length+"/"+results.length+" WASI host tests passed."});return;}
   programArgs=[String(ev.data.programName||"program"),...(Array.isArray(ev.data.args)?ev.data.args.map(String):[])];environment=Array.isArray(ev.data.env)?ev.data.env.map(String):[];
   for(const item of ev.data.fs||[]){const data=new Uint8Array(item.bytes);if(item.path&&item.path.startsWith("/work/")){files.set(item.path,data);let p=parent(item.path);while(p.startsWith("/work")){dirs.add(p);if(p==="/work")break;p=parent(p);}}}
   const mod=await WebAssembly.compile(ev.data.bytes),imports=WebAssembly.Module.imports(mod),obj={};

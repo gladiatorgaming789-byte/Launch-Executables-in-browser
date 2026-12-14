@@ -430,7 +430,7 @@ self.onmessage=async function(ev){try{
       url=URL.createObjectURL(new Blob([WASI_WORKER_SOURCE],{type:"text/javascript"}));
       worker=new Worker(url);state.wasmWorker=worker;state.wasmWorkerUrl=url;
       state.wasmTimer=setTimeout(()=>{cleanup("Filesystem test timed out; worker terminated.");output.textContent+="\n[FAIL] Test worker exceeded its 10-second limit.";summary.textContent="Test run timed out. No saved virtual disk data was changed.";},10000);
-      worker.onmessage=e=>{
+      worker.onmessage=async e=>{
         const m=e.data||{};
         if(m.type==="tests"){
           workerResults=m.results||[];

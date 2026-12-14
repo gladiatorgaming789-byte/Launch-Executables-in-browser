@@ -52,7 +52,7 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
 "use strict";
 (() => {
   const $ = (s, root=document) => root.querySelector(s);
-  const state = { view:"library", files:[], selected:null, db:null, memoryOnly:false, toastTimer:0, dragDepth:0, wasmFile:null, wasmWorker:null, wasmWorkerUrl:null, wasmTimer:0, wasmTimeoutMs:30000 };
+  const state = { view:"library", files:[], wasiFiles:[], selected:null, db:null, memoryOnly:false, toastTimer:0, dragDepth:0, wasmFile:null, wasmWorker:null, wasmWorkerUrl:null, wasmTimer:0, wasmTimeoutMs:30000 };
   const dbName = "launchbox-local-library";
   const fmtSize = n => n < 1024 ? n+" B" : n < 1048576 ? (n/1024).toFixed(1)+" KB" : n < 1073741824 ? (n/1048576).toFixed(2)+" MB" : (n/1073741824).toFixed(2)+" GB";
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -241,17 +241,7 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
       await persistWasiFiles(entries);renderWasmFiles();
     }catch(e){const status=$("#wasmStatus");if(status)status.textContent="Program ended, but virtual disk changes could not be saved.";}
   }
-  async function runWasmModule() {
-    if(!state.wasmFile||!state.wasmFile.blob){toast("Choose a .wasm file first.");return;}
-    stopWasmRunner("Preparing module…");
-    const output=$("#wasmOutput"),status=$("#wasmStatus"),stop=$("#wasmStop"),run=$("#wasmRun");
-    output.textContent="";status.textContent="Reading module…";run.disabled=true;stop.disabled=false;
-    try {
-      const buffer=await state.wasmFile.blob.arrayBuffer();
-      if(buffer.byteLength<8||buffer.byteLength>128*1024*1024)throw new Error("WASM file is empty, invalid, or larger than the 128 MB safety limit.");
-      const h=new Uint8Array(buffer,0,8);
-      if(h[0]!==0||h[1]!==0x61||h[2]!==0x73||h[3]!==0x6d||h[4]!==1||h[5]!==0||h[6]!==0||h[7]!==0)throw new Error("This file does not have a valid WebAssembly v1 header.");
-      const workerSource = String.raw`"use strict";
+  const WASI_WORKER_SOURCE = String.raw`"use strict";
 let instance=null,memory=null;
 const decoder=new TextDecoder(),encoder=new TextEncoder();
 const E={ACCES:2,BADF:8,EXIST:20,FAULT:21,INVAL:28,IO:29,ISDIR:31,NOENT:44,NOTDIR:54,NOTEMPTY:55,NOSYS:52,SPIPE:70};
@@ -305,8 +295,98 @@ path_remove_directory(dirfd,pathPtr,pathLen){return wasiCall(()=>{const base=sta
 fd_readdir(fd,buf,bufLen,cookie,used){return wasiCall(()=>{const path=statFd(fd);if(!path||!isDir(path))return E.BADF;const names=allChildren(path),start=Number(cookie);let pos=0,written=0;for(let i=start;i<names.length;i++){const name=names[i],full=path==="/"?"/"+name:path+"/"+name,encoded=encoder.encode(name),need=24+encoded.length;if(written+need>bufLen)break;const p=buf+written;u8(p,need).fill(0);const d=view();d.setBigUint64(p,BigInt(i+1),true);d.setBigUint64(p+8,BigInt(hash(full)),true);d.setUint32(p+16,encoded.length,true);d.setUint8(p+20,isDir(full)?TYPE.DIRECTORY:TYPE.REGULAR);u8(p+24,encoded.length).set(encoded);written+=need;}view().setUint32(used,written,true);return 0;});},
 sched_yield(){return 0;},proc_raise(){return E.NOSYS;}
 };
+
+function runFilesystemTests(){
+  const results=[];
+  const assert=(condition,message)=>{if(!condition)throw new Error(message||"Assertion failed");};
+  const put=(ptr,value)=>{const bytes=encoder.encode(value);u8(ptr,bytes.length).set(bytes);return bytes.length;};
+  const result=(name,fn)=>{try{const detail=fn();results.push({name,passed:true,detail:detail||"Passed"});}catch(e){results.push({name,passed:false,detail:e&&e.message?e.message:String(e)});}};
+  const path=(ptr,value)=>({ptr,len:put(ptr,value)});
+  memory=new WebAssembly.Memory({initial:2});
+  result("Preopened /work directory",()=>{
+    assert(wasi.fd_prestat_get(3,352)===0,"fd_prestat_get failed");
+    assert(view().getUint32(356,true)===5,"preopen name length should be 5");
+    assert(wasi.fd_prestat_dir_name(3,512,5)===0,"fd_prestat_dir_name failed");
+    assert(readString(512,5)==="/work","preopen path mismatch");
+    assert(wasi.fd_fdstat_get(3,320)===0,"fd_fdstat_get failed");
+    assert(view().getUint8(320)===TYPE.DIRECTORY,"preopen is not a directory");
+    return "WASI preopen metadata is correct";
+  });
+  result("Create and open a directory",()=>{
+    const p=path(600,"__launchbox_test__");
+    assert(wasi.path_create_directory(3,p.ptr,p.len)===0,"directory creation failed");
+    assert(wasi.path_create_directory(3,p.ptr,p.len)===E.EXIST,"duplicate directory should return EXIST");
+    assert(wasi.path_open(3,0,p.ptr,p.len,OF.DIRECTORY,RIGHT.FD_READDIR,0n,0,164)===0,"opening directory failed");
+    const fd=view().getUint32(164,true);
+    assert(fd>=4,"invalid directory descriptor");
+    assert(wasi.fd_close(fd)===0,"directory close failed");
+    return "Directory create/open/duplicate handling works";
+  });
+  result("Create, write, seek, and read a file",()=>{
+    const p=path(640,"__launchbox_test__/sample.txt");
+    assert(wasi.path_open(3,0,p.ptr,p.len,OF.CREAT,RIGHT.FD_READ|RIGHT.FD_WRITE,0n,0,164)===0,"file creation failed");
+    const fd=view().getUint32(164,true);
+    const payload="LaunchBox WASI filesystem test";
+    const payloadLen=put(2048,payload);
+    view().setUint32(128,2048,true);view().setUint32(132,payloadLen,true);
+    assert(wasi.fd_write(fd,128,1,160)===0,"fd_write failed");
+    assert(view().getUint32(160,true)===payloadLen,"fd_write byte count mismatch");
+    assert(wasi.fd_seek(fd,0n,0,168)===0,"fd_seek to start failed");
+    view().setUint32(176,4096,true);view().setUint32(180,payloadLen,true);
+    assert(wasi.fd_read(fd,176,1,184)===0,"fd_read failed");
+    assert(view().getUint32(184,true)===payloadLen,"fd_read byte count mismatch");
+    assert(readString(4096,payloadLen)===payload,"file content mismatch");
+    assert(wasi.fd_tell(fd,192)===0&&view().getBigUint64(192,true)===BigInt(payloadLen),"fd_tell mismatch");
+    assert(wasi.fd_close(fd)===0,"file close failed");
+    return "Wrote bytes, sought to offset zero, and read identical contents";
+  });
+  result("File metadata reports correct size",()=>{
+    const p=path(640,"__launchbox_test__/sample.txt");
+    assert(wasi.path_filestat_get(3,0,p.ptr,p.len,256)===0,"path_filestat_get failed");
+    assert(view().getBigUint64(288,true)===30n,"file size in path stat is incorrect");
+    assert(wasi.path_open(3,0,p.ptr,p.len,0,RIGHT.FD_READ,0n,0,164)===0,"read-only open failed");
+    const fd=view().getUint32(164,true);
+    assert(wasi.fd_filestat_get(fd,256)===0,"fd_filestat_get failed");
+    assert(view().getBigUint64(288,true)===30n,"file size in fd stat is incorrect");
+    assert(wasi.fd_close(fd)===0,"metadata descriptor close failed");
+    return "Path and descriptor stat report the expected size";
+  });
+  result("Directory listing returns created entries",()=>{
+    const p=path(640,"__launchbox_test__");
+    assert(wasi.path_open(3,0,p.ptr,p.len,OF.DIRECTORY,RIGHT.FD_READDIR,0n,0,164)===0,"directory open failed");
+    const fd=view().getUint32(164,true);
+    assert(wasi.fd_readdir(fd,8192,4096,0n,192)===0,"fd_readdir failed");
+    const used=view().getUint32(192,true);
+    assert(used>=24+10,"directory listing was empty or truncated");
+    assert(readString(8216,10)==="sample.txt","directory entry name mismatch");
+    assert(wasi.fd_close(fd)===0,"directory descriptor close failed");
+    return "fd_readdir returned sample.txt";
+  });
+  result("Reject path traversal outside /work",()=>{
+    const p=path(640,"../escape");
+    assert(wasi.path_create_directory(3,p.ptr,p.len)===E.ACCES,"path traversal was not rejected");
+    return "Parent-directory traversal is denied";
+  });
+  result("Missing files return NOENT",()=>{
+    const p=path(640,"does-not-exist.txt");
+    assert(wasi.path_open(3,0,p.ptr,p.len,0,RIGHT.FD_READ,0n,0,164)===E.NOENT,"missing file did not return NOENT");
+    return "Missing path returns the expected WASI error";
+  });
+  result("Unlink files and remove empty directories",()=>{
+    const file=path(640,"__launchbox_test__/sample.txt");
+    assert(wasi.path_unlink_file(3,file.ptr,file.len)===0,"unlink file failed");
+    assert(wasi.path_unlink_file(3,file.ptr,file.len)===E.NOENT,"second unlink should return NOENT");
+    const dir=path(640,"__launchbox_test__");
+    assert(wasi.path_remove_directory(3,dir.ptr,dir.len)===0,"remove directory failed");
+    assert(wasi.path_remove_directory(3,dir.ptr,dir.len)===E.NOENT,"removed directory should not exist");
+    return "File unlink and empty-directory removal work";
+  });
+  return results;
+}
+
 function snapshot(){return Array.from(files,([path,data])=>({path,bytes:data.slice().buffer}));}
 self.onmessage=async function(ev){try{
+  if(ev.data.test){const results=runFilesystemTests();send("tests",{results});send("done",{code:results.some(x=>!x.passed)?1:0,message:results.filter(x=>x.passed).length+"/"+results.length+" filesystem tests passed."});return;}
   for(const item of ev.data.fs||[]){const data=new Uint8Array(item.bytes);if(item.path&&item.path.startsWith("/work/")){files.set(item.path,data);let p=parent(item.path);while(p.startsWith("/work")){dirs.add(p);if(p==="/work")break;p=parent(p);}}}
   const mod=await WebAssembly.compile(ev.data.bytes),imports=WebAssembly.Module.imports(mod),obj={};
   for(const x of imports){if(x.kind!=="function")throw new Error("Unsupported import type: "+x.module+"."+x.name+" ("+x.kind+").");if(x.module!=="wasi_snapshot_preview1"&&x.module!=="wasi_unstable")throw new Error("Unsupported import namespace '"+x.module+"'. Expected WASI Preview 1.");if(typeof wasi[x.name]!=="function")throw new Error("WASI function '"+x.name+"' is not implemented.");(obj[x.module]||(obj[x.module]={}))[x.name]=wasi[x.name];}
@@ -315,7 +395,19 @@ self.onmessage=async function(ev){try{
   try{entry();send("done",{code:0,message:"Program finished normally.",fs:snapshot()});}catch(e){if(e&&Number.isInteger(e.__wasiExitCode))send("done",{code:e.__wasiExitCode,message:"Program exited with code "+e.__wasiExitCode+".",fs:snapshot()});else throw e;}
 }catch(e){send("error",{message:e&&e.message?e.message:String(e),fs:snapshot()});}};`;
 
-      const url=URL.createObjectURL(new Blob([workerSource],{type:"text/javascript"}));
+  async function runWasmModule() {
+    if(!state.wasmFile||!state.wasmFile.blob){toast("Choose a .wasm file first.");return;}
+    stopWasmRunner("Preparing module…");
+    const output=$("#wasmOutput"),status=$("#wasmStatus"),stop=$("#wasmStop"),run=$("#wasmRun");
+    output.textContent="";status.textContent="Reading module…";run.disabled=true;stop.disabled=false;
+    try {
+      const buffer=await state.wasmFile.blob.arrayBuffer();
+      if(buffer.byteLength<8||buffer.byteLength>128*1024*1024)throw new Error("WASM file is empty, invalid, or larger than the 128 MB safety limit.");
+      const h=new Uint8Array(buffer,0,8);
+      if(h[0]!==0||h[1]!==0x61||h[2]!==0x73||h[3]!==0x6d||h[4]!==1||h[5]!==0||h[6]!==0||h[7]!==0)throw new Error("This file does not have a valid WebAssembly v1 header.");
+
+
+      const url=URL.createObjectURL(new Blob([WASI_WORKER_SOURCE],{type:"text/javascript"}));
       const w=new Worker(url);state.wasmWorker=w;state.wasmWorkerUrl=url;status.textContent="Compiling and starting…";
       state.wasmTimer=setTimeout(()=>{stopWasmRunner("Execution limit reached; worker terminated.");if(run)run.disabled=false;},state.wasmTimeoutMs);
       w.onmessage=e=>{const m=e.data||{};if(m.type==="output"){output.textContent+=m.text||"";output.scrollTop=output.scrollHeight;}

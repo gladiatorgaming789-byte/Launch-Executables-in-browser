@@ -102,10 +102,81 @@ class X86CPU {
 }
 function equal(a,b){return JSON.stringify(a)===JSON.stringify(b);}
 function test(name,fn){try{const detail=fn();return {name,passed:true,detail:String(detail||"Expected result matched.")};}catch(e){return {name,passed:false,detail:e&&e.message?e.message:String(e)};}}
+
+function mapPE32(buffer,loadBase){
+ const bytes=buffer instanceof Uint8Array?buffer:new Uint8Array(buffer);
+ const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),size=bytes.length;
+ const has=(o,n)=>Number.isSafeInteger(o)&&o>=0&&n>=0&&o+n<=size;
+ const u16=o=>has(o,2)?v.getUint16(o,true):null,u32=o=>has(o,4)?v.getUint32(o,true):null;
+ if(size<0x40||u16(0)!==0x5a4d)throw Error("Missing or truncated DOS MZ header.");
+ const pe=u32(0x3c);if(pe===null||!has(pe,24)||u32(pe)!==0x00004550)throw Error("Missing or truncated PE signature/COFF header.");
+ const machine=u16(pe+4),count=u16(pe+6),optSize=u16(pe+20),coffFlags=u16(pe+22),opt=pe+24;
+ if(machine!==0x14c)throw Error("Only IMAGE_FILE_MACHINE_I386 PE32 images are supported.");
+ if((coffFlags&0x2000)!==0)throw Error("DLL images are not supported by this image mapper.");
+ if(count===0||count>96||optSize<224||!has(opt,optSize)||u16(opt)!==0x10b)throw Error("Invalid PE32 optional header or section count.");
+ const entry=u32(opt+16),preferred=u32(opt+28),sectionAlign=u32(opt+32),fileAlign=u32(opt+36),imageSize=u32(opt+56),headers=u32(opt+60),subsystem=u16(opt+68),dirCount=u32(opt+92);
+ if(subsystem!==2&&subsystem!==3)throw Error("Only Windows GUI and console subsystem images are supported.");
+ if(!preferred||!imageSize||imageSize>512*1024*1024||!headers||headers>imageSize||headers>size)throw Error("Invalid or oversized PE image/header dimensions.");
+ const pow2=n=>n>0&&(n&(n-1))===0;
+ if(!pow2(sectionAlign)||!pow2(fileAlign)||fileAlign>65536||sectionAlign<fileAlign)throw Error("Invalid PE section/file alignment.");
+ const base=loadBase===undefined||loadBase===null?preferred:loadBase>>>0;
+ if(!base||base+imageSize>0x100000000)throw Error("Requested image base is outside the 32-bit address space.");
+ const sectionBase=opt+optSize,sections=[];
+ if(!has(sectionBase,count*40))throw Error("Section table is truncated.");
+ for(let i=0;i<count;i++){
+  const o=sectionBase+i*40,name=Array.from(bytes.subarray(o,o+8)).filter(x=>x!==0).map(x=>String.fromCharCode(x)).join("");
+  const virtualSize=u32(o+8),rva=u32(o+12),rawSize=u32(o+16),rawOffset=u32(o+20),flags=u32(o+36),span=Math.max(virtualSize,rawSize);
+  if(rva%sectionAlign!==0||rva<headers||rva+span>imageSize)throw Error("Section "+(name||i)+" has invalid virtual placement.");
+  if(rawSize&&(!has(rawOffset,rawSize)||rawOffset%fileAlign!==0||rawOffset<headers))throw Error("Section "+(name||i)+" has invalid raw data.");
+  sections.push({name,rva,virtualSize,rawSize,rawOffset,flags,span});
+ }
+ const sorted=[...sections].sort((a,b)=>a.rva-b.rva);let last=headers;
+ for(const sec of sorted){if(sec.rva<last)throw Error("PE sections overlap.");last=sec.rva+sec.span;}
+ if(entry===0||!sections.some(x=>entry>=x.rva&&entry-x.rva<x.span&&(x.flags&0x20000000)))throw Error("Entry point is not inside an executable section.");
+ const image=new Uint8Array(imageSize);image.set(bytes.subarray(0,headers),0);
+ for(const sec of sections)if(sec.rawSize)image.set(bytes.subarray(sec.rawOffset,sec.rawOffset+sec.rawSize),sec.rva);
+ const dir=(idx)=>dirCount>idx&&has(opt+96+idx*8,8)?{rva:u32(opt+96+idx*8),size:u32(opt+100+idx*8)}:{rva:0,size:0};
+ const reloc=dir(5);let relocations=0;
+ const delta=(base-preferred)>>>0;
+ if(delta!==0){
+  if(!reloc.rva||!reloc.size)throw Error("Image requires relocation, but has no base-relocation directory.");
+  if(reloc.rva+reloc.size>image.length)throw Error("Base-relocation directory exceeds the mapped image.");
+  let cursor=reloc.rva,limit=reloc.rva+reloc.size,blocks=0;
+  while(cursor<limit){
+   if(limit-cursor<8)throw Error("Truncated base-relocation block header.");
+   const page=new DataView(image.buffer).getUint32(cursor,true),blockSize=new DataView(image.buffer).getUint32(cursor+4,true);
+   if(blockSize<8||(blockSize&1)!==0||cursor+blockSize>limit)throw Error("Invalid base-relocation block size.");
+   if(page>=imageSize||page%0x1000!==0)throw Error("Invalid base-relocation page RVA.");
+   for(let p=cursor+8;p<cursor+blockSize;p+=2){
+    const item=new DataView(image.buffer).getUint16(p,true),type=item>>>12,offset=item&0xfff;
+    if(type===0)continue;
+    if(type!==3)throw Error("Unsupported PE relocation type "+type+"; only HIGHLOW is implemented.");
+    const target=page+offset;if(target+4>image.length)throw Error("Relocation target is outside mapped image.");
+    const dv=new DataView(image.buffer),old=dv.getUint32(target,true);
+    dv.setUint32(target,(old+delta)>>>0,true);relocations++;
+   }
+   cursor+=blockSize;if(++blocks>100000)throw Error("Too many relocation blocks.");
+  }
+  if(cursor!==limit)throw Error("Relocation directory length is inconsistent.");
+ }
+ const stackSize=1024*1024,stackBase=0x70000000,stackTop=stackBase+stackSize;
+ if(stackTop>0x80000000||base+imageSize>stackBase)throw Error("Mapped image conflicts with the reserved guest stack address range.");
+ return {image,base,preferredBase:preferred,entryPoint:(base+entry)>>>0,entryRva:entry,imageSize,headersSize:headers,sectionCount:sections.length,sections:sections.map(x=>({name:x.name,rva:x.rva,virtualSize:x.virtualSize,rawSize:x.rawSize,flags:x.flags})),relocations,stack:{base:stackBase,size:stackSize,top:stackTop},registers:{EIP:(base+entry)>>>0,ESP:stackTop>>>0}};
+}
+function makePEFixture(){
+ const b=new Uint8Array(0x600),v=new DataView(b.buffer);
+ const w16=(o,n)=>v.setUint16(o,n,true),w32=(o,n)=>v.setUint32(o,n>>>0,true);
+ w16(0,0x5a4d);w32(0x3c,0x80);w32(0x80,0x4550);w16(0x84,0x14c);w16(0x86,1);w16(0x94,224);w16(0x96,0x0102);
+ const o=0x98;w16(o,0x10b);w32(o+16,0x1000);w32(o+28,0x400000);w32(o+32,0x1000);w32(o+36,0x200);w32(o+56,0x2000);w32(o+60,0x200);w16(o+68,3);w32(o+92,16);w32(o+96+5*8,0x1100);w32(o+100+5*8,12);
+ const sh=o+224;for(let i=0;i<5;i++)b[sh+i]=".text".charCodeAt(i);w32(sh+8,0x200);w32(sh+12,0x1000);w32(sh+16,0x400);w32(sh+20,0x200);w32(sh+36,0x60000020);
+ w32(0x220,0x401234);w32(0x300,0x1000);w32(0x304,12);w16(0x308,0x3020);w16(0x30a,0);
+ return b;
+}
+
 function runTests(){
  const results=[];
  results.push(test("MOV immediate and register-to-register",()=>{const c=new X86CPU(Uint8Array.from([0xb8,0x78,0x56,0x34,0x12,0x89,0xc3]));const r=c.run();if(r.registers.EAX!==0x12345678||r.registers.EBX!==0x12345678)throw Error("Register values were incorrect.");return "EAX and EBX = 0x12345678";}));
- results.push(test("ADD, SUB, XOR and arithmetic flags",()=>{const c=new X86CPU(Uint8Array.from([0xb8,0xff,0xff,0xff,0xff,0x05,1,0,0,0,0x2d,1,0,0,0,0x35,0xff,0,0,0]));const r=c.run();if(r.registers.EAX!==0xffffff00||r.flags&64)throw Error("Arithmetic result or ZF was incorrect.");return "EAX = 0x100 after wraparound, subtraction and XOR";}));
+ results.push(test("ADD, SUB, XOR and arithmetic flags",()=>{const c=new X86CPU(Uint8Array.from([0xb8,0xff,0xff,0xff,0xff,0x05,1,0,0,0,0x2d,1,0,0,0,0x35,0xff,0,0,0]));const r=c.run();if(r.registers.EAX!==0xffffff00||r.flags&64)throw Error("Arithmetic result or ZF was incorrect.");return "EAX = 0xffffff00 after wraparound, subtraction and XOR";}));
  results.push(test("CMP and conditional branch",()=>{const c=new X86CPU(Uint8Array.from([0xb8,7,0,0,0,0x3d,7,0,0,0,0x74,5,0xb9,0,0,0,0,0xbb,0x2a,0,0,0]));const r=c.run();if(r.registers.EBX!==42||r.registers.ECX!==0)throw Error("JZ did not take the expected branch.");return "CMP set ZF and JZ skipped the fall-through assignment";}));
  results.push(test("PUSH and POP preserve values",()=>{const c=new X86CPU(Uint8Array.from([0xb8,0xef,0xbe,0xad,0xde,0x50,0xb8,0,0,0,0,0x58]));const r=c.run();if(r.registers.EAX!==0xdeadbeef||r.registers.ESP!==0xf000)throw Error("Stack round-trip failed.");return "EAX restored; ESP returned to initial value";}));
  results.push(test("CALL and RET",()=>{const c=new X86CPU(Uint8Array.from([0xe8,7,0,0,0,0xbb,0x63,0,0,0,0xeb,6,0x05,5,0,0,0,0xc3]));const r=c.run();if(r.registers.EAX!==5||r.registers.EBX!==99||r.registers.ESP!==0xf000)throw Error("Call/return flow was incorrect.");return "Subroutine returned to caller with balanced stack";}));
@@ -114,8 +185,14 @@ function runTests(){
  results.push(test("Unsupported opcode is rejected",()=>{const c=new X86CPU(Uint8Array.from([0x0f]));let ok=false;try{c.run()}catch(e){ok=/Unsupported opcode/.test(e.message)}if(!ok)throw Error("Unknown instruction was not rejected.");return "Unknown opcodes fail explicitly";}));
  results.push(test("Instruction budget stops loops",()=>{const c=new X86CPU(Uint8Array.from([0xeb,0xfe]),32);let ok=false;try{c.run()}catch(e){ok=/budget exceeded/.test(e.message)}if(!ok)throw Error("Infinite loop escaped the instruction budget.");return "Infinite loop stopped at 32 instructions";}));
  results.push(test("Stack boundary is enforced",()=>{const c=new X86CPU(Uint8Array.from([0x50]));c.r[4]=0x8000;let ok=false;try{c.run()}catch(e){ok=/overflow/.test(e.message)}if(!ok)throw Error("Stack overflow was not rejected.");return "Push below the reserved stack range was rejected";}));
+ results.push(test("PE32 headers and sections map into guest image",()=>{const m=mapPE32(makePEFixture(),0x400000);if(m.image.length!==0x2000||m.image[0x1000]!==0||m.image[0x1200]!==0||m.entryPoint!==0x401000)throw Error("Image headers/section mapping mismatch.");return "Headers copied; .text mapped at RVA 0x1000; zero-fill preserved";}));
+ results.push(test("HIGHLOW base relocation patches mapped address",()=>{const m=mapPE32(makePEFixture(),0x500000),value=new DataView(m.image.buffer).getUint32(0x1020,true);if(value!==0x501234||m.relocations!==1)throw Error("Relocation did not apply the base delta.");return "0x401234 relocated to 0x501234 at RVA 0x1020";}));
+ results.push(test("Image mapping rejects missing relocation data",()=>{const b=makePEFixture();new DataView(b.buffer).setUint32(0x98+96+5*8,0,true);let ok=false;try{mapPE32(b,0x500000)}catch(e){ok=/no base-relocation directory/.test(e.message)}if(!ok)throw Error("Relocation-free image was accepted at a different base.");return "Rebasing without a relocation directory is rejected";}));
+ results.push(test("Image mapping rejects unsupported relocation types",()=>{const b=makePEFixture();new DataView(b.buffer).setUint16(0x308,0xA020,true);let ok=false;try{mapPE32(b,0x500000)}catch(e){ok=/Unsupported PE relocation type/.test(e.message)}if(!ok)throw Error("Unsupported relocation type was accepted.");return "Only IMAGE_REL_BASED_HIGHLOW is accepted";}));
+ results.push(test("Guest stack layout is reserved outside image",()=>{const m=mapPE32(makePEFixture(),0x400000);if(m.stack.size!==1024*1024||m.registers.ESP!==m.stack.top||m.stack.base<m.base+m.imageSize)throw Error("Guest stack layout is invalid.");return "1 MiB guest stack reserved; ESP initialized to stack top";}));
  return results;
 }
+
 self.onmessage=e=>{if(!e.data||e.data.type!=="self-test")return;try{const results=runTests();self.postMessage({type:"results",results});}catch(err){self.postMessage({type:"error",message:err&&err.message?err.message:String(err)});}};
 `;
 

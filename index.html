@@ -310,9 +310,9 @@ self.onmessage=async function(ev){try{
   instance=await WebAssembly.instantiate(mod,obj);memory=instance.exports.memory instanceof WebAssembly.Memory?instance.exports.memory:null;
   const entry=instance.exports._start||instance.exports.main;if(typeof entry!=="function")throw new Error("No _start or main export was found; expected a command-line WASI program.");
   try{entry();send("done",{code:0,message:"Program finished normally.",fs:snapshot()});}catch(e){if(e&&Number.isInteger(e.__wasiExitCode))send("done",{code:e.__wasiExitCode,message:"Program exited with code "+e.__wasiExitCode+".",fs:snapshot()});else throw e;}
-}catch(e){send("error",{message:e&&e.message?e.message:String(e),fs:snapshot()});}};`
+}catch(e){send("error",{message:e&&e.message?e.message:String(e),fs:snapshot()});}};`;
 
-            const url=URL.createObjectURL(new Blob([workerSource],{type:"text/javascript"}));
+      const url=URL.createObjectURL(new Blob([workerSource],{type:"text/javascript"}));
       const w=new Worker(url);state.wasmWorker=w;state.wasmWorkerUrl=url;status.textContent="Compiling and starting…";
       state.wasmTimer=setTimeout(()=>{stopWasmRunner("Execution limit reached; worker terminated.");if(run)run.disabled=false;},state.wasmTimeoutMs);
       w.onmessage=e=>{const m=e.data||{};if(m.type==="output"){output.textContent+=m.text||"";output.scrollTop=output.scrollHeight;}

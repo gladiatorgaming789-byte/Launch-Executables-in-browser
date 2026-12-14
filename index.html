@@ -224,7 +224,7 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
     $("#wasiImport").onclick=()=>$("#wasiFilePicker").click();$("#wasiTestRun").onclick=runWasiFilesystemTests;$("#wasiClear").onclick=async()=>{if(!state.wasiFiles.length)return;try{await persistWasiFiles([]);renderWasmFiles();toast("Virtual /work disk cleared.");}catch(e){toast("Could not clear virtual disk.");}};renderWasmFiles();
     $("#wasmRun").onclick=runWasmModule;$("#wasmStop").onclick=()=>stopWasmRunner("Stopped by user.");
     $("#wasmClear").onclick=()=>{$("#wasmOutput").textContent="";};
-    $("#wasmArgs").value=state.wasmArgs.join("\n");$("#wasmEnv").value=state.wasmEnv.join("\n");$("#wasmArgs").onchange=e=>state.wasmArgs=e.target.value.split(/\r?\n/).filter(x=>x.length>0);$("#wasmEnv").onchange=e=>{const values=e.target.value.split(/\r?\n/).filter(x=>x.length>0);if(values.some(x=>!/^[A-Za-z_][A-Za-z0-9_]*=/.test(x))){toast("Environment entries must use KEY=VALUE with a valid variable name.");e.target.value=state.wasmEnv.join("\n");return;}state.wasmEnv=values;};$("#wasmTimeout").value=String(state.wasmTimeoutMs);
+    $("#wasmArgs").value=state.wasmArgs.join("\n");$("#wasmEnv").value=state.wasmEnv.join("\n");$("#wasmArgs").onchange=e=>{const values=e.target.value.split(/\r?\n/).filter(x=>x.length>0);if(values.some(x=>x.includes("\\0"))){toast("Arguments cannot contain NUL characters.");e.target.value=state.wasmArgs.join("\n");return;}state.wasmArgs=values;};$("#wasmEnv").onchange=e=>{const values=e.target.value.split(/\r?\n/).filter(x=>x.length>0);if(values.some(x=>x.includes("\\0")||!/^[A-Za-z_][A-Za-z0-9_]*=/.test(x))){toast("Environment entries must use KEY=VALUE with a valid variable name.");e.target.value=state.wasmEnv.join("\n");return;}state.wasmEnv=values;};$("#wasmTimeout").value=String(state.wasmTimeoutMs);
     $("#wasmTimeout").onchange=e=>state.wasmTimeoutMs=Math.max(5000,Math.min(120000,Number(e.target.value)||30000));
   }
   function runWasmDemo() {
@@ -406,7 +406,7 @@ function runFilesystemTests(){
 function snapshot(){return Array.from(files,([path,data])=>({path,bytes:data.slice().buffer}));}
 self.onmessage=async function(ev){try{
   if(ev.data.test){const results=runFilesystemTests();send("tests",{results});send("done",{code:results.some(x=>!x.passed)?1:0,message:results.filter(x=>x.passed).length+"/"+results.length+" filesystem tests passed."});return;}
-  programArgs=Array.isArray(ev.data.args)?ev.data.args.map(String):[];environment=Array.isArray(ev.data.env)?ev.data.env.map(String):[];
+  programArgs=[String(ev.data.programName||"program"),...(Array.isArray(ev.data.args)?ev.data.args.map(String):[])];environment=Array.isArray(ev.data.env)?ev.data.env.map(String):[];
   for(const item of ev.data.fs||[]){const data=new Uint8Array(item.bytes);if(item.path&&item.path.startsWith("/work/")){files.set(item.path,data);let p=parent(item.path);while(p.startsWith("/work")){dirs.add(p);if(p==="/work")break;p=parent(p);}}}
   const mod=await WebAssembly.compile(ev.data.bytes),imports=WebAssembly.Module.imports(mod),obj={};
   for(const x of imports){if(x.kind!=="function")throw new Error("Unsupported import type: "+x.module+"."+x.name+" ("+x.kind+").");if(x.module!=="wasi_snapshot_preview1"&&x.module!=="wasi_unstable")throw new Error("Unsupported import namespace '"+x.module+"'. Expected WASI Preview 1.");if(typeof wasi[x.name]!=="function")throw new Error("WASI function '"+x.name+"' is not implemented.");(obj[x.module]||(obj[x.module]={}))[x.name]=wasi[x.name];}
@@ -501,7 +501,7 @@ self.onmessage=async function(ev){try{
         else if(m.type==="error"){clearTimeout(state.wasmTimer);if(m.fs)saveWasiSnapshot(m.fs);if(state.wasmWorker)state.wasmWorker.terminate();state.wasmWorker=null;if(state.wasmWorkerUrl){URL.revokeObjectURL(state.wasmWorkerUrl);state.wasmWorkerUrl=null;}status.textContent="Execution failed.";output.textContent+=(output.textContent?"\n":"")+"[LaunchBox] "+(m.message||"Unknown runtime error");stop.disabled=true;run.disabled=false;}};
       w.onerror=e=>{clearTimeout(state.wasmTimer);if(state.wasmWorker)state.wasmWorker.terminate();state.wasmWorker=null;if(state.wasmWorkerUrl){URL.revokeObjectURL(state.wasmWorkerUrl);state.wasmWorkerUrl=null;}status.textContent="Worker error.";output.textContent+=(output.textContent?"\n":"")+"[LaunchBox] "+(e.message||"The WebAssembly worker failed.");stop.disabled=true;run.disabled=false;};
       const fsPayload=await Promise.all(state.wasiFiles.map(async item=>({path:item.path,bytes:await item.blob.arrayBuffer()})));
-      w.postMessage({bytes:buffer,fs:fsPayload,args:state.wasmArgs,env:state.wasmEnv},[buffer,...fsPayload.map(x=>x.bytes)]);
+      w.postMessage({bytes:buffer,fs:fsPayload,programName:state.wasmFile.name,args:state.wasmArgs,env:state.wasmEnv},[buffer,...fsPayload.map(x=>x.bytes)]);
     }catch(e){stopWasmRunner("Could not start.");output.textContent="[LaunchBox] "+(e&&e.message?e.message:String(e));run.disabled=false;}
   }
 

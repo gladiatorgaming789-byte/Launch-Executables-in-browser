@@ -249,7 +249,7 @@ const TYPE={UNKNOWN:0,BLOCK:1,CHAR:2,DIRECTORY:3,REGULAR:4,SOCKET_DGRAM:5,SOCKET
 const OF={CREAT:1,DIRECTORY:2,EXCL:4,TRUNC:8};
 const RIGHT={FD_READ:2n,FD_SEEK:4n,FD_TELL:32n,FD_WRITE:64n,FD_DATASYNC:1n,FD_SYNC:16n,FD_ADVISE:128n,FD_ALLOCATE:256n,PATH_CREATE_DIRECTORY:512n,PATH_CREATE_FILE:1024n,PATH_OPEN:8192n,FD_READDIR:16384n,PATH_FILESTAT_GET:262144n,PATH_FILESTAT_SET_SIZE:524288n,PATH_FILESTAT_SET_TIMES:1048576n,FD_FILESTAT_GET:2097152n,FD_FILESTAT_SET_SIZE:4194304n,FD_FILESTAT_SET_TIMES:8388608n,PATH_REMOVE_DIRECTORY:33554432n,PATH_UNLINK_FILE:67108864n};
 const ALL_FILE_RIGHTS=RIGHT.FD_READ|RIGHT.FD_SEEK|RIGHT.FD_TELL|RIGHT.FD_WRITE|RIGHT.FD_DATASYNC|RIGHT.FD_SYNC|RIGHT.FD_ADVISE|RIGHT.FD_ALLOCATE|RIGHT.FD_FILESTAT_GET|RIGHT.FD_FILESTAT_SET_SIZE|RIGHT.FD_FILESTAT_SET_TIMES;
-const ALL_DIR_RIGHTS=RIGHT.PATH_CREATE_DIRECTORY|RIGHT.PATH_CREATE_FILE|RIGHT.PATH_OPEN|RIGHT.FD_READDIR|RIGHT.PATH_FILESTAT_GET|RIGHT.PATH_FILESTAT_SET_SIZE|RIGHT.PATH_FILESTAT_SET_TIMES|RIGHT.PATH_REMOVE_DIRECTORY|RIGHT.PATH_UNLINK_FILE;
+const ALL_DIR_RIGHTS=RIGHT.PATH_CREATE_DIRECTORY|RIGHT.PATH_CREATE_FILE|RIGHT.PATH_OPEN|RIGHT.FD_READDIR|RIGHT.PATH_FILESTAT_GET|RIGHT.PATH_FILESTAT_SET_SIZE|RIGHT.PATH_FILESTAT_SET_TIMES|RIGHT.FD_FILESTAT_GET|RIGHT.PATH_REMOVE_DIRECTORY|RIGHT.PATH_UNLINK_FILE;
 let files=new Map(),dirs=new Set(["/work"]),fds=new Map(),nextFd=4;
 function send(type,data){self.postMessage(Object.assign({type},data||{}));}
 function view(){if(!memory&&instance&&instance.exports.memory instanceof WebAssembly.Memory)memory=instance.exports.memory;if(!memory)throw new Error("WASI module must export linear memory; imported-memory modules are not supported.");return new DataView(memory.buffer);}
@@ -290,7 +290,7 @@ fd_seek(fd,offset,whence,newOffset){return wasiCall(()=>{const x=fds.get(fd);if(
 fd_tell(fd,ptr){return wasiCall(()=>{const x=fds.get(fd);if(!x)return E.BADF;if(!hasRights(fd,RIGHT.FD_TELL))return E.ACCES;view().setBigUint64(ptr,BigInt(x.offset),true);return 0;});},
 fd_prestat_get(fd,ptr){return wasiCall(()=>{if(fd!==3)return E.BADF;u8(ptr,8).fill(0);view().setUint32(ptr+4,5,true);return 0;});},
 fd_prestat_dir_name(fd,ptr,len){if(fd!==3)return E.BADF;if(len<5)return E.INVAL;u8(ptr,5).set(encoder.encode("/work"));return 0;},
-path_open(dirfd,dirflags,pathPtr,pathLen,oflags,rightsBase,rightsInheriting,fdflags,opened){return wasiCall(()=>{if(!descriptor(dirfd))return E.BADF;const base=statFd(dirfd);if(!isDir(base))return E.NOTDIR;if(!hasRights(dirfd,RIGHT.PATH_OPEN))return E.ACCES;const path=normalize(base,pathArg(pathPtr,pathLen));if(!path)return E.ACCES;if(path==="/work")return E.ISDIR;let exists=isFile(path)||isDir(path);if((oflags&OF.EXCL)&&(oflags&OF.CREAT)&&exists)return E.EXIST;if(!exists&&(oflags&OF.CREAT)){if(!isDir(parent(path)))return E.NOENT;saveFile(path,new Uint8Array(0));exists=true;}if(!exists)return E.NOENT;if(isDir(path)){if(!(oflags&OF.DIRECTORY))return E.ISDIR;}else if(oflags&OF.DIRECTORY)return E.NOTDIR;const requested=rightsBase|rightsInheriting,parentRights=descriptor(dirfd).rightsInheriting;if((requested&~parentRights)!==0n)return E.ACCES;if(isDir(path)&&((rightsBase&~ALL_DIR_RIGHTS)!==0n))return E.ACCES;if(isFile(path)&&((rightsBase&~ALL_FILE_RIGHTS)!==0n||rightsInheriting!==0n))return E.ACCES;if((oflags&OF.TRUNC)&&isFile(path)){if(!(rightsBase&RIGHT.FD_WRITE))return E.ACCES;saveFile(path,new Uint8Array(0));}const fd=nextFd++;fds.set(fd,{path,offset:0,read:!!(rightsBase&RIGHT.FD_READ),write:!!(rightsBase&RIGHT.FD_WRITE),append:!!(fdflags&1),rightsBase,rightsInheriting});view().setUint32(opened,fd,true);return 0;});},
+path_open(dirfd,dirflags,pathPtr,pathLen,oflags,rightsBase,rightsInheriting,fdflags,opened){return wasiCall(()=>{if(!descriptor(dirfd))return E.BADF;const base=statFd(dirfd);if(!isDir(base))return E.NOTDIR;if(!hasRights(dirfd,RIGHT.PATH_OPEN))return E.ACCES;const path=normalize(base,pathArg(pathPtr,pathLen));if(!path)return E.ACCES;if(path==="/work")return E.ISDIR;let exists=isFile(path)||isDir(path);if((oflags&OF.EXCL)&&(oflags&OF.CREAT)&&exists)return E.EXIST;if(!exists&&(oflags&OF.CREAT)){if(!hasRights(dirfd,RIGHT.PATH_CREATE_FILE))return E.ACCES;if(!isDir(parent(path)))return E.NOENT;saveFile(path,new Uint8Array(0));exists=true;}if(!exists)return E.NOENT;if(isDir(path)){if(!(oflags&OF.DIRECTORY))return E.ISDIR;}else if(oflags&OF.DIRECTORY)return E.NOTDIR;const requested=rightsBase|rightsInheriting,parentRights=descriptor(dirfd).rightsInheriting;if((requested&~parentRights)!==0n)return E.ACCES;if(isDir(path)&&((rightsBase&~ALL_DIR_RIGHTS)!==0n))return E.ACCES;if(isFile(path)&&((rightsBase&~ALL_FILE_RIGHTS)!==0n||rightsInheriting!==0n))return E.ACCES;if((oflags&OF.TRUNC)&&isFile(path)){if(!(rightsBase&RIGHT.FD_WRITE))return E.ACCES;saveFile(path,new Uint8Array(0));}const fd=nextFd++;fds.set(fd,{path,offset:0,read:!!(rightsBase&RIGHT.FD_READ),write:!!(rightsBase&RIGHT.FD_WRITE),append:!!(fdflags&1),rightsBase,rightsInheriting});view().setUint32(opened,fd,true);return 0;});},
 path_filestat_get(dirfd,flags,pathPtr,pathLen,buf){return wasiCall(()=>{const base=statFd(dirfd);if(!base||!isDir(base))return E.BADF;if(!hasRights(dirfd,RIGHT.PATH_FILESTAT_GET))return E.ACCES;const path=normalize(base,pathArg(pathPtr,pathLen));if(!path)return E.ACCES;if(!isFile(path)&&!isDir(path))return E.NOENT;writeStat(buf,path);return 0;});},
 fd_filestat_get(fd,buf){return wasiCall(()=>{const path=statFd(fd);if(!path)return E.BADF;if(!hasRights(fd,RIGHT.FD_FILESTAT_GET))return E.ACCES;writeStat(buf,path);return 0;});},
 fd_filestat_set_size(fd,size){return wasiCall(()=>{const x=fds.get(fd);if(!x)return E.BADF;if(!hasRights(fd,RIGHT.FD_FILESTAT_SET_SIZE))return E.ACCES;if(isDir(x.path))return E.ISDIR;const n=Number(size);if(!Number.isSafeInteger(n)||n<0||n>64*1024*1024)return E.INVAL;const old=fileBytes(x.path),next=new Uint8Array(n);next.set(old.subarray(0,n));saveFile(x.path,next);if(x.offset>n)x.offset=n;return 0;});},
@@ -403,6 +403,29 @@ function runFilesystemTests(){
     assert(env.map(p=>{let end=p;while(u8(end,1)[0]!==0)end++;return readString(p,end-p);}).join("|")===environment.join("|"),"environment values mismatch");
     programArgs=[];environment=[];
     return "UTF-8 arguments and KEY=VALUE environment entries are exposed correctly";
+  });
+  result("Descriptor and directory rights are enforced",()=>{
+    const file=path(640,"__rights_probe__.txt");
+    assert(wasi.path_open(3,0,file.ptr,file.len,OF.CREAT,RIGHT.FD_READ,0n,0,164)===0,"read-only file open failed");
+    const readOnly=view().getUint32(164,true);
+    assert(wasi.fd_fdstat_get(readOnly,256)===0,"fdstat on read-only file failed");
+    assert(view().getBigUint64(264,true)===RIGHT.FD_READ,"fdstat did not report the granted base rights");
+    view().setUint32(128,2048,true);view().setUint32(132,1,true);
+    assert(wasi.fd_write(readOnly,128,1,160)===E.ACCES,"write through read-only descriptor was not denied");
+    assert(wasi.fd_seek(readOnly,0n,0,168)===E.ACCES,"seek without FD_SEEK was not denied");
+    assert(wasi.fd_tell(readOnly,192)===E.ACCES,"tell without FD_TELL was not denied");
+    assert(wasi.fd_close(readOnly)===0,"read-only descriptor close failed");
+    const dir=path(640,"__rights_dir__");
+    assert(wasi.path_create_directory(3,dir.ptr,dir.len)===0,"rights test directory creation failed");
+    assert(wasi.path_open(3,0,dir.ptr,dir.len,OF.DIRECTORY,RIGHT.FD_READDIR,0n,0,164)===0,"restricted directory open failed");
+    const restrictedDir=view().getUint32(164,true);
+    const child=path(700,"child.txt");
+    assert(wasi.path_open(restrictedDir,0,child.ptr,child.len,OF.CREAT,RIGHT.FD_READ,0n,0,164)===E.ACCES,"PATH_OPEN/PATH_CREATE_FILE escalation was not denied");
+    assert(wasi.path_create_directory(restrictedDir,child.ptr,child.len)===E.ACCES,"PATH_CREATE_DIRECTORY without the right was not denied");
+    assert(wasi.fd_close(restrictedDir)===0,"restricted directory close failed");
+    assert(wasi.path_remove_directory(3,dir.ptr,dir.len)===0,"rights test directory cleanup failed");
+    assert(wasi.path_unlink_file(3,file.ptr,file.len)===0,"rights test file cleanup failed");
+    return "Read-only descriptors and restricted directory descriptors cannot exceed granted capabilities";
   });
   return results;
 }

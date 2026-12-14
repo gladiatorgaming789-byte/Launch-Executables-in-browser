@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; worker-src blob:; manifest-src 'none';">
+<title>LaunchBox — Browser Desktop</title>
+<style>
+:root{color-scheme:dark;--bg:#080d18;--panel:#101a2b;--panel2:#16243a;--line:#263752;--text:#e8efff;--muted:#93a5c2;--blue:#67a8ff;--cyan:#6ee7df;--red:#ff8585;--green:#72dfac;--shadow:0 22px 70px #0008}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100vh;overflow:hidden}
+button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid var(--line);background:#1a2941;border-radius:9px;padding:9px 13px}button:hover{background:#233a5b;border-color:#45658e}button:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-offset:2px}.primary{background:#2876d8;border-color:#438ce9}.primary:hover{background:#3989ee}.quiet{background:transparent}.danger{color:#ffaaaa}.muted{color:var(--muted)}.tiny{font-size:12px}
+.desktop{height:100vh;position:relative;overflow:hidden;background:radial-gradient(ellipse at 72% 22%,#173a62 0,#10243e 30%,#0a1426 67%,#070c16 100%)}
+.desktop:before{content:"";position:absolute;inset:0;background:linear-gradient(135deg,transparent 48%,#4a83ba0b 48.2%,transparent 68%),radial-gradient(ellipse at 15% 85%,#1c496c44,transparent 48%);pointer-events:none}
+.brand{position:absolute;top:27px;left:30px;display:flex;align-items:center;gap:12px}.brand-mark{width:39px;height:39px;border-radius:12px;background:linear-gradient(135deg,#71d9e2,#4385ed);display:grid;place-items:center;color:#071323;font-weight:900;font-size:19px;box-shadow:0 8px 28px #48b9e955}.brand h1{font-size:16px;margin:0;letter-spacing:.2px}.brand p{margin:2px 0 0;color:#a9bbd5;font-size:12px}
+.desktop-icons{position:absolute;top:112px;left:28px;display:grid;gap:15px}.desk-icon{width:88px;min-height:85px;background:transparent;border:1px solid transparent;display:flex;flex-direction:column;align-items:center;gap:7px;padding:9px 5px}.desk-icon:hover{background:#ffffff12;border-color:#ffffff20}.desk-icon .glyph{font-size:27px}.desk-icon span:last-child{text-align:center;font-size:12px;text-shadow:0 2px 5px #000}
+.hero{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);width:min(640px,calc(100% - 250px));text-align:center}.hero .eyebrow{color:#85c4ff;font-size:11px;font-weight:800;letter-spacing:2px;text-transform:uppercase}.hero h2{font-size:clamp(30px,4vw,48px);line-height:1.08;letter-spacing:-1.7px;margin:14px 0}.hero p{color:#aabbd4;max-width:520px;margin:0 auto 22px;font-size:15px}.hero-actions{display:flex;justify-content:center;gap:10px;flex-wrap:wrap}.notice{margin:20px auto 0;max-width:570px;padding:11px 14px;border:1px solid #f0bd6540;background:#b47a1917;border-radius:10px;color:#e9c98f;font-size:12px}
+.taskbar{position:absolute;bottom:0;left:0;right:0;height:57px;background:#09111edb;border-top:1px solid #ffffff18;backdrop-filter:blur(18px);display:flex;align-items:center;padding:0 18px;gap:8px}.task-start{width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,#66d8dc,#4c8ef3);color:#081324;border:0;font-weight:900;font-size:18px}.task-app{height:38px;min-width:42px;background:transparent;border-color:transparent;font-size:17px}.task-app.active{background:#ffffff12;border-color:#ffffff20}.tray{margin-left:auto;display:flex;align-items:center;gap:17px;color:#b5c4d9;font-size:12px}.status-dot{display:inline-block;width:7px;height:7px;background:var(--green);border-radius:50%;margin-right:6px}
+.window{position:absolute;z-index:5;left:50%;top:50%;transform:translate(-50%,-50%);width:min(900px,calc(100vw - 40px));height:min(620px,calc(100vh - 100px));min-height:350px;background:#0e1829f5;border:1px solid #466080;border-radius:15px;box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden}.window.hidden{display:none}.titlebar{height:48px;flex:none;background:#14233a;display:flex;align-items:center;padding:0 15px;gap:10px;border-bottom:1px solid var(--line);cursor:move;user-select:none}.titlebar strong{font-size:13px}.win-actions{margin-left:auto;display:flex;gap:6px}.win-actions button{padding:3px 9px;background:transparent;border-color:transparent;font-size:16px}.win-body{padding:19px;overflow:auto;flex:1}.window-footer{padding:10px 16px;border-top:1px solid var(--line);color:var(--muted);font-size:11px}
+.toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px}.toolbar .spacer{flex:1}
+.file-list{display:grid;gap:8px}.file-row{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--line);background:#111f33;border-radius:10px}.file-row:hover{border-color:#45658e}.file-icon{font-size:23px;width:34px;text-align:center}.file-main{min-width:0;flex:1}.file-main strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.file-main small{color:var(--muted)}.file-row button{padding:7px 10px}
+.empty{border:1px dashed #405574;border-radius:13px;padding:42px 20px;text-align:center;color:var(--muted)}.empty .glyph{font-size:35px;margin-bottom:10px}.empty strong{display:block;color:var(--text);font-size:15px;margin-bottom:5px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.card{background:#132138;border:1px solid var(--line);border-radius:11px;padding:14px}.card h3{margin:0 0 8px;font-size:13px}.kv{display:grid;grid-template-columns:125px 1fr;gap:7px 12px;font-size:12px}.kv span:nth-child(odd){color:var(--muted)}.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:4px 8px;font-size:11px}.pill.good{color:var(--green);border-color:#72dfac55}.pill.warn{color:#f2c477;border-color:#f2c47755}.pill.bad{color:#ff9999;border-color:#ff999955}.section-title{font-size:12px;text-transform:uppercase;letter-spacing:1px;color:#91a8c8;margin:18px 0 9px}
+.dropzone{border:1px dashed #5c82b2;background:#14294388;border-radius:12px;padding:24px;text-align:center;margin-bottom:14px;transition:.15s}.dropzone.drag{background:#1d4a70;border-color:#75caff}.dropzone strong{display:block;margin:4px 0}.dropzone p{margin:0 0 12px;color:var(--muted);font-size:12px}
+.toast{position:absolute;z-index:20;bottom:75px;left:50%;transform:translateX(-50%);background:#1a2a43;border:1px solid #54739b;padding:10px 15px;border-radius:10px;box-shadow:var(--shadow);max-width:min(500px,90vw);font-size:12px}.toast.hidden{display:none}
+.start-menu{position:absolute;z-index:10;bottom:67px;left:17px;width:260px;background:#101b2d;border:1px solid #3a506f;border-radius:13px;padding:13px;box-shadow:var(--shadow)}.start-menu.hidden{display:none}.start-menu h3{margin:5px 8px 10px}.start-menu button{display:block;width:100%;text-align:left;margin:4px 0;background:transparent;border-color:transparent}
+@media(max-width:650px){.hero{width:calc(100% - 40px);top:47%}.desktop-icons{top:85px;left:12px;display:flex}.desk-icon{width:70px}.brand{top:17px;left:17px}.window{width:calc(100vw - 16px);height:calc(100vh - 80px);top:48%}.grid2{grid-template-columns:1fr}.kv{grid-template-columns:100px 1fr}.tray{gap:8px}.taskbar{padding:0 9px}}
+</style>
+</head>
+<body>
+<div class="desktop" id="desktop">
+  <header class="brand"><div class="brand-mark">L</div><div><h1>LaunchBox</h1><p>Your local browser desktop</p></div></header>
+  <nav class="desktop-icons" aria-label="Desktop apps">
+    <button class="desk-icon" data-open="library"><span class="glyph">🗂️</span><span>My Library</span></button>
+    <button class="desk-icon" data-open="compat"><span class="glyph">🧪</span><span>Compatibility</span></button>
+    <button class="desk-icon" data-open="about"><span class="glyph">ℹ️</span><span>About</span></button>
+  </nav>
+  <main class="hero"><div class="eyebrow">A desktop that lives in your browser</div><h2>Bring your programs.<br>Know what can run.</h2><p>Import executable files, keep a local library, and inspect their platform and architecture. LaunchBox runs as a single local website—no server or companion app.</p><div class="hero-actions"><button class="primary" id="heroImport">＋ Import files</button><button id="heroLibrary">Open library</button></div><div class="notice">Important: a browser page cannot directly launch native Windows, Linux, or macOS executables. LaunchBox identifies compatibility and provides a foundation for browser-based runtimes; it does not pretend native files are running.</div></main>
+  <div class="taskbar"><button class="task-start" id="startButton" aria-label="Open Start menu">L</button><button class="task-app active" data-open="library" title="Library">🗂️</button><button class="task-app" data-open="compat" title="Compatibility">🧪</button><div class="tray"><span><i class="status-dot"></i>Local only</span><span id="clock"></span></div></div>
+  <div class="start-menu hidden" id="startMenu"><h3>LaunchBox</h3><button data-open="library">🗂️　My Library</button><button data-open="compat">🧪　Compatibility Center</button><button data-open="about">ℹ️　About LaunchBox</button></div>
+  <section class="window hidden" id="appWindow" role="dialog" aria-modal="false" aria-labelledby="windowTitle">
+    <div class="titlebar" id="titlebar"><span id="windowGlyph">🗂️</span><strong id="windowTitle">My Library</strong><div class="win-actions"><button id="minimizeWindow" aria-label="Minimize">—</button><button id="closeWindow" aria-label="Close">×</button></div></div>
+    <div class="win-body" id="windowBody"></div><div class="window-footer" id="windowFooter">Files stay in this browser profile on this device.</div>
+  </section>
+  <div class="toast hidden" id="toast" role="status"></div>
+  <input id="filePicker" type="file" multiple hidden>
+</div>
+<script>
+"use strict";
+(() => {
+  const $ = (s, root=document) => root.querySelector(s);
+  const state = { view:"library", files:[], selected:null, db:null, memoryOnly:false, toastTimer:0, dragDepth:0 };
+  const dbName = "launchbox-local-library";
+  const fmtSize = n => n < 1024 ? n+" B" : n < 1048576 ? (n/1024).toFixed(1)+" KB" : n < 1073741824 ? (n/1048576).toFixed(2)+" MB" : (n/1073741824).toFixed(2)+" GB";
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const toast = msg => { const el=$("#toast"); el.textContent=msg; el.classList.remove("hidden"); clearTimeout(state.toastTimer); state.toastTimer=setTimeout(()=>el.classList.add("hidden"),3400); };
+  const bytesHex = (b, start, len) => Array.from(b.slice(start,start+len),x=>x.toString(16).padStart(2,"0")).join(" ");
+  function inspect(buffer, name) {
+    const b = new Uint8Array(buffer), n=name.toLowerCase(), size=b.length;
+    const u16=(o)=>o+2<=size?b[o]|b[o+1]<<8:0;
+    const u32=(o)=>o+4<=size?(b[o]|b[o+1]<<8|b[o+2]<<16|b[o+3]<<24)>>>0:0;
+    let format="Unknown file", platform="Unknown", arch="Unknown", detail="No recognized executable signature was found.", status="unsupported", icon="📄";
+    if(size>=4 && b[0]===0x7f && b[1]===0x45 && b[2]===0x4c && b[3]===0x46){
+      format="ELF executable"; platform="Linux / Unix"; icon="🐧";
+      const cls=b[4]===2?"64-bit":b[4]===1?"32-bit":"Unknown bitness";
+      const machine=u16(18); arch=({3:"x86",62:"x86-64",40:"ARM",183:"ARM64",243:"RISC-V"}[machine]||"Unknown machine ("+machine+")")+" · "+cls;
+      detail="ELF header detected. Native Linux binary; a browser cannot execute it directly.";
+    } else if(size>=2 && b[0]===0x4d && b[1]===0x5a){
+      format="Windows / DOS MZ executable"; platform="Windows or DOS"; icon="🪟";
+      const pe=u32(0x3c);
+      if(pe+6<=size && b[pe]===0x50 && b[pe+1]===0x45 && b[pe+2]===0 && b[pe+3]===0){
+        const machine=u16(pe+4); arch=({0x14c:"x86",0x8664:"x86-64",0x1c0:"ARM",0xaa64:"ARM64"}[machine]||"Unknown machine (0x"+machine.toString(16)+")");
+        format="Windows PE executable"; detail="Portable Executable (PE) header detected. Windows native binary; it cannot run directly in a browser or natively on Linux/macOS.";
+      } else { arch="DOS / 16-bit or unrecognized PE"; detail="MZ header detected, but no valid PE signature was found at the declared offset. Could be a DOS executable or a damaged/other MZ file."; }
+    } else if(size>=4 && ((b[0]===0xfe&&b[1]===0xed&&b[2]===0xfa&&(b[3]===0xce||b[3]===0xcf))||(b[0]===0xce&&b[1]===0xfa&&b[2]===0xed&&(b[3]===0xfe||b[3]===0xcf))||(b[0]===0xca&&b[1]===0xfe&&b[2]===0xba&&b[3]===0xbe))){
+      format="Mach-O executable"; platform="macOS"; arch="Apple / Intel (inspect load commands for exact architecture)"; icon="🍎"; detail="Mach-O header detected. Native macOS binary; a browser cannot execute it directly.";
+    } else if(size>=8 && b[0]===0 && b[1]===0x61 && b[2]===0x73 && b[3]===0x6d && b[4]===1 && b[5]===0 && b[6]===0 && b[7]===0){
+      format="WebAssembly module"; platform="Browser / WebAssembly"; arch="Portable bytecode"; status="inspectable"; icon="🌐"; detail="Valid WebAssembly magic and version detected. This is the main format that can be executed by browser runtimes, but support depends on its imports and application interface.";
+    } else if(size>=4 && b[0]===0x7f && b[1]===0x45 && b[2]===0x4c && b[3]===0x46){format="ELF executable";platform="Linux";icon="🐧";}
+    else if(n.endsWith(".app")){format="macOS application bundle";platform="macOS";icon="🍎";detail="A .app is a directory bundle. Select its executable file inside the bundle; browsers cannot import an entire app bundle as one file.";}
+    else if(n.endsWith(".sh")||n.endsWith(".command")||n.endsWith(".py")||n.endsWith(".js")){format="Script";platform="Depends on interpreter";icon="📜";detail="Script file detected by extension only. It needs its corresponding interpreter and permissions; it is not run by this website.";}
+    else if(n.endsWith(".appimage")){format="AppImage (likely)";platform="Linux";icon="🐧";detail="AppImage extension detected. File signature still needs ELF inspection; it cannot be launched directly from a browser.";}
+    if(status!=="inspectable") status="unsupported";
+    return {format,platform,arch,detail,status,icon,header:bytesHex(b,0,Math.min(8,size))||"Empty file"};
+  }
+  function openDB(){
+    return new Promise((resolve,reject)=>{
+      if(!("indexedDB" in window)){reject(new Error("IndexedDB unavailable"));return;}
+      let req; try{req=indexedDB.open(dbName,1)}catch(e){reject(e);return;}
+      req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains("files")){const s=db.createObjectStore("files",{keyPath:"id",autoIncrement:true});s.createIndex("fingerprint","fingerprint",{unique:false});}};
+      req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||new Error("Could not open local storage."));
+    });
+  }
+  function tx(store, mode, action){
+    return new Promise((resolve,reject)=>{
+      try{const t=state.db.transaction(store,mode),r=action(t.objectStore(store));r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);t.onabort=()=>reject(t.error||new Error("Storage transaction aborted."));}
+      catch(e){reject(e);}
+    });
+  }
+  async function loadFiles(){
+    if(state.memoryOnly)return;
+    try{state.files=await tx("files","readonly",s=>s.getAll());}
+    catch(e){state.memoryOnly=true;toast("Persistent storage is unavailable in this browser context. Imported files will remain until this tab closes.");}
+  }
+  async function importFiles(fileList){
+    const files=Array.from(fileList||[]); if(!files.length)return;
+    let added=0, failed=0;
+    for(const file of files){
+      if(!file || !file.name)continue;
+      const fingerprint=[file.name,file.size,file.lastModified].join("|");
+      if(state.files.some(x=>x.fingerprint===fingerprint)){continue;}
+      const buffer=await file.arrayBuffer();
+      const info=inspect(buffer,file.name);
+      const record={name:file.name,size:file.size,type:file.type||"application/octet-stream",lastModified:file.lastModified||0,fingerprint,info,blob:new Blob([buffer],{type:file.type||"application/octet-stream"}),addedAt:Date.now()};
+      if(state.memoryOnly){record.id="mem-"+Date.now()+"-"+Math.random().toString(36).slice(2);state.files.push(record);added++;continue;}
+      try{record.id=await tx("files","readwrite",s=>s.add(record));state.files.push(record);added++;}
+      catch(e){failed++;if(e&&(/quota/i.test(e.name+" "+e.message))){toast("Browser storage is full. Remove some library files and try again.");break;}state.memoryOnly=true;state.files.push(record);added++;toast("Storage failed; switched to temporary in-memory library.");}
+    }
+    render();toast(added?("Imported "+added+" file"+(added===1?"":"s")+(failed?" · "+failed+" failed":"")+"."):failed?"Some files could not be imported.":"Those files are already in your library.");
+  }
+  async function removeFile(id){
+    const item=state.files.find(x=>String(x.id)===String(id));if(!item)return;
+    if(!state.memoryOnly && typeof id==="number"){try{await tx("files","readwrite",s=>s.delete(id));}catch(e){toast("Could not remove file from browser storage.");return;}}
+    state.files=state.files.filter(x=>String(x.id)!==String(id));if(String(state.selected)===String(id))state.selected=null;render();
+  }
+  function setView(view, selected=null){
+    state.view=view;state.selected=selected;$("#startMenu").classList.add("hidden");$("#appWindow").classList.remove("hidden");
+    const names={library:["🗂️","My Library"],compat:["🧪","Compatibility Center"],details:["📦","File Details"],about:["ℹ️","About LaunchBox"]};
+    $("#windowGlyph").textContent=names[view][0];$("#windowTitle").textContent=names[view][1];render();
+  }
+  function render(){
+    if(state.view==="library")renderLibrary();else if(state.view==="compat")renderCompat();else if(state.view==="details")renderDetails();else renderAbout();
+  }
+  function renderLibrary(){
+    const rows=state.files.map(f=>`<div class="file-row"><div class="file-icon">${f.info.icon}</div><div class="file-main"><strong title="${esc(f.name)}">${esc(f.name)}</strong><small>${esc(f.info.format)} · ${fmtSize(f.size)} · ${esc(f.info.platform)}</small></div><span class="pill ${f.info.status==="inspectable"?"good":"warn"}">${f.info.status==="inspectable"?"Browser format":"Native / unsupported"}</span><button data-details="${esc(f.id)}">Details</button><button class="danger quiet" data-remove="${esc(f.id)}" title="Remove file">✕</button></div>`).join("");
+    $("#windowBody").innerHTML=`<div class="toolbar"><button class="primary" id="importButton">＋ Import files</button><button id="compatButton">Compatibility report</button><span class="spacer"></span><span class="muted tiny">${state.files.length} item${state.files.length===1?"":"s"}</span></div><div class="dropzone" id="dropzone"><div style="font-size:26px">📥</div><strong>Drop executable files here</strong><p>Files are inspected and saved locally in this browser profile.</p><button id="dropBrowse">Browse files</button></div>${rows?'<div class="file-list">'+rows+'</div>':'<div class="empty"><div class="glyph">🗃️</div><strong>Your library is empty</strong>Import an executable or WebAssembly module to get started.</div>'}`;
+    $("#windowFooter").textContent=state.memoryOnly?"Temporary session library · storage persistence unavailable":"Local browser storage · no files are uploaded";
+    $("#importButton").onclick=()=>$("#filePicker").click();$("#dropBrowse").onclick=()=>$("#filePicker").click();$("#compatButton").onclick=()=>setView("compat");
+    $("#windowBody").querySelectorAll("[data-details]").forEach(b=>b.onclick=()=>setView("details",b.dataset.details));
+    $("#windowBody").querySelectorAll("[data-remove]").forEach(b=>b.onclick=()=>removeFile(b.dataset.remove));
+    const dz=$("#dropzone");dz.ondragover=e=>{e.preventDefault();dz.classList.add("drag")};dz.ondragleave=()=>dz.classList.remove("drag");dz.ondrop=e=>{e.preventDefault();dz.classList.remove("drag");importFiles(e.dataTransfer.files)};
+  }
+  function renderCompat(){
+    const counts={wasm:state.files.filter(f=>f.info.status==="inspectable").length,windows:state.files.filter(f=>/Windows/.test(f.info.platform)).length,linux:state.files.filter(f=>/Linux/.test(f.info.platform)).length,mac:state.files.filter(f=>/macOS/.test(f.info.platform)).length};
+    $("#windowBody").innerHTML=`<div class="card"><h3>What can this website run?</h3><p class="muted" style="margin:0">A website opened from disk runs inside a browser sandbox. It cannot ask the operating system to execute arbitrary local programs. This is a browser security boundary, not a LaunchBox limitation.</p></div><div class="section-title">Detected in your library</div><div class="grid2"><div class="card"><h3>🌐 WebAssembly</h3><div style="font-size:25px">${counts.wasm}</div><p class="muted tiny">Potentially browser-runnable modules. Each module still needs a compatible runtime and interface.</p></div><div class="card"><h3>🪟 Windows</h3><div style="font-size:25px">${counts.windows}</div><p class="muted tiny">PE / MZ executables cannot run natively in browser, Linux, or macOS.</p></div><div class="card"><h3>🐧 Linux</h3><div style="font-size:25px">${counts.linux}</div><p class="muted tiny">ELF binaries require a Linux environment or a compatible emulator.</p></div><div class="card"><h3>🍎 macOS</h3><div style="font-size:25px">${counts.mac}</div><p class="muted tiny">Mach-O binaries require macOS or a compatible emulation environment.</p></div></div><div class="section-title">Runtime roadmap</div><div class="file-list"><div class="file-row"><span class="file-icon">🌐</span><div class="file-main"><strong>WebAssembly modules</strong><small>Browser-native format; module-specific runtime support is the first execution target.</small></div><span class="pill good">Browser capable</span></div><div class="file-row"><span class="file-icon">🕹️</span><div class="file-main"><strong>DOS programs</strong><small>Can be supported through an embedded DOS emulator, once its runtime is bundled.</small></div><span class="pill warn">Planned</span></div><div class="file-row"><span class="file-icon">🪟</span><div class="file-main"><strong>Modern Windows programs</strong><small>Would require a substantial browser-based OS/CPU compatibility layer; not universal.</small></div><span class="pill warn">Research</span></div></div><div class="section-title">Your files</div><button id="backLibrary">Open library (${state.files.length})</button>`;
+    $("#backLibrary").onclick=()=>setView("library");
+  }
+  function renderDetails(){
+    const f=state.files.find(x=>String(x.id)===String(state.selected));if(!f){setView("library");return;}
+    const i=f.info;
+    $("#windowBody").innerHTML=`<div class="toolbar"><button id="backToLibrary">← Library</button><span class="spacer"></span><span class="pill ${i.status==="inspectable"?"good":"warn"}">${i.status==="inspectable"?"Potentially browser-runnable":"Cannot run directly in browser"}</span></div><div class="card"><div style="display:flex;align-items:center;gap:14px"><div style="font-size:38px">${i.icon}</div><div style="min-width:0"><h2 style="font-size:19px;margin:0;overflow-wrap:anywhere">${esc(f.name)}</h2><p class="muted" style="margin:3px 0 0">${esc(i.format)}</p></div></div></div><div class="section-title">File information</div><div class="card kv"><span>Platform</span><strong>${esc(i.platform)}</strong><span>Architecture</span><strong>${esc(i.arch)}</strong><span>File size</span><strong>${fmtSize(f.size)}</strong><span>MIME type</span><strong>${esc(f.type)}</strong><span>Modified</span><strong>${f.lastModified?new Date(f.lastModified).toLocaleString():"Unknown"}</strong><span>Header bytes</span><code>${esc(i.header)}</code></div><div class="section-title">Compatibility notes</div><div class="card"><p style="margin:0">${esc(i.detail)}</p></div><div class="section-title">Execution</div><div class="card"><p class="muted" style="margin:0">Launch is disabled until LaunchBox has a safe, compatible runtime for this file format. Importing a file does not execute it.</p></div><div class="toolbar" style="margin-top:16px"><button class="danger" id="removeDetail">Remove from library</button></div>`;
+    $("#backToLibrary").onclick=()=>setView("library");$("#removeDetail").onclick=()=>removeFile(f.id);
+  }
+  function renderAbout(){
+    $("#windowBody").innerHTML=`<div class="card"><h2 style="margin-top:0">LaunchBox</h2><p class="muted">A self-contained local browser desktop for organizing executable files and exploring what can realistically run inside a browser.</p><p>Open <code>index.html</code> directly. No local server, extension, companion executable, or account is required.</p></div><div class="section-title">Privacy and safety</div><div class="card"><ul style="margin:0;padding-left:19px;color:#b6c5da"><li>Files are read locally by the browser.</li><li>Imported file data is stored in this browser profile using IndexedDB when available.</li><li>No network requests or external libraries are used.</li><li>Native executable files are never launched by this page.</li><li>Removing a library item deletes its stored copy from this browser database.</li></ul></div><div class="section-title">Current limitations</div><div class="card"><p style="margin:0">This is the desktop and compatibility foundation. It is not a Windows virtual machine, Wine replacement, or universal executable emulator. Browser runtime support will be added format by format.</p></div>`;
+  }
+  function openWindow(view){setView(view);$("#appWindow").classList.remove("hidden")}
+  $("#filePicker").addEventListener("change",async e=>{await importFiles(e.target.files);e.target.value="";});
+  $("#heroImport").onclick=()=>$("#filePicker").click();$("#heroLibrary").onclick=()=>openWindow("library");
+  document.querySelectorAll("[data-open]").forEach(b=>b.addEventListener("click",()=>openWindow(b.dataset.open)));
+  $("#closeWindow").onclick=()=>$("#appWindow").classList.add("hidden");$("#minimizeWindow").onclick=()=>$("#appWindow").classList.add("hidden");
+  $("#startButton").onclick=()=>$("#startMenu").classList.toggle("hidden");
+  document.addEventListener("click",e=>{if(!e.target.closest("#startMenu")&&!e.target.closest("#startButton"))$("#startMenu").classList.add("hidden")});
+  document.addEventListener("keydown",e=>{if(e.key==="Escape"){$("#appWindow").classList.add("hidden");$("#startMenu").classList.add("hidden")}});
+  const desktop=$("#desktop");desktop.addEventListener("dragover",e=>{e.preventDefault()});desktop.addEventListener("drop",e=>{if(e.dataTransfer.files.length){e.preventDefault();importFiles(e.dataTransfer.files)}});
+  // Lightweight draggable window; keep its title bar reachable on small screens.
+  let drag=null;$("#titlebar").addEventListener("pointerdown",e=>{if(e.target.closest("button"))return;const w=$("#appWindow"),r=w.getBoundingClientRect();drag={x:e.clientX,y:e.clientY,left:r.left,top:r.top};$("#titlebar").setPointerCapture(e.pointerId)});
+  $("#titlebar").addEventListener("pointermove",e=>{if(!drag)return;const w=$("#appWindow"),x=Math.max(8,Math.min(innerWidth-w.offsetWidth-8,drag.left+e.clientX-drag.x)),y=Math.max(8,Math.min(innerHeight-100,drag.top+e.clientY-drag.y));w.style.left=x+"px";w.style.top=y+"px";w.style.transform="none"});
+  $("#titlebar").addEventListener("pointerup",()=>drag=null);$("#titlebar").addEventListener("pointercancel",()=>drag=null);
+  function clock(){const d=new Date();$("#clock").textContent=d.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})}clock();setInterval(clock,30000);
+  (async()=>{try{state.db=await openDB();await loadFiles()}catch(e){state.memoryOnly=true;toast("Browser storage unavailable; files will only stay for this tab.")}render()})();
+})();
+</script>
+</body>
+</html>

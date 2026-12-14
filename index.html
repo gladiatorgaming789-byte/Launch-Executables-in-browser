@@ -171,17 +171,25 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
   }
   function renderWasm() {
     const f=state.wasmFile;
-    $("#windowBody").innerHTML=`<div class="toolbar"><button id="wasmBack">← Library</button><button id="wasmChoose">Choose .wasm file</button><span class="spacer"></span><label class="tiny muted">Execution limit <select id="wasmTimeout"><option value="10000">10 seconds</option><option value="30000">30 seconds</option><option value="60000">60 seconds</option><option value="120000">120 seconds</option></select></label></div>
+    $("#windowBody").innerHTML=`<div class="toolbar"><button id="wasmBack">← Library</button><button id="wasmChoose">Choose .wasm file</button><button id="wasmDemo">Run built-in demo</button><span class="spacer"></span><label class="tiny muted">Execution limit <select id="wasmTimeout"><option value="10000">10 seconds</option><option value="30000">30 seconds</option><option value="60000">60 seconds</option><option value="120000">120 seconds</option></select></label></div>
       <div class="card"><h3>Selected module</h3><div id="wasmFileName" style="overflow-wrap:anywhere">${f?esc(f.name):"No WebAssembly module selected"}</div><p class="muted tiny" style="margin:7px 0 0">Runs locally in an isolated Web Worker. The runtime has no host filesystem, network, or DOM access.</p></div>
       <div class="toolbar" style="margin-top:14px"><button class="primary" id="wasmRun" ${f?"":"disabled"}>▶ Run module</button><button id="wasmStop" disabled>Stop</button><button id="wasmClear">Clear output</button><span class="spacer"></span><span id="wasmStatus" class="terminal-status">Ready.</span></div>
       <div class="terminal"><div class="terminal-head"><span class="terminal-lights"><i></i><i></i><i></i></span><span>WASM CONSOLE</span></div><pre id="wasmOutput" aria-live="polite">Output from the selected module will appear here.</pre></div>
       <div class="runtime-warning" style="margin-top:13px">This first runtime supports command-line WebAssembly modules using WASI Preview 1 console, clock, and random functions. It does not emulate Windows, Linux, or macOS system calls and does not provide a virtual disk. Unsupported imports are reported instead of silently faked.</div>`;
     $("#windowFooter").textContent="WebAssembly runs inside the browser sandbox · no network requests";
-    $("#wasmBack").onclick=()=>setView("library");$("#wasmChoose").onclick=()=>$("#wasmPicker").click();
+    $("#wasmBack").onclick=()=>setView("library");$("#wasmChoose").onclick=()=>$("#wasmPicker").click();$("#wasmDemo").onclick=runWasmDemo;
     $("#wasmRun").onclick=runWasmModule;$("#wasmStop").onclick=()=>stopWasmRunner("Stopped by user.");
     $("#wasmClear").onclick=()=>{$("#wasmOutput").textContent="";};
     $("#wasmTimeout").value=String(state.wasmTimeoutMs);
     $("#wasmTimeout").onchange=e=>state.wasmTimeoutMs=Math.max(5000,Math.min(120000,Number(e.target.value)||30000));
+  }
+  function runWasmDemo() {
+    const encoded="AGFzbQEAAAABDAJgAABgBH9/f38BfwIjARZ3YXNpX3NuYXBzaG90X3ByZXZpZXcxCGZkX3dyaXRlAAEDAgEABQMBAAEHEwIGbWVtb3J5AgAGX3N0YXJ0AAEKDwENAEEBQQBBAUEIEAAaCwspAQBBAAsjEAAAABsAAABIZWxsbyBmcm9tIExhdW5jaEJveCBXQVNJIQo=";
+    const raw=atob(encoded),data=Uint8Array.from(raw,c=>c.charCodeAt(0));
+    stopWasmRunner("Loading built-in test module…");
+    state.wasmFile={name:"LaunchBox-Hello-WASI.wasm",blob:new Blob([data],{type:"application/wasm"})};
+    renderWasm();
+    runWasmModule();
   }
   async function runWasmModule() {
     if(!state.wasmFile||!state.wasmFile.blob){toast("Choose a .wasm file first.");return;}

@@ -122,7 +122,7 @@ function mapPE32(buffer,loadBase){
  const base=loadBase===undefined||loadBase===null?preferred:loadBase>>>0;
  if(!base||base+imageSize>0x100000000)throw Error("Requested image base is outside the 32-bit address space.");
  const sectionBase=opt+optSize,sections=[];
- if(!has(sectionBase,count*40))throw Error("Section table is truncated.");
+ if(!has(sectionBase,count*40)||sectionBase+count*40>headers)throw Error("Section table is truncated or extends beyond SizeOfHeaders.");
  for(let i=0;i<count;i++){
   const o=sectionBase+i*40,name=Array.from(bytes.subarray(o,o+8)).filter(x=>x!==0).map(x=>String.fromCharCode(x)).join("");
   const virtualSize=u32(o+8),rva=u32(o+12),rawSize=u32(o+16),rawOffset=u32(o+20),flags=u32(o+36),span=Math.max(virtualSize,rawSize);

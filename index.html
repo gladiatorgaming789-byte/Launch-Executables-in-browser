@@ -50,9 +50,78 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
 </div>
 <script>
 "use strict";
+const X86_WORKER_SOURCE = String.raw`"use strict";
+const REG=["EAX","ECX","EDX","EBX","ESP","EBP","ESI","EDI"];
+class X86CPU {
+  constructor(code,limit=100000){
+    if(!(code instanceof Uint8Array)||!code.length)throw new Error("Code must be a non-empty Uint8Array.");
+    this.mem=new Uint8Array(65536);this.dv=new DataView(this.mem.buffer);
+    this.base=0x1000;this.end=this.base+code.length;
+    if(this.end>0x7000)throw new Error("Harness code exceeds its memory region.");
+    this.mem.set(code,this.base);
+    this.r=new Uint32Array(8);this.r[4]=0xf000;
+    this.eip=this.base;this.flags=2;this.limit=limit;this.steps=0;
+    this.stackLow=0x8000;this.stackHigh=0xf000;
+  }
+  fetch8(){if(this.eip<this.base||this.eip>=this.end)throw new Error("Instruction fetch outside code region at 0x"+this.eip.toString(16));return this.mem[this.eip++];}
+  fetch32(){const a=this.fetch8()|(this.fetch8()<<8)|(this.fetch8()<<16)|(this.fetch8()<<24);return a>>>0;}
+  signed8(){const n=this.fetch8();return n&128?n-256:n;}
+  signed32(){return this.fetch32()|0;}
+  setLogic(v){v>>>=0;this.flags=(this.flags&~(1|8|16|64|128|2048))|2|(v===0?64:0)|(v&0x80000000?128:0);return v;}
+  add(a,b){a>>>=0;b>>>=0;const wide=a+b,res=wide>>>0;this.flags=(this.flags&~(1|64|128|2048|16|8))|2|(wide>0xffffffff?1:0)|(res===0?64:0)|(res&0x80000000?128:0)|((~(a^b)&(a^res)&0x80000000)?2048:0);return res;}
+  sub(a,b){a>>>=0;b>>>=0;const res=(a-b)>>>0;this.flags=(this.flags&~(1|64|128|2048|16|8))|2|(a<b?1:0)|(res===0?64:0)|(res&0x80000000?128:0)|(((a^b)&(a^res)&0x80000000)?2048:0);return res;}
+  push(v){const next=(this.r[4]-4)>>>0;if(next<this.stackLow||next+4>this.stackHigh)throw new Error("Stack overflow.");this.r[4]=next;this.dv.setUint32(next,v>>>0,true);}
+  pop(){const p=this.r[4]>>>0;if(p<this.stackLow||p+4>this.stackHigh)throw new Error("Stack underflow.");const v=this.dv.getUint32(p,true);this.r[4]=(p+4)>>>0;return v;}
+  modrm(){const x=this.fetch8();if((x&0xc0)!==0xc0)throw new Error("Memory ModR/M operands are not implemented in this interpreter stage.");return {reg:(x>>3)&7,rm:x&7};}
+  step(){
+    const op=this.fetch8();
+    if(op>=0xb8&&op<=0xbf){this.r[op-0xb8]=this.fetch32();return;}
+    if(op>=0x50&&op<=0x57){this.push(this.r[op-0x50]);return;}
+    if(op>=0x58&&op<=0x5f){this.r[op-0x58]=this.pop();return;}
+    if(op>=0x40&&op<=0x47){const i=op-0x40,cf=this.flags&1;this.r[i]=this.add(this.r[i],1);this.flags=(this.flags&~1)|cf;return;}
+    if(op>=0x48&&op<=0x4f){const i=op-0x48,cf=this.flags&1;this.r[i]=this.sub(this.r[i],1);this.flags=(this.flags&~1)|cf;return;}
+    switch(op){
+      case 0x90:return;
+      case 0x05:this.r[0]=this.add(this.r[0],this.fetch32());return;
+      case 0x2d:this.r[0]=this.sub(this.r[0],this.fetch32());return;
+      case 0x35:this.r[0]=this.setLogic(this.r[0]^this.fetch32());return;
+      case 0x3d:this.sub(this.r[0],this.fetch32());return;
+      case 0x31:{const m=this.modrm();this.r[m.rm]=this.setLogic(this.r[m.rm]^this.r[m.reg]);return;}
+      case 0x89:{const m=this.modrm();this.r[m.rm]=this.r[m.reg];return;}
+      case 0x8b:{const m=this.modrm();this.r[m.reg]=this.r[m.rm];return;}
+      case 0xeb:{const d=this.signed8();this.eip+=d;return;}
+      case 0xe9:{const d=this.signed32();this.eip+=d;return;}
+      case 0x74:{const d=this.signed8();if(this.flags&64)this.eip+=d;return;}
+      case 0x75:{const d=this.signed8();if(!(this.flags&64))this.eip+=d;return;}
+      case 0xe8:{const d=this.signed32();this.push(this.eip);this.eip+=d;return;}
+      case 0xc3:this.eip=this.pop();return;
+      default:throw new Error("Unsupported opcode 0x"+op.toString(16).padStart(2,"0")+" at 0x"+(this.eip-1).toString(16)+".");
+    }
+  }
+  run(){while(this.eip!==this.end){if(++this.steps>this.limit)throw new Error("Instruction budget exceeded ("+this.limit+").");this.step();if(this.eip<this.base||this.eip>this.end)throw new Error("Control flow escaped the harness code region.");}return {steps:this.steps,registers:Object.fromEntries(REG.map((n,i)=>[n,this.r[i]>>>0])),flags:this.flags};}
+}
+function equal(a,b){return JSON.stringify(a)===JSON.stringify(b);}
+function test(name,fn){try{const detail=fn();return {name,passed:true,detail:String(detail||"Expected result matched.")};}catch(e){return {name,passed:false,detail:e&&e.message?e.message:String(e)};}}
+function runTests(){
+ const results=[];
+ results.push(test("MOV immediate and register-to-register",()=>{const c=new X86CPU(Uint8Array.from([0xb8,0x78,0x56,0x34,0x12,0x89,0xc3]));const r=c.run();if(r.registers.EAX!==0x12345678||r.registers.EBX!==0x12345678)throw Error("Register values were incorrect.");return "EAX and EBX = 0x12345678";}));
+ results.push(test("ADD, SUB, XOR and arithmetic flags",()=>{const c=new X86CPU(Uint8Array.from([0xb8,0xff,0xff,0xff,0xff,0x05,1,0,0,0,0x2d,1,0,0,0,0x35,0xff,0,0,0]));const r=c.run();if(r.registers.EAX!==0x100||r.flags&64)throw Error("Arithmetic result or ZF was incorrect.");return "EAX = 0x100 after wraparound, subtraction and XOR";}));
+ results.push(test("CMP and conditional branch",()=>{const c=new X86CPU(Uint8Array.from([0xb8,7,0,0,0,0x3d,7,0,0,0,0x74,5,0xb9,0,0,0,0,0xbb,0x2a,0,0,0]));const r=c.run();if(r.registers.EBX!==42||r.registers.ECX!==0)throw Error("JZ did not take the expected branch.");return "CMP set ZF and JZ skipped the fall-through assignment";}));
+ results.push(test("PUSH and POP preserve values",()=>{const c=new X86CPU(Uint8Array.from([0xb8,0xef,0xbe,0xad,0xde,0x50,0xb8,0,0,0,0,0x58]));const r=c.run();if(r.registers.EAX!==0xdeadbeef||r.registers.ESP!==0xf000)throw Error("Stack round-trip failed.");return "EAX restored; ESP returned to initial value";}));
+ results.push(test("CALL and RET",()=>{const c=new X86CPU(Uint8Array.from([0xe8,5,0,0,0,0xbb,0x63,0,0,0,0xeb,5,0x05,5,0,0,0,0xc3]));const r=c.run();if(r.registers.EAX!==5||r.registers.EBX!==99||r.registers.ESP!==0xf000)throw Error("Call/return flow was incorrect.");return "Subroutine returned to caller with balanced stack";}));
+ results.push(test("Signed short jump",()=>{const c=new X86CPU(Uint8Array.from([0xeb,2,0xb8,1,0,0,0,0xb8,2,0,0,0]));const r=c.run();if(r.registers.EAX!==2)throw Error("Relative short jump target was incorrect.");return "EB rel8 landed at the expected instruction";}));
+ results.push(test("Stack underflow is rejected",()=>{const c=new X86CPU(Uint8Array.from([0x58]));let ok=false;try{c.run()}catch(e){ok=/underflow/.test(e.message)}if(!ok)throw Error("An empty stack pop was not rejected.");return "POP on an empty stack produced a controlled error";}));
+ results.push(test("Unsupported opcode is rejected",()=>{const c=new X86CPU(Uint8Array.from([0x0f]));let ok=false;try{c.run()}catch(e){ok=/Unsupported opcode/.test(e.message)}if(!ok)throw Error("Unknown instruction was not rejected.");return "Unknown opcodes fail explicitly";}));
+ results.push(test("Instruction budget stops loops",()=>{const c=new X86CPU(Uint8Array.from([0xeb,0xfe]),32);let ok=false;try{c.run()}catch(e){ok=/budget exceeded/.test(e.message)}if(!ok)throw Error("Infinite loop escaped the instruction budget.");return "Infinite loop stopped at 32 instructions";}));
+ results.push(test("Stack boundary is enforced",()=>{const c=new X86CPU(Uint8Array.from([0x50]));c.r[4]=0x8000;let ok=false;try{c.run()}catch(e){ok=/overflow/.test(e.message)}if(!ok)throw Error("Stack overflow was not rejected.");return "Push below the reserved stack range was rejected";}));
+ return results;
+}
+self.onmessage=e=>{if(!e.data||e.data.type!=="self-test")return;try{const results=runTests();self.postMessage({type:"results",results});}catch(err){self.postMessage({type:"error",message:err&&err.message?err.message:String(err)});}};
+`;
+
 (() => {
   const $ = (s, root=document) => root.querySelector(s);
-  const state = { view:"library", files:[], wasiFiles:[], wasmArgs:[], wasmEnv:[], selected:null, db:null, memoryOnly:false, toastTimer:0, dragDepth:0, wasmFile:null, wasmWorker:null, wasmWorkerUrl:null, wasmTimer:0, wasmTimeoutMs:30000 };
+  const state = { view:"library", files:[], wasiFiles:[], wasmArgs:[], wasmEnv:[], selected:null, db:null, memoryOnly:false, toastTimer:0, dragDepth:0, wasmFile:null, wasmWorker:null, wasmWorkerUrl:null, wasmTimer:0, wasmTimeoutMs:30000, x86Worker:null, x86WorkerUrl:null, x86Timer:0 };
   const dbName = "launchbox-local-library";
   const fmtSize = n => n < 1024 ? n+" B" : n < 1048576 ? (n/1024).toFixed(1)+" KB" : n < 1073741824 ? (n/1048576).toFixed(2)+" MB" : (n/1073741824).toFixed(2)+" GB";
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -255,6 +324,7 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
   }
   function setView(view, selected=null){
     if(state.view==="wasm"&&view!=="wasm")stopWasmRunner("Runtime closed.");
+    if(view!=="compat")stopX86Runner("CPU tests closed.");
     state.view=view;state.selected=selected;$("#startMenu").classList.add("hidden");$("#appWindow").classList.remove("hidden");
     const names={library:["🗂️","My Library"],compat:["🧪","Compatibility Center"],wasm:["🌐","WebAssembly Runtime"],details:["📦","File Details"],about:["ℹ️","About LaunchBox"]};
     $("#windowGlyph").textContent=names[view][0];$("#windowTitle").textContent=names[view][1];render();
@@ -274,8 +344,9 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
   }
   function renderCompat(){
     const counts={wasm:state.files.filter(f=>f.info.status==="inspectable").length,windows:state.files.filter(f=>/Windows/.test(f.info.platform)).length,linux:state.files.filter(f=>/Linux/.test(f.info.platform)).length,mac:state.files.filter(f=>/macOS/.test(f.info.platform)).length};
-    $("#windowBody").innerHTML=`<div class="card"><h3>What can this website run?</h3><p class="muted" style="margin:0">A website opened from disk runs inside a browser sandbox. It cannot ask the operating system to execute arbitrary local programs. This is a browser security boundary, not a LaunchBox limitation.</p></div><div class="section-title">Detected in your library</div><div class="grid2"><div class="card"><h3>🌐 WebAssembly</h3><div style="font-size:25px">${counts.wasm}</div><p class="muted tiny">Potentially browser-runnable modules. Each module still needs a compatible runtime and interface.</p></div><div class="card"><h3>🪟 Windows</h3><div style="font-size:25px">${counts.windows}</div><p class="muted tiny">PE / MZ executables cannot run natively in browser, Linux, or macOS.</p></div><div class="card"><h3>🐧 Linux</h3><div style="font-size:25px">${counts.linux}</div><p class="muted tiny">ELF binaries require a Linux environment or a compatible emulator.</p></div><div class="card"><h3>🍎 macOS</h3><div style="font-size:25px">${counts.mac}</div><p class="muted tiny">Mach-O binaries require macOS or a compatible emulation environment.</p></div></div><div class="section-title">Runtime roadmap</div><div class="file-list"><div class="file-row"><span class="file-icon">🌐</span><div class="file-main"><strong>WebAssembly / WASI Preview 1</strong><small>Command-line modules with console, clock, random, and restricted virtual /work file access.</small></div><span class="pill good">Browser capable</span></div><div class="file-row"><span class="file-icon">🕹️</span><div class="file-main"><strong>DOS programs</strong><small>DOSBox WebAssembly runtimes require worker and binary loading that mainstream browsers block from file:// pages. Supporting DOS requires relaxing the no-server constraint or a specially embedded runtime.</small></div><span class="pill warn">Planned</span></div><div class="file-row"><span class="file-icon">🪟</span><div class="file-main"><strong>Modern Windows programs</strong><small>Would require a substantial browser-based OS/CPU compatibility layer; not universal.</small></div><span class="pill warn">Research</span></div></div><div class="section-title">Your files</div><button id="backLibrary">Open library (${state.files.length})</button>`;
+    $("#windowBody").innerHTML=`<div class="card"><h3>What can this website run?</h3><p class="muted" style="margin:0">A website opened from disk runs inside a browser sandbox. It cannot ask the operating system to execute arbitrary local programs. This is a browser security boundary, not a LaunchBox limitation.</p></div><div class="section-title">Detected in your library</div><div class="grid2"><div class="card"><h3>🌐 WebAssembly</h3><div style="font-size:25px">${counts.wasm}</div><p class="muted tiny">Potentially browser-runnable modules. Each module still needs a compatible runtime and interface.</p></div><div class="card"><h3>🪟 Windows</h3><div style="font-size:25px">${counts.windows}</div><p class="muted tiny">PE / MZ executables cannot run natively in browser, Linux, or macOS.</p></div><div class="card"><h3>🐧 Linux</h3><div style="font-size:25px">${counts.linux}</div><p class="muted tiny">ELF binaries require a Linux environment or a compatible emulator.</p></div><div class="card"><h3>🍎 macOS</h3><div style="font-size:25px">${counts.mac}</div><p class="muted tiny">Mach-O binaries require macOS or a compatible emulation environment.</p></div></div><div class="section-title">Runtime roadmap</div><div class="file-list"><div class="file-row"><span class="file-icon">🌐</span><div class="file-main"><strong>WebAssembly / WASI Preview 1</strong><small>Command-line modules with console, clock, random, and restricted virtual /work file access.</small></div><span class="pill good">Browser capable</span></div><div class="file-row"><span class="file-icon">🕹️</span><div class="file-main"><strong>DOS programs</strong><small>DOSBox WebAssembly runtimes require worker and binary loading that mainstream browsers block from file:// pages. Supporting DOS requires relaxing the no-server constraint or a specially embedded runtime.</small></div><span class="pill warn">Planned</span></div><div class="file-row"><span class="file-icon">🪟</span><div class="file-main"><strong>Modern Windows programs</strong><small>Would require a substantial browser-based OS/CPU compatibility layer; not universal.</small></div><span class="pill warn">Research</span></div></div><div class="section-title">x86 interpreter development</div><div class="card"><h3>🧠 32-bit x86 CPU foundation</h3><p class="muted tiny">A small instruction interpreter now runs inside a disposable Web Worker. These checks validate CPU mechanics only; they do not load or execute imported Windows EXE files.</p><div class="toolbar"><button class="primary" id="x86TestRun">🧪 Run x86 CPU self-tests</button><span class="pill warn">Development harness</span></div><div id="x86TestSummary" class="terminal-status">Not tested in this session.</div><div class="terminal" style="margin-top:10px"><div class="terminal-head">x86 interpreter test output</div><pre id="x86TestOutput">Run the self-tests to check registers, arithmetic, flags, stack operations, branches, calls, returns, and execution limits.</pre></div></div><div class="section-title">Your files</div><button id="backLibrary">Open library (${state.files.length})</button>`;
     $("#backLibrary").onclick=()=>setView("library");
+    $("#x86TestRun").onclick=runX86SelfTests;
   }
   function renderDetails(){
     const f=state.files.find(x=>String(x.id)===String(state.selected));if(!f){setView("library");return;}
@@ -633,6 +704,29 @@ self.onmessage=async function(ev){try{
     }catch(e){stopWasmRunner("Could not start.");output.textContent="[LaunchBox] "+(e&&e.message?e.message:String(e));run.disabled=false;}
   }
 
+  function stopX86Runner(message){
+    clearTimeout(state.x86Timer);
+    if(state.x86Worker){state.x86Worker.terminate();state.x86Worker=null;}
+    if(state.x86WorkerUrl){URL.revokeObjectURL(state.x86WorkerUrl);state.x86WorkerUrl=null;}
+    const button=$("#x86TestRun");if(button)button.disabled=false;
+    const summary=$("#x86TestSummary");if(summary&&message)summary.textContent=message;
+  }
+  function runX86SelfTests(){
+    stopX86Runner();
+    const button=$("#x86TestRun"),output=$("#x86TestOutput"),summary=$("#x86TestSummary");
+    if(!button||!output||!summary)return;
+    button.disabled=true;output.textContent="Starting isolated x86 interpreter worker…";summary.textContent="Running CPU foundation tests…";
+    let worker,url,finished=false;
+    const cleanup=message=>{if(finished)return;finished=true;clearTimeout(state.x86Timer);if(worker)worker.terminate();if(state.x86Worker===worker)state.x86Worker=null;if(url)URL.revokeObjectURL(url);if(state.x86WorkerUrl===url)state.x86WorkerUrl=null;button.disabled=false;if(message)summary.textContent=message;};
+    try{
+      url=URL.createObjectURL(new Blob([X86_WORKER_SOURCE],{type:"text/javascript"}));worker=new Worker(url);state.x86Worker=worker;state.x86WorkerUrl=url;
+      state.x86Timer=setTimeout(()=>{output.textContent+="\\n[FAIL] Worker exceeded its 5-second limit.";cleanup("CPU test timed out; worker terminated.");},5000);
+      worker.onmessage=e=>{const m=e.data||{};if(m.type==="results"){const rows=m.results||[],passed=rows.filter(x=>x.passed).length,failed=rows.length-passed;output.textContent=rows.map(x=>(x.passed?"[PASS] ":"[FAIL] ")+x.name+"\\n       "+x.detail).join("\\n");cleanup(passed+"/"+rows.length+" checks passed"+(failed?" · "+failed+" failed":"")+".");}else if(m.type==="error"){output.textContent="[FAIL] "+(m.message||"Unknown interpreter test error.");cleanup("CPU tests failed.");}};
+      worker.onerror=e=>{output.textContent="[FAIL] "+(e.message||"The x86 test worker crashed.");cleanup("CPU worker error.");};
+      worker.postMessage({type:"self-test"});
+    }catch(e){output.textContent="[FAIL] "+(e&&e.message?e.message:String(e));cleanup("Could not start x86 CPU tests.");}
+  }
+
   function renderAbout(){
     $("#windowBody").innerHTML=`<div class="card"><h2 style="margin-top:0">LaunchBox</h2><p class="muted">A self-contained local browser desktop for organizing executable files and exploring what can realistically run inside a browser.</p><p>Open <code>index.html</code> directly. No local server, extension, companion executable, or account is required.</p></div><div class="section-title">Privacy and safety</div><div class="card"><ul style="margin:0;padding-left:19px;color:#b6c5da"><li>Files are read locally by the browser.</li><li>Imported file data is stored in this browser profile using IndexedDB when available.</li><li>No network requests or external libraries are used.</li><li>Native executable files are never launched by this page.</li><li>Removing a library item deletes its stored copy from this browser database.</li></ul></div><div class="section-title">Current limitations</div><div class="card"><p style="margin:0">This is a browser desktop with a limited WASI Preview 1 runner. It is not a Windows virtual machine, Wine replacement, or universal executable emulator. Native Windows, Linux, macOS, and DOS binaries are not launched by this page.</p></div>`;
   }
@@ -642,10 +736,10 @@ self.onmessage=async function(ev){try{
   $("#wasiFilePicker").addEventListener("change",async e=>{await importWasiFiles(e.target.files);e.target.value="";});
   $("#heroImport").onclick=()=>$("#filePicker").click();$("#heroLibrary").onclick=()=>openWindow("library");$("#heroWasm").onclick=()=>openWasmRunner();
   document.querySelectorAll("[data-open]").forEach(b=>b.addEventListener("click",()=>openWindow(b.dataset.open)));
-  $("#closeWindow").onclick=()=>{$("#appWindow").classList.add("hidden");stopWasmRunner("Window closed.");};$("#minimizeWindow").onclick=()=>$("#appWindow").classList.add("hidden");
+  $("#closeWindow").onclick=()=>{$("#appWindow").classList.add("hidden");stopWasmRunner("Window closed.");stopX86Runner("CPU tests closed.");};$("#minimizeWindow").onclick=()=>$("#appWindow").classList.add("hidden");
   $("#startButton").onclick=()=>$("#startMenu").classList.toggle("hidden");
   document.addEventListener("click",e=>{if(!e.target.closest("#startMenu")&&!e.target.closest("#startButton"))$("#startMenu").classList.add("hidden")});
-  document.addEventListener("keydown",e=>{if(e.key==="Escape"){$("#appWindow").classList.add("hidden");$("#startMenu").classList.add("hidden");stopWasmRunner("Window closed.");}});
+  document.addEventListener("keydown",e=>{if(e.key==="Escape"){$("#appWindow").classList.add("hidden");$("#startMenu").classList.add("hidden");stopWasmRunner("Window closed.");stopX86Runner("CPU tests closed.");}});
   const desktop=$("#desktop");desktop.addEventListener("dragover",e=>{e.preventDefault()});desktop.addEventListener("drop",e=>{if(e.dataTransfer.files.length){e.preventDefault();importFiles(e.dataTransfer.files)}});
   // Lightweight draggable window; keep its title bar reachable on small screens.
   let drag=null;$("#titlebar").addEventListener("pointerdown",e=>{if(e.target.closest("button"))return;const w=$("#appWindow"),r=w.getBoundingClientRect();drag={x:e.clientX,y:e.clientY,left:r.left,top:r.top};$("#titlebar").setPointerCapture(e.pointerId)});

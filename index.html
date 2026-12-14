@@ -159,9 +159,38 @@ function mapPE32(buffer,loadBase){
   }
   if(cursor!==limit)throw Error("Relocation directory length is inconsistent.");
  }
+
+ const imports=[],importDirectory=dir(1);let importCount=0;
+ if((importDirectory.rva===0)!==(importDirectory.size===0))throw Error("Import directory RVA and size must either both be zero or both be nonzero.");
+ if(importDirectory.rva){
+  if(importDirectory.size<20||importDirectory.rva+importDirectory.size>image.length)throw Error("Import directory is outside the mapped image or too small.");
+  const iv=new DataView(image.buffer,image.byteOffset,image.byteLength);
+  const imageString=(rva,max=512)=>{if(!Number.isInteger(rva)||rva<0||rva>=image.length)throw Error("Import string RVA is outside the mapped image.");let out="";for(let i=0;i<max;i++){if(rva+i>=image.length)throw Error("Import string is truncated at the image boundary.");const ch=image[rva+i];if(ch===0)return out;if(ch<0x20||ch>0x7e)throw Error("Import string contains unsupported non-ASCII bytes.");out+=String.fromCharCode(ch);}throw Error("Import string exceeds the permitted length.");};
+  let terminated=false,descriptorCount=0;
+  for(let cursor=importDirectory.rva;cursor+20<=importDirectory.rva+importDirectory.size;cursor+=20){
+   const original=iv.getUint32(cursor,true),timestamp=iv.getUint32(cursor+4,true),forwarder=iv.getUint32(cursor+8,true),nameRva=iv.getUint32(cursor+12,true),first=iv.getUint32(cursor+16,true);
+   if(original===0&&timestamp===0&&forwarder===0&&nameRva===0&&first===0){terminated=true;break;}
+   if(!nameRva||!first)throw Error("Import descriptor is missing its DLL name or IAT RVA.");
+   if(++descriptorCount>4096)throw Error("Import descriptor count exceeds the safety limit.");
+   if(timestamp!==0&&original===0)throw Error("Bound import descriptors without an original lookup table are not supported.");
+   const dll=imageString(nameRva,260);if(!dll)throw Error("Import descriptor has an empty DLL name.");
+   const lookup=original||first;let thunkTerminated=false;
+   for(let n=0;n<65536;n++){
+    const lookupRva=lookup+n*4,iatRva=first+n*4;
+    if(lookupRva+4>image.length||iatRva+4>image.length)throw Error("Import thunk table extends beyond the mapped image.");
+    const value=iv.getUint32(lookupRva,true);if(value===0){thunkTerminated=true;break;}
+    let item;
+    if(value&0x80000000){item={kind:"ordinal",ordinal:value&0xffff};if((value&0x7fff0000)!==0)throw Error("Ordinal import contains reserved high bits.");}
+    else{if(value+2>image.length)throw Error("Import-by-name hint is outside the mapped image.");const hint=iv.getUint16(value,true);item={kind:"name",name:imageString(value+2,512),hint};if(!item.name)throw Error("Import-by-name entry has an empty symbol name.");}
+    imports.push({...item,dll,lookupRva,iatRva});if(++importCount>65536)throw Error("Total imported function count exceeds the safety limit.");
+   }
+   if(!thunkTerminated)throw Error("Import thunk table has no terminator within its safety limit.");
+  }
+  if(!terminated)throw Error("Import descriptor array has no null terminator within its declared directory size.");
+ }
  const stackSize=1024*1024,stackBase=0x70000000,stackTop=stackBase+stackSize;
  if(stackTop>0x80000000||base+imageSize>stackBase)throw Error("Mapped image conflicts with the reserved guest stack address range.");
- return {image,base,preferredBase:preferred,entryPoint:(base+entry)>>>0,entryRva:entry,imageSize,headersSize:headers,sectionCount:sections.length,sections:sections.map(x=>({name:x.name,rva:x.rva,virtualSize:x.virtualSize,rawSize:x.rawSize,flags:x.flags})),relocations,stack:{base:stackBase,size:stackSize,top:stackTop},registers:{EIP:(base+entry)>>>0,ESP:stackTop>>>0}};
+ return {image,base,preferredBase:preferred,imports,importCount,entryPoint:(base+entry)>>>0,entryRva:entry,imageSize,headersSize:headers,sectionCount:sections.length,sections:sections.map(x=>({name:x.name,rva:x.rva,virtualSize:x.virtualSize,rawSize:x.rawSize,flags:x.flags})),relocations,stack:{base:stackBase,size:stackSize,top:stackTop},registers:{EIP:(base+entry)>>>0,ESP:stackTop>>>0}};
 }
 function makePEFixture(){
  const b=new Uint8Array(0x600),v=new DataView(b.buffer);
@@ -202,6 +231,18 @@ class PEGuestCPU {
 function preparePEGuest(mapped){const memory=new GuestMemory();if(mapped.headersSize)memory.map(mapped.base,mapped.image.slice(0,mapped.headersSize),"r","PE headers");for(const sec of mapped.sections){const span=Math.max(sec.virtualSize,sec.rawSize);if(!span)continue;const perms=(sec.flags&0x40000000?"r":"")+(sec.flags&0x80000000?"w":"")+(sec.flags&0x20000000?"x":"");if(perms)memory.map((mapped.base+sec.rva)>>>0,mapped.image.slice(sec.rva,sec.rva+span),perms,"PE section "+sec.name);}memory.map(mapped.stack.base,new Uint8Array(mapped.stack.size),"rw","guest stack");return memory;}
 function executePEFixture(){const b=makePEFixture();b.set([0xb8,42,0,0,0,0xc3],0x200);const mapped=mapPE32(b,null),memory=preparePEGuest(mapped),cpu=new PEGuestCPU(memory,mapped,100);return cpu.run();}
 
+
+function makePEImportFixture(){
+ const b=makePEFixture(),v=new DataView(b.buffer),opt=0x98;
+ const w32=(o,n)=>v.setUint32(o,n>>>0,true),w16=(o,n)=>v.setUint16(o,n,true);
+ w32(opt+96+8,0x1200);w32(opt+96+12,40);
+ const d=0x400;w32(d,0x1260);w32(d+12,0x1240);w32(d+16,0x1280);
+ const put=(o,text)=>{for(let i=0;i<text.length;i++)b[o+i]=text.charCodeAt(i);b[o+text.length]=0;};
+ put(0x440,"KERNEL32.dll");w32(0x460,0x12a0);w32(0x464,0x80000007);w32(0x468,0);
+ w32(0x480,0);w32(0x484,0);w16(0x4a0,0);put(0x4a2,"ExitProcess");
+ return b;
+}
+
 function runTests(){
  const results=[];
  results.push(test("MOV immediate and register-to-register",()=>{const c=new X86CPU(Uint8Array.from([0xb8,0x78,0x56,0x34,0x12,0x89,0xc3]));const r=c.run();if(r.registers.EAX!==0x12345678||r.registers.EBX!==0x12345678)throw Error("Register values were incorrect.");return "EAX and EBX = 0x12345678";}));
@@ -219,6 +260,11 @@ function runTests(){
  results.push(test("Image mapping rejects missing relocation data",()=>{const b=makePEFixture();new DataView(b.buffer).setUint32(0x98+96+5*8,0,true);let ok=false;try{mapPE32(b,0x500000)}catch(e){ok=/no base-relocation directory/.test(e.message)}if(!ok)throw Error("Relocation-free image was accepted at a different base.");return "Rebasing without a relocation directory is rejected";}));
  results.push(test("Image mapping rejects unsupported relocation types",()=>{const b=makePEFixture();new DataView(b.buffer).setUint16(0x308,0xA020,true);let ok=false;try{mapPE32(b,0x500000)}catch(e){ok=/Unsupported PE relocation type/.test(e.message)}if(!ok)throw Error("Unsupported relocation type was accepted.");return "Only IMAGE_REL_BASED_HIGHLOW is accepted";}));
 
+
+ results.push(test("PE import parser resolves name and ordinal metadata",()=>{const m=mapPE32(makePEImportFixture(),null);if(m.importCount!==2||m.imports.length!==2||m.imports[0].dll!=="KERNEL32.dll"||m.imports[0].name!=="ExitProcess"||m.imports[0].hint!==0||m.imports[1].ordinal!==7)throw Error("Imported DLL/symbol metadata was incorrect.");return "KERNEL32.dll!ExitProcess and ordinal #7 parsed with IAT RVAs";}));
+ results.push(test("PE import parser rejects unterminated descriptor arrays",()=>{const b=makePEImportFixture(),v=new DataView(b.buffer);v.setUint32(0x414,0x1260,true);v.setUint32(0x420,0x1240,true);v.setUint32(0x424,0x1280,true);let ok=false;try{mapPE32(b,null)}catch(e){ok=/no null terminator/.test(e.message)}if(!ok)throw Error("Unterminated descriptor list was accepted.");return "Missing null descriptor is rejected";}));
+ results.push(test("PE import parser rejects out-of-range thunk tables",()=>{const b=makePEImportFixture();new DataView(b.buffer).setUint32(0x400,0x1ffd,true);let ok=false;try{mapPE32(b,null)}catch(e){ok=/thunk table extends beyond/.test(e.message)}if(!ok)throw Error("Out-of-range lookup table was accepted.");return "Lookup/IAT bounds are checked before reading";}));
+
  results.push(test("Sparse guest memory enforces mapping and permissions",()=>{const m=new GuestMemory();m.map(0x1000,Uint8Array.from([1,2,3,4]),"rx","code");if(m.fetch8(0x1000)!==1)throw Error("Executable read failed.");let denied=false;try{m.write8(0x1000,9)}catch(e){denied=/permission denied/.test(e.message)}if(!denied)throw Error("Write to read-only code was accepted.");let unmapped=false;try{m.read8(0x2000)}catch(e){unmapped=/unmapped/.test(e.message)}if(!unmapped)throw Error("Unmapped read was accepted.");return "RX permissions and unmapped-address checks enforced";}));
  results.push(test("PE entry-point smoke execution returns controlled result",()=>{const r=executePEFixture();if(r.registers.EAX!==42||r.steps!==2||r.exit!=="entry point returned")throw Error("Mapped PE entry point did not return the expected result.");return "Synthetic PE32 entry executed MOV EAX,42; RET; EAX=42";}));
  results.push(test("Guest CPU executes memory operands and stack locals",()=>{const m=new GuestMemory(),code=Uint8Array.from([0xc7,0x44,0x24,0x04,0x78,0x56,0x34,0x12,0x8b,0x44,0x24,0x04,0xc3]),mapped={base:0x1000,entryPoint:0x1000,sections:[],headersSize:0,stack:{base:0x70000000,size:0x10000,top:0x70010000}};m.map(0x1000,code,"rx","code");m.map(mapped.stack.base,new Uint8Array(mapped.stack.size),"rw","stack");const r=new PEGuestCPU(m,mapped,100).run();if(r.registers.EAX!==0x12345678)throw Error("Memory operand round-trip failed.");return "C7 [ESP+4],imm32 and MOV EAX,[ESP+4] worked";}));
@@ -227,7 +273,7 @@ function runTests(){
  return results;
 }
 
-self.onmessage=e=>{const d=e.data||{};try{if(d.type==="self-test"){const results=runTests();self.postMessage({type:"results",results});}else if(d.type==="map-file"){const mapped=mapPE32(d.bytes,d.loadBase);self.postMessage({type:"mapped",result:{base:mapped.base,preferredBase:mapped.preferredBase,entryPoint:mapped.entryPoint,entryRva:mapped.entryRva,imageSize:mapped.imageSize,headersSize:mapped.headersSize,sectionCount:mapped.sectionCount,sections:mapped.sections.map(x=>x.name),relocations:mapped.relocations,stack:mapped.stack,registers:mapped.registers}});}else if(d.type==="execute-file"){const mapped=mapPE32(d.bytes,d.loadBase),memory=preparePEGuest(mapped),cpu=new PEGuestCPU(memory,mapped,d.instructionLimit||200000),result=cpu.run();self.postMessage({type:"executed",result:{...result,base:mapped.base,entryPoint:mapped.entryPoint,imageSize:mapped.imageSize,sectionCount:mapped.sectionCount}});} }catch(err){self.postMessage({type:"error",message:err&&err.message?err.message:String(err)});}};
+self.onmessage=e=>{const d=e.data||{};try{if(d.type==="self-test"){const results=runTests();self.postMessage({type:"results",results});}else if(d.type==="map-file"){const mapped=mapPE32(d.bytes,d.loadBase);self.postMessage({type:"mapped",result:{base:mapped.base,preferredBase:mapped.preferredBase,entryPoint:mapped.entryPoint,entryRva:mapped.entryRva,imageSize:mapped.imageSize,headersSize:mapped.headersSize,sectionCount:mapped.sectionCount,sections:mapped.sections.map(x=>x.name),relocations:mapped.relocations,imports:mapped.imports,importCount:mapped.importCount,stack:mapped.stack,registers:mapped.registers}});}else if(d.type==="execute-file"){const mapped=mapPE32(d.bytes,d.loadBase),memory=preparePEGuest(mapped),cpu=new PEGuestCPU(memory,mapped,d.instructionLimit||200000),result=cpu.run();self.postMessage({type:"executed",result:{...result,base:mapped.base,entryPoint:mapped.entryPoint,imageSize:mapped.imageSize,sectionCount:mapped.sectionCount}});} }catch(err){self.postMessage({type:"error",message:err&&err.message?err.message:String(err)});}};
 `;
 
 (() => {
@@ -825,7 +871,7 @@ self.onmessage=async function(ev){try{
       const bytes=await file.blob.arrayBuffer();
       url=URL.createObjectURL(new Blob([X86_WORKER_SOURCE],{type:"text/javascript"}));worker=new Worker(url);state.x86Worker=worker;state.x86WorkerUrl=url;
       state.x86Timer=setTimeout(()=>cleanup("Mapping timed out; the worker was terminated."),5000);
-      worker.onmessage=e=>{const m=e.data||{};if(m.type==="mapped"){const r=m.result;cleanup("Mapped successfully · base 0x"+r.base.toString(16)+" · entry 0x"+r.entryPoint.toString(16)+" · "+r.imageSize.toLocaleString()+" bytes · "+r.sectionCount+" sections · "+r.relocations+" HIGHLOW relocations · 1 MiB stack reserved. No instructions were executed.");}else if(m.type==="error")cleanup("Mapping rejected: "+(m.message||"Unknown PE mapping error."));};
+      worker.onmessage=e=>{const m=e.data||{};if(m.type==="mapped"){const r=m.result;cleanup("Mapped successfully · base 0x"+r.base.toString(16)+" · entry 0x"+r.entryPoint.toString(16)+" · "+r.imageSize.toLocaleString()+" bytes · "+r.sectionCount+" sections · "+r.relocations+" HIGHLOW relocations · "+r.importCount+" imported symbols across "+new Set(r.imports.map(x=>x.dll)).size+" DLLs · 1 MiB stack reserved. No instructions were executed.");}else if(m.type==="error")cleanup("Mapping rejected: "+(m.message||"Unknown PE mapping error."));};
       worker.onerror=e=>cleanup("Mapping worker failed: "+(e.message||"unknown worker error"));
       worker.postMessage({type:"map-file",bytes,loadBase:null},[bytes]);
     }catch(e){cleanup("Could not map file: "+(e&&e.message?e.message:String(e)));}

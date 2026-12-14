@@ -208,7 +208,8 @@ class GuestMemory {
  map(base,bytes,permissions,label){base=base>>>0;if(!(bytes instanceof Uint8Array)||!bytes.length||base+bytes.length>0x100000000)throw Error("Invalid guest memory mapping.");const end=base+bytes.length;if(this.regions.some(x=>base<x.end&&end>x.base))throw Error("Guest memory regions overlap.");const region={base,end,bytes,permissions,label:label||"region"};this.regions.push(region);this.regions.sort((a,b)=>a.base-b.base);return region;}
  region(address,length,permission){address=address>>>0;if(!Number.isSafeInteger(length)||length<1||address+length>0x100000000)throw Error("Guest memory address overflow.");const r=this.regions.find(x=>address>=x.base&&address+length<=x.end);if(!r)throw Error("Access to unmapped guest memory at 0x"+address.toString(16)+".");if(!r.permissions.includes(permission))throw Error("Guest memory "+permission+" permission denied at 0x"+address.toString(16)+".");return {region:r,offset:address-r.base};}
  read8(a){const x=this.region(a,1,"r");return x.region.bytes[x.offset];}
- read16(a){const x=this.region(a,2,"r");return new DataView(x.region.bytes.buffer,x.region.bytes.byteOffset+x.offset,2).getUint16(0,true);}\n read32(a){const x=this.region(a,4,"r");return new DataView(x.region.bytes.buffer,x.region.bytes.byteOffset+x.offset,4).getUint32(0,true);}
+ read16(a){const x=this.region(a,2,"r");return new DataView(x.region.bytes.buffer,x.region.bytes.byteOffset+x.offset,2).getUint16(0,true);}
+ read32(a){const x=this.region(a,4,"r");return new DataView(x.region.bytes.buffer,x.region.bytes.byteOffset+x.offset,4).getUint32(0,true);}
  loaderWrite32(a,v){const x=this.region(a,4,"r");new DataView(x.region.bytes.buffer,x.region.bytes.byteOffset+x.offset,4).setUint32(0,v>>>0,true);}
  write8(a,v){const x=this.region(a,1,"w");x.region.bytes[x.offset]=v&255;}
  write16(a,v){const x=this.region(a,2,"w");new DataView(x.region.bytes.buffer,x.region.bytes.byteOffset+x.offset,2).setUint16(0,v&65535,true);}\n write32(a,v){const x=this.region(a,4,"w");new DataView(x.region.bytes.buffer,x.region.bytes.byteOffset+x.offset,4).setUint32(0,v>>>0,true);}
@@ -261,23 +262,24 @@ class GuestHeap {
  stats(){return {capacity:this.size,allocated:[...this.allocations.values()].reduce((a,b)=>a+b,0),free:this.freeBlocks.reduce((a,b)=>a+b.size,0),allocations:this.allocations.size,freeBlocks:this.freeBlocks.length};}
 }
 function installPEHeap(memory){return new GuestHeap(memory);}
-function quoteWindowsArgument(value){const text=String(value);if(text&&!/[\\s"]/u.test(text))return text;let out='"',slashes=0;for(const ch of text){if(ch==="\\\\"){slashes++;continue;}if(ch==='"'){out+="\\\\".repeat(slashes*2+1)+'"';slashes=0;continue;}out+="\\\\".repeat(slashes)+ch;slashes=0;}out+="\\\\".repeat(slashes*2)+'"';return out;}
+function quoteWindowsArgument(value){const text=String(value);if(text&&!/[\s"]/u.test(text))return text;let out='"',slashes=0;for(const ch of text){if(ch==="\\"){slashes++;continue;}if(ch==='"'){out+="\\".repeat(slashes*2+1)+'"';slashes=0;continue;}out+="\\".repeat(slashes)+ch;slashes=0;}out+="\\".repeat(slashes*2)+'"';return out;}
 class GuestProcessContext {
  constructor(memory,options={}){
   this.base=0x68000000;this.size=0x10000;this.region=memory.map(this.base,new Uint8Array(this.size),"rw","guest process parameters");this.cursor=0;
-  this.moduleName=String(options.programName||"program.exe").replace(/[\\x00-\\x1f]/g,"_").slice(0,260)||"program.exe";
-  this.args=Array.isArray(options.args)?options.args.map(x=>String(x).replace(/\\x00/g,"").slice(0,4096)):[];if(this.args.length>128)throw Error("Guest process accepts at most 128 command-line arguments.");
-  this.env=Array.isArray(options.env)?options.env.map(x=>{if(!x||typeof x.key!=="string"||!/^[A-Za-z_][A-Za-z0-9_]*$/.test(x.key))throw Error("Invalid guest environment variable name.");return {key:x.key,value:String(x.value??"").replace(/\\x00/g,"").slice(0,4096)};}):[];
+  this.moduleName=String(options.programName||"program.exe").replace(/[\x00-\x1f]/g,"_").slice(0,260)||"program.exe";
+  this.args=Array.isArray(options.args)?options.args.map(x=>String(x).replace(/\x00/g,"").slice(0,4096)):[];
+  if(this.args.length>128)throw Error("Guest process accepts at most 128 command-line arguments.");
+  this.env=Array.isArray(options.env)?options.env.map(x=>{if(!x||typeof x.key!=="string"||!/^[A-Za-z_][A-Za-z0-9_]*$/.test(x.key))throw Error("Invalid guest environment variable name.");return {key:x.key,value:String(x.value??"").replace(/\x00/g,"").slice(0,4096)};}):[];
   if(this.env.length>128)throw Error("Guest process accepts at most 128 environment variables.");
   const seen=new Set();for(const item of this.env){const k=item.key.toUpperCase();if(seen.has(k))throw Error("Duplicate guest environment variable: "+item.key);seen.add(k);}
   this.env.sort((a,b)=>a.key.localeCompare(b.key,undefined,{sensitivity:"base"}));
   this.commandLine=[this.moduleName,...this.args].map(quoteWindowsArgument).join(" ");
   this.commandA=this.allocA(this.commandLine);this.commandW=this.allocW(this.commandLine);
   const entries=this.env.map(x=>x.key+"="+x.value);
-  this.envA=this.allocA(entries.join("\\0")+"\\0\\0");this.envW=this.allocW(entries.join("\\0")+"\\0\\0");
+  this.envA=this.allocA(entries.join("\0")+"\0\0");this.envW=this.allocW(entries.join("\0")+"\0\0");
  }
- allocA(text){const bytes=new TextEncoder().encode(String(text)+"\\0");return this.alloc(bytes,1);}
- allocW(text){const values=String(text)+"\\0",bytes=new Uint8Array(values.length*2),v=new DataView(bytes.buffer);for(let i=0;i<values.length;i++)v.setUint16(i*2,values.charCodeAt(i),true);return this.alloc(bytes,2);}
+ allocA(text){const bytes=new TextEncoder().encode(String(text)+"\0");return this.alloc(bytes,1);}
+ allocW(text){const values=String(text)+"\0",bytes=new Uint8Array(values.length*2),v=new DataView(bytes.buffer);for(let i=0;i<values.length;i++)v.setUint16(i*2,values.charCodeAt(i),true);return this.alloc(bytes,2);}
  alloc(bytes,align){const offset=Math.ceil(this.cursor/align)*align;if(offset+bytes.length>this.size)throw Error("Guest process parameter block exceeded its fixed capacity.");this.region.bytes.set(bytes,offset);this.cursor=offset+bytes.length;return (this.base+offset)>>>0;}
  readA(memory,pointer,max=32768){const out=[];for(let i=0;i<max;i++){const b=memory.read8((pointer+i)>>>0);if(!b)return String.fromCharCode(...out);out.push(b);}throw Error("Unterminated guest ANSI string.");}
  readW(memory,pointer,max=16384){let out="";for(let i=0;i<max;i++){const n=memory.read16((pointer+i*2)>>>0);if(!n)return out;out+=String.fromCharCode(n);}throw Error("Unterminated guest UTF-16 string.");}

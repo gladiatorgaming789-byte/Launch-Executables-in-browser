@@ -46,6 +46,7 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
   <div class="toast hidden" id="toast" role="status"></div>
   <input id="filePicker" type="file" multiple hidden>
   <input id="wasmPicker" type="file" accept=".wasm,application/wasm" hidden>
+  <input id="wasiFilePicker" type="file" multiple hidden>
 </div>
 <script>
 "use strict";
@@ -88,8 +89,8 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
   function openDB(){
     return new Promise((resolve,reject)=>{
       if(!("indexedDB" in window)){reject(new Error("IndexedDB unavailable"));return;}
-      let req; try{req=indexedDB.open(dbName,1)}catch(e){reject(e);return;}
-      req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains("files")){const s=db.createObjectStore("files",{keyPath:"id",autoIncrement:true});s.createIndex("fingerprint","fingerprint",{unique:false});}};
+      let req; try{req=indexedDB.open(dbName,2)}catch(e){reject(e);return;}
+      req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains("files")){const s=db.createObjectStore("files",{keyPath:"id",autoIncrement:true});s.createIndex("fingerprint","fingerprint",{unique:false});}if(!db.objectStoreNames.contains("wasiFiles"))db.createObjectStore("wasiFiles",{keyPath:"path"});};
       req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||new Error("Could not open local storage."));
     });
   }
@@ -101,8 +102,46 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
   }
   async function loadFiles(){
     if(state.memoryOnly)return;
-    try{state.files=await tx("files","readonly",s=>s.getAll());}
-    catch(e){state.memoryOnly=true;toast("Persistent storage is unavailable in this browser context. Imported files will remain until this tab closes.");}
+    try{
+      state.files=await tx("files","readonly",s=>s.getAll());
+      state.wasiFiles=await tx("wasiFiles","readonly",s=>s.getAll());
+    }catch(e){state.memoryOnly=true;toast("Persistent storage is unavailable in this browser context. Imported files will remain until this tab closes.");}
+  }
+  async function persistWasiFiles(entries){
+    state.wasiFiles=entries;
+    if(state.memoryOnly||!state.db)return;
+    await new Promise((resolve,reject)=>{
+      let t;try{t=state.db.transaction("wasiFiles","readwrite");const store=t.objectStore("wasiFiles");store.clear();for(const item of entries)store.put(item);t.oncomplete=resolve;t.onerror=()=>reject(t.error||new Error("Virtual disk save failed."));t.onabort=()=>reject(t.error||new Error("Virtual disk save was aborted."));}
+      catch(e){reject(e);}
+    });
+  }
+  async function importWasiFiles(fileList){
+    const incoming=Array.from(fileList||[]);if(!incoming.length)return;
+    const map=new Map(state.wasiFiles.map(x=>[x.path,x]));
+    let added=0;
+    for(const file of incoming){
+      if(!file||!file.name)continue;
+      const relative=(file.webkitRelativePath||file.name).replace(/\\/g,"/").split("/").filter(Boolean);
+      if(!relative.length||relative.some(p=>p==="."||p===".."||p.includes("\\0")))continue;
+      const path="/work/"+relative.join("/");
+      const buffer=await file.arrayBuffer();
+      map.set(path,{path,blob:new Blob([buffer],{type:"application/octet-stream"}),size:buffer.byteLength,modified:Date.now()});added++;
+    }
+    try{await persistWasiFiles(Array.from(map.values()));toast("Imported "+added+" file"+(added===1?"":"s")+" into /work.");}
+    catch(e){toast("Could not save virtual files: "+(e.message||e));}
+    renderWasmFiles();
+  }
+  async function exportWasiFile(path){
+    const item=state.wasiFiles.find(x=>x.path===path);if(!item)return;
+    try{const url=URL.createObjectURL(item.blob);const a=document.createElement("a");a.href=url;a.download=path.split("/").pop()||"download.bin";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+    catch(e){toast("Could not export that file.");}
+  }
+  function renderWasmFiles(){
+    const host=$("#wasmFsList");if(!host)return;
+    if(!state.wasiFiles.length){host.innerHTML='<p class="muted tiny" style="margin:0">The virtual /work directory is empty. Imported files will be visible to WASI programs here.</p>';return;}
+    host.innerHTML=state.wasiFiles.map(x=>'<div class="file-row"><div class="file-icon">📄</div><div class="file-main"><strong title="'+esc(x.path)+'">'+esc(x.path)+'</strong><small>'+fmtSize(x.size||0)+'</small></div><button data-export-fs="'+esc(x.path)+'">Export</button><button class="danger quiet" data-delete-fs="'+esc(x.path)+'">✕</button></div>').join("");
+    host.querySelectorAll("[data-export-fs]").forEach(b=>b.onclick=()=>exportWasiFile(b.dataset.exportFs));
+    host.querySelectorAll("[data-delete-fs]").forEach(b=>b.onclick=async()=>{const next=state.wasiFiles.filter(x=>x.path!==b.dataset.deleteFs);try{await persistWasiFiles(next);renderWasmFiles();}catch(e){toast("Could not update virtual disk.");}});
   }
   async function importFiles(fileList){
     const files=Array.from(fileList||[]); if(!files.length)return;
@@ -172,12 +211,14 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
   function renderWasm() {
     const f=state.wasmFile;
     $("#windowBody").innerHTML=`<div class="toolbar"><button id="wasmBack">← Library</button><button id="wasmChoose">Choose .wasm file</button><button id="wasmDemo">Run built-in demo</button><span class="spacer"></span><label class="tiny muted">Execution limit <select id="wasmTimeout"><option value="10000">10 seconds</option><option value="30000">30 seconds</option><option value="60000">60 seconds</option><option value="120000">120 seconds</option></select></label></div>
-      <div class="card"><h3>Selected module</h3><div id="wasmFileName" style="overflow-wrap:anywhere">${f?esc(f.name):"No WebAssembly module selected"}</div><p class="muted tiny" style="margin:7px 0 0">Runs locally in an isolated Web Worker. The runtime has no host filesystem, network, or DOM access.</p></div>
+      <div class="card"><h3>Selected module</h3><div id="wasmFileName" style="overflow-wrap:anywhere">${f?esc(f.name):"No WebAssembly module selected"}</div><p class="muted tiny" style="margin:7px 0 0">Runs locally in an isolated Web Worker. WASI programs receive access only to the virtual <code>/work</code> directory, never your real folders.</p></div>
+      <div class="section-title">Virtual disk · /work</div><div class="toolbar"><button id="wasiImport">＋ Import files to /work</button><button id="wasiClear" class="danger">Clear virtual disk</button><span class="muted tiny">Changes made by programs are saved locally in this browser profile.</span></div><div class="file-list" id="wasmFsList"></div>
       <div class="toolbar" style="margin-top:14px"><button class="primary" id="wasmRun" ${f?"":"disabled"}>▶ Run module</button><button id="wasmStop" disabled>Stop</button><button id="wasmClear">Clear output</button><span class="spacer"></span><span id="wasmStatus" class="terminal-status">Ready.</span></div>
       <div class="terminal"><div class="terminal-head"><span class="terminal-lights"><i></i><i></i><i></i></span><span>WASM CONSOLE</span></div><pre id="wasmOutput" aria-live="polite">Output from the selected module will appear here.</pre></div>
-      <div class="runtime-warning" style="margin-top:13px">This first runtime supports command-line WebAssembly modules using WASI Preview 1 console, clock, and random functions. It does not emulate Windows, Linux, or macOS system calls and does not provide a virtual disk. Unsupported imports are reported instead of silently faked.</div>`;
+      <div class="runtime-warning" style="margin-top:13px">This runtime supports a restricted WASI Preview 1 command-line environment and a sandboxed virtual /work disk. It does not expose your real filesystem, network, graphics, audio, sockets, or arbitrary operating-system calls. Unsupported imports are reported.</div>`;
     $("#windowFooter").textContent="WebAssembly runs inside the browser sandbox · no network requests";
     $("#wasmBack").onclick=()=>setView("library");$("#wasmChoose").onclick=()=>$("#wasmPicker").click();$("#wasmDemo").onclick=runWasmDemo;
+    $("#wasiImport").onclick=()=>$("#wasiFilePicker").click();$("#wasiClear").onclick=async()=>{if(!state.wasiFiles.length)return;try{await persistWasiFiles([]);renderWasmFiles();toast("Virtual /work disk cleared.");}catch(e){toast("Could not clear virtual disk.");}};renderWasmFiles();
     $("#wasmRun").onclick=runWasmModule;$("#wasmStop").onclick=()=>stopWasmRunner("Stopped by user.");
     $("#wasmClear").onclick=()=>{$("#wasmOutput").textContent="";};
     $("#wasmTimeout").value=String(state.wasmTimeoutMs);
@@ -191,6 +232,12 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
     renderWasm();
     runWasmModule();
   }
+  async function saveWasiSnapshot(snapshot){
+    try{
+      const entries=snapshot.map(x=>({path:x.path,blob:new Blob([x.bytes],{type:"application/octet-stream"}),size:x.bytes.byteLength,modified:Date.now()}));
+      await persistWasiFiles(entries);renderWasmFiles();
+    }catch(e){const status=$("#wasmStatus");if(status)status.textContent="Program ended, but virtual disk changes could not be saved.";}
+  }
   async function runWasmModule() {
     if(!state.wasmFile||!state.wasmFile.blob){toast("Choose a .wasm file first.");return;}
     stopWasmRunner("Preparing module…");
@@ -201,15 +248,80 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
       if(buffer.byteLength<8||buffer.byteLength>128*1024*1024)throw new Error("WASM file is empty, invalid, or larger than the 128 MB safety limit.");
       const h=new Uint8Array(buffer,0,8);
       if(h[0]!==0||h[1]!==0x61||h[2]!==0x73||h[3]!==0x6d||h[4]!==1||h[5]!==0||h[6]!==0||h[7]!==0)throw new Error("This file does not have a valid WebAssembly v1 header.");
-      const url=URL.createObjectURL(new Blob(["\"use strict\"; let instance=null,memory=null; const decoder=new TextDecoder();\nfunction send(type,data){self.postMessage(Object.assign({type},data||{}));}\nfunction view(){if(!memory&&instance&&instance.exports.memory instanceof WebAssembly.Memory)memory=instance.exports.memory;if(!memory)throw new Error(\"WASI module did not export linear memory; imported-memory modules are not supported yet.\");return new DataView(memory.buffer);}\nfunction bytes(ptr,len){if(!memory||ptr<0||len<0||ptr+len>memory.buffer.byteLength)throw new Error(\"WASM memory access was out of bounds.\");return new Uint8Array(memory.buffer,ptr,len);}\nconst E={BADF:8,INVAL:28,NOENT:44,NOSYS:52,SPIPE:70};\nconst wasi={\nfd_write(fd,iovs,count,written){if(fd!==1&&fd!==2)return E.BADF;try{const d=view();let total=0;for(let i=0;i<count;i++){const p=d.getUint32(iovs+i*8,true),n=d.getUint32(iovs+i*8+4,true);send(\"output\",{stream:fd===2?\"stderr\":\"stdout\",text:decoder.decode(bytes(p,n))});total+=n;}d.setUint32(written,total,true);return 0;}catch(e){send(\"warning\",{message:e.message});return E.INVAL;}},\nfd_read(fd,iovs,count,read){try{view().setUint32(read,0,true);return fd===0?0:E.BADF;}catch(e){return E.INVAL;}},\nargs_sizes_get(argc,size){try{const d=view();d.setUint32(argc,0,true);d.setUint32(size,0,true);return 0;}catch(e){return E.INVAL;}},args_get(){return 0;},\nenviron_sizes_get(count,size){try{const d=view();d.setUint32(count,0,true);d.setUint32(size,0,true);return 0;}catch(e){return E.INVAL;}},environ_get(){return 0;},\nclock_time_get(id,precision,ptr){try{view().setBigUint64(ptr,BigInt(Date.now())*1000000n,true);return 0;}catch(e){return E.INVAL;}},\nrandom_get(ptr,len){try{const a=bytes(ptr,len);for(let p=0;p<a.length;p+=65536)crypto.getRandomValues(a.subarray(p,Math.min(p+65536,a.length)));return 0;}catch(e){return E.INVAL;}},\nproc_exit(code){const e=new Error(\"WASI exit\");e.__wasiExitCode=code>>>0;throw e;},\nfd_close(fd){return fd<=2?0:E.BADF;},fd_sync(fd){return fd<=2?0:E.BADF;},fd_datasync(fd){return fd<=2?0:E.BADF;},\nfd_fdstat_get(fd,ptr){if(fd>2)return E.BADF;try{const d=view();bytes(ptr,24).fill(0);d.setUint8(ptr,2);return 0;}catch(e){return E.INVAL;}},\nfd_seek(){return E.SPIPE;},fd_tell(){return E.SPIPE;},fd_prestat_get(){return E.BADF;},fd_prestat_dir_name(){return E.BADF;},\npath_open(){return E.NOENT;},path_filestat_get(){return E.NOENT;},path_create_directory(){return E.NOENT;},path_unlink_file(){return E.NOENT;},path_remove_directory(){return E.NOENT;},sched_yield(){return 0;},proc_raise(){return E.NOSYS;}\n};\nself.onmessage=async function(ev){try{const mod=await WebAssembly.compile(ev.data.bytes),imports=WebAssembly.Module.imports(mod),obj={};for(const x of imports){if(x.kind!==\"function\")throw new Error(\"Unsupported import type: \"+x.module+\".\"+x.name+\" (\"+x.kind+\").\");if(x.module!==\"wasi_snapshot_preview1\"&&x.module!==\"wasi_unstable\")throw new Error(\"Unsupported import namespace '\"+x.module+\"'. This runtime accepts plain WASI Preview 1 modules.\");if(typeof wasi[x.name]!==\"function\")throw new Error(\"WASI function '\"+x.name+\"' is not implemented yet.\");(obj[x.module]||(obj[x.module]={}))[x.name]=wasi[x.name];}instance=await WebAssembly.instantiate(mod,obj);memory=instance.exports.memory instanceof WebAssembly.Memory?instance.exports.memory:null;const entry=instance.exports._start||instance.exports.main;if(typeof entry!==\"function\")throw new Error(\"No _start or main export was found; expected a command-line WASI program.\");entry();send(\"done\",{code:0,message:\"Program finished normally.\"});}catch(e){if(e&&Number.isInteger(e.__wasiExitCode))send(\"done\",{code:e.__wasiExitCode,message:\"Program exited with code \"+e.__wasiExitCode+\".\"});else send(\"error\",{message:e&&e.message?e.message:String(e)});}};"],{type:"text/javascript"}));
+      const workerSource = "\"use strict\";
+let instance=null,memory=null;
+const decoder=new TextDecoder(),encoder=new TextEncoder();
+const E={ACCES:2,BADF:8,EXIST:20,FAULT:21,INVAL:28,IO:29,ISDIR:31,NOENT:44,NOTDIR:54,NOTEMPTY:55,NOSYS:52,SPIPE:70};
+const TYPE={UNKNOWN:0,BLOCK:1,CHAR:2,DIRECTORY:3,REGULAR:4,SOCKET_DGRAM:5,SOCKET_STREAM:6,SYMLINK:7};
+const OF={CREAT:1,DIRECTORY:2,EXCL:4,TRUNC:8};
+const RIGHT={FD_READ:2n,FD_SEEK:4n,FD_TELL:32n,FD_WRITE:64n,FD_READDIR:16384n,PATH_CREATE_DIRECTORY:512n,PATH_CREATE_FILE:1024n,PATH_OPEN:8192n,PATH_FILESTAT_GET:262144n,FD_FILESTAT_GET:2097152n,FD_FILESTAT_SET_SIZE:4194304n,PATH_REMOVE_DIRECTORY:33554432n,PATH_UNLINK_FILE:67108864n};
+let files=new Map(),dirs=new Set(["/work"]),fds=new Map(),nextFd=4;
+function send(type,data){self.postMessage(Object.assign({type},data||{}));}
+function view(){if(!memory&&instance&&instance.exports.memory instanceof WebAssembly.Memory)memory=instance.exports.memory;if(!memory)throw new Error("WASI module must export linear memory; imported-memory modules are not supported.");return new DataView(memory.buffer);}
+function check(ptr,len){if(!Number.isInteger(ptr)||!Number.isInteger(len)||ptr<0||len<0||ptr+len>memory.buffer.byteLength)throw new RangeError("WASM memory access out of bounds.");}
+function u8(ptr,len){check(ptr,len);return new Uint8Array(memory.buffer,ptr,len);}
+function readString(ptr,len){return decoder.decode(u8(ptr,len));}
+function cString(ptr){let a=u8(ptr,Math.min(memory.buffer.byteLength-ptr,4096)),end=a.indexOf(0);if(end<0)throw new RangeError("Unterminated WASI path.");return decoder.decode(a.subarray(0,end));}
+function normalize(base,path){if(path.includes("\0"))return null;let parts=(path.startsWith("/")?path.slice(1):base.replace(/^\/+/,"")+"/"+path).split("/"),out=[];for(const p of parts){if(!p||p===".")continue;if(p===".."){if(!out.length)return null;out.pop();}else out.push(p);}const result="/"+out.join("/");return result==="/work"||result.startsWith("/work/")?result:null;}
+function parent(path){const i=path.lastIndexOf("/");return i<=0?"/":path.slice(0,i);}
+function isDir(path){return dirs.has(path);}
+function isFile(path){return files.has(path);}
+function allChildren(path){const prefix=path==="/"?"/":path+"/",names=new Set();for(const d of dirs){if(d!==path&&d.startsWith(prefix)){const tail=d.slice(prefix.length).split("/")[0];if(tail)names.add(tail);}}for(const f of files.keys()){if(f.startsWith(prefix)){const tail=f.slice(prefix.length).split("/")[0];if(tail)names.add(tail);}}return Array.from(names).sort();}
+function writeStat(ptr,path){const d=view();u8(ptr,64).fill(0);d.setBigUint64(ptr,0n,true);d.setBigUint64(ptr+8,BigInt(hash(path)),true);d.setUint8(ptr+16,isDir(path)?TYPE.DIRECTORY:TYPE.REGULAR);d.setBigUint64(ptr+24,1n,true);d.setBigUint64(ptr+32,BigInt(isDir(path)?0:files.get(path).length),true);const now=BigInt(Date.now())*1000000n;d.setBigUint64(ptr+40,now,true);d.setBigUint64(ptr+48,now,true);d.setBigUint64(ptr+56,now,true);}
+function hash(s){let h=2166136261;for(let i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619);return h>>>0;}
+function statFd(fd){if(fd===3)return "/work";const x=fds.get(fd);return x?x.path:null;}
+function fdstat(fd,ptr){const path=statFd(fd);if(path===null)return E.BADF;const d=view();u8(ptr,24).fill(0);d.setUint8(ptr,isDir(path)?TYPE.DIRECTORY:TYPE.REGULAR);let rights=isDir(path)?RIGHT.PATH_OPEN|RIGHT.PATH_CREATE_FILE|RIGHT.PATH_CREATE_DIRECTORY|RIGHT.PATH_FILESTAT_GET|RIGHT.PATH_REMOVE_DIRECTORY|RIGHT.PATH_UNLINK_FILE|RIGHT.FD_READDIR:RIGHT.FD_READ|RIGHT.FD_WRITE|RIGHT.FD_SEEK|RIGHT.FD_TELL|RIGHT.FD_FILESTAT_GET|RIGHT.FD_FILESTAT_SET_SIZE;d.setBigUint64(ptr+8,rights,true);d.setBigUint64(ptr+16,rights,true);return 0;}
+function iovecs(ptr,count,fn){const d=view();if(count>4096)return E.INVAL;for(let i=0;i<count;i++){const p=d.getUint32(ptr+i*8,true),n=d.getUint32(ptr+i*8+4,true);fn(p,n,i);}return 0;}
+function pathArg(ptr,len){const p=readString(ptr,len);return p;}
+function fileBytes(path){return files.get(path)||new Uint8Array(0);}
+function saveFile(path,data){if(data.byteLength>64*1024*1024)throw new Error("Virtual file exceeds the 64 MB per-file limit.");files.set(path,data);}
+function wasiCall(fn){try{return fn();}catch(e){send("warning",{message:e.message||String(e)});return E.INVAL;}}
+const wasi={
+fd_write(fd,iovs,count,written){return wasiCall(()=>{if(fd!==1&&fd!==2&&!fds.has(fd))return E.BADF;const d=view();let total=0;let chunks=[];iovecs(iovs,count,(p,n)=>{const a=u8(p,n);total+=n;if(fd===1||fd===2)chunks.push(decoder.decode(a));else chunks.push(a.slice());});if(fd===1||fd===2){send("output",{stream:fd===2?"stderr":"stdout",text:chunks.join("")});}else{const x=fds.get(fd);let old=fileBytes(x.path),incomingLength=chunks.reduce((a,b)=>a+b.length,0),start=x.append?old.length:x.offset,end=start+incomingLength;if(end>64*1024*1024)return E.INVAL;const next=new Uint8Array(Math.max(old.length,end));next.set(old);let pos=start;for(const c of chunks){next.set(c,pos);pos+=c.length;}saveFile(x.path,next);x.offset=end;}d.setUint32(written,total,true);return 0;});},
+fd_read(fd,iovs,count,read){return wasiCall(()=>{if(fd!==0&&!fds.has(fd))return E.BADF;const d=view();let total=0;if(fd===0){d.setUint32(read,0,true);return 0;}const x=fds.get(fd);if(!x.read)return E.BADF;const data=fileBytes(x.path);iovecs(iovs,count,(p,n)=>{const take=Math.min(n,Math.max(0,data.length-x.offset));u8(p,take).set(data.subarray(x.offset,x.offset+take));x.offset+=take;total+=take;});d.setUint32(read,total,true);return 0;});},
+args_sizes_get(argc,size){return wasiCall(()=>{const d=view();d.setUint32(argc,0,true);d.setUint32(size,0,true);return 0;});},args_get(){return 0;},
+environ_sizes_get(count,size){return wasiCall(()=>{const d=view();d.setUint32(count,0,true);d.setUint32(size,0,true);return 0;});},environ_get(){return 0;},
+clock_time_get(id,precision,ptr){return wasiCall(()=>{view().setBigUint64(ptr,BigInt(Date.now())*1000000n,true);return 0;});},
+random_get(ptr,len){return wasiCall(()=>{const a=u8(ptr,len);for(let p=0;p<a.length;p+=65536)crypto.getRandomValues(a.subarray(p,Math.min(p+65536,a.length)));return 0;});},
+proc_exit(code){const e=new Error("WASI exit");e.__wasiExitCode=code>>>0;throw e;},
+fd_close(fd){if(fd<=2)return 0;if(fd===3)return E.BADF;return fds.delete(fd)?0:E.BADF;},
+fd_sync(fd){return fd<=2||fds.has(fd)?0:E.BADF;},fd_datasync(fd){return fd<=2||fds.has(fd)?0:E.BADF;},
+fd_fdstat_get(fd,ptr){return wasiCall(()=>fdstat(fd,ptr));},
+fd_seek(fd,offset,whence,newOffset){return wasiCall(()=>{const x=fds.get(fd);if(!x||!x.read&&!x.write)return E.BADF;if(isDir(x.path))return E.ISDIR;const size=fileBytes(x.path).length;let base=whence===0?0:whence===1?x.offset:whence===2?size:null;if(base===null)return E.INVAL;const next=base+Number(offset);if(!Number.isSafeInteger(next)||next<0)return E.INVAL;x.offset=next;view().setBigUint64(newOffset,BigInt(next),true);return 0;});},
+fd_tell(fd,ptr){return wasiCall(()=>{const x=fds.get(fd);if(!x)return E.BADF;view().setBigUint64(ptr,BigInt(x.offset),true);return 0;});},
+fd_prestat_get(fd,ptr){return wasiCall(()=>{if(fd!==3)return E.BADF;u8(ptr,8).fill(0);view().setUint32(ptr+4,5,true);return 0;});},
+fd_prestat_dir_name(fd,ptr,len){if(fd!==3)return E.BADF;if(len<5)return E.INVAL;u8(ptr,5).set(encoder.encode("/work"));return 0;},
+path_open(dirfd,dirflags,pathPtr,pathLen,oflags,rightsBase,rightsInheriting,fdflags,opened){return wasiCall(()=>{if(dirfd!==3&&!fds.has(dirfd))return E.BADF;const base=statFd(dirfd);if(!isDir(base))return E.NOTDIR;const path=normalize(base,pathArg(pathPtr,pathLen));if(!path)return E.ACCES;if(path==="/work")return E.ISDIR;let exists=isFile(path)||isDir(path);if((oflags&OF.EXCL)&&(oflags&OF.CREAT)&&exists)return E.EXIST;if(!exists&&(oflags&OF.CREAT)){if(!isDir(parent(path)))return E.NOENT;saveFile(path,new Uint8Array(0));exists=true;}if(!exists)return E.NOENT;if(isDir(path)){if(!(oflags&OF.DIRECTORY))return E.ISDIR;}else if(oflags&OF.DIRECTORY)return E.NOTDIR;if((oflags&OF.TRUNC)&&isFile(path))saveFile(path,new Uint8Array(0));const fd=nextFd++;fds.set(fd,{path,offset:0,read:!!(rightsBase&RIGHT.FD_READ),write:!!(rightsBase&RIGHT.FD_WRITE),append:!!(fdflags&1)});view().setUint32(opened,fd,true);return 0;});},
+path_filestat_get(dirfd,flags,pathPtr,pathLen,buf){return wasiCall(()=>{const base=statFd(dirfd);if(!base||!isDir(base))return E.BADF;const path=normalize(base,pathArg(pathPtr,pathLen));if(!path)return E.ACCES;if(!isFile(path)&&!isDir(path))return E.NOENT;writeStat(buf,path);return 0;});},
+fd_filestat_get(fd,buf){return wasiCall(()=>{const path=statFd(fd);if(!path)return E.BADF;writeStat(buf,path);return 0;});},
+fd_filestat_set_size(fd,size){return wasiCall(()=>{const x=fds.get(fd);if(!x||!x.write)return E.BADF;if(isDir(x.path))return E.ISDIR;const n=Number(size);if(!Number.isSafeInteger(n)||n<0||n>64*1024*1024)return E.INVAL;const old=fileBytes(x.path),next=new Uint8Array(n);next.set(old.subarray(0,n));saveFile(x.path,next);if(x.offset>n)x.offset=n;return 0;});},
+fd_allocate(fd,offset,len){return wasi.fd_filestat_set_size(fd,BigInt(Number(offset)+Number(len)));},
+path_create_directory(dirfd,pathPtr,pathLen){return wasiCall(()=>{const base=statFd(dirfd);if(!base||!isDir(base))return E.BADF;const path=normalize(base,pathArg(pathPtr,pathLen));if(!path)return E.ACCES;if(isFile(path)||isDir(path))return E.EXIST;if(!isDir(parent(path)))return E.NOENT;dirs.add(path);return 0;});},
+path_unlink_file(dirfd,pathPtr,pathLen){return wasiCall(()=>{const base=statFd(dirfd);if(!base||!isDir(base))return E.BADF;const path=normalize(base,pathArg(pathPtr,pathLen));if(!path||path==="/work")return E.ACCES;if(isDir(path))return E.ISDIR;if(!files.delete(path))return E.NOENT;return 0;});},
+path_remove_directory(dirfd,pathPtr,pathLen){return wasiCall(()=>{const base=statFd(dirfd);if(!base||!isDir(base))return E.BADF;const path=normalize(base,pathArg(pathPtr,pathLen));if(!path||path==="/work")return E.ACCES;if(!isDir(path))return E.NOENT;if(allChildren(path).length)return E.NOTEMPTY;dirs.delete(path);return 0;});},
+fd_readdir(fd,buf,bufLen,cookie,used){return wasiCall(()=>{const path=statFd(fd);if(!path||!isDir(path))return E.BADF;const names=allChildren(path),start=Number(cookie);let pos=0,written=0;for(let i=start;i<names.length;i++){const name=names[i],full=path==="/"?"/"+name:path+"/"+name,encoded=encoder.encode(name),need=24+encoded.length;if(written+need>bufLen)break;const p=buf+written;u8(p,need).fill(0);const d=view();d.setBigUint64(p,BigInt(i+1),true);d.setBigUint64(p+8,BigInt(hash(full)),true);d.setUint32(p+16,encoded.length,true);d.setUint8(p+20,isDir(full)?TYPE.DIRECTORY:TYPE.REGULAR);u8(p+24,encoded.length).set(encoded);written+=need;}view().setUint32(used,written,true);return 0;});},
+sched_yield(){return 0;},proc_raise(){return E.NOSYS;}
+};
+function snapshot(){return Array.from(files,([path,data])=>({path,bytes:data.slice().buffer}));}
+self.onmessage=async function(ev){try{
+  for(const item of ev.data.fs||[]){const data=new Uint8Array(item.bytes);if(item.path&&item.path.startsWith("/work/")){files.set(item.path,data);let p=parent(item.path);while(p.startsWith("/work")){dirs.add(p);if(p==="/work")break;p=parent(p);}}}
+  const mod=await WebAssembly.compile(ev.data.bytes),imports=WebAssembly.Module.imports(mod),obj={};
+  for(const x of imports){if(x.kind!=="function")throw new Error("Unsupported import type: "+x.module+"."+x.name+" ("+x.kind+").");if(x.module!=="wasi_snapshot_preview1"&&x.module!=="wasi_unstable")throw new Error("Unsupported import namespace '"+x.module+"'. Expected WASI Preview 1.");if(typeof wasi[x.name]!=="function")throw new Error("WASI function '"+x.name+"' is not implemented.");(obj[x.module]||(obj[x.module]={}))[x.name]=wasi[x.name];}
+  instance=await WebAssembly.instantiate(mod,obj);memory=instance.exports.memory instanceof WebAssembly.Memory?instance.exports.memory:null;
+  const entry=instance.exports._start||instance.exports.main;if(typeof entry!=="function")throw new Error("No _start or main export was found; expected a command-line WASI program.");
+  try{entry();send("done",{code:0,message:"Program finished normally.",fs:snapshot()});}catch(e){if(e&&Number.isInteger(e.__wasiExitCode))send("done",{code:e.__wasiExitCode,message:"Program exited with code "+e.__wasiExitCode+".",fs:snapshot()});else throw e;}
+}catch(e){send("error",{message:e&&e.message?e.message:String(e),fs:snapshot()});}};
+
+            const url=URL.createObjectURL(new Blob([workerSource],{type:"text/javascript"}));
       const w=new Worker(url);state.wasmWorker=w;state.wasmWorkerUrl=url;status.textContent="Compiling and starting…";
       state.wasmTimer=setTimeout(()=>{stopWasmRunner("Execution limit reached; worker terminated.");if(run)run.disabled=false;},state.wasmTimeoutMs);
       w.onmessage=e=>{const m=e.data||{};if(m.type==="output"){output.textContent+=m.text||"";output.scrollTop=output.scrollHeight;}
         else if(m.type==="warning"){output.textContent+=(output.textContent?"\n":"")+"[WASI] "+(m.message||"A WASI call failed.");output.scrollTop=output.scrollHeight;}
-        else if(m.type==="done"){clearTimeout(state.wasmTimer);if(state.wasmWorker)state.wasmWorker.terminate();state.wasmWorker=null;if(state.wasmWorkerUrl){URL.revokeObjectURL(state.wasmWorkerUrl);state.wasmWorkerUrl=null;}status.textContent=m.message||("Exited with code "+m.code);stop.disabled=true;run.disabled=false;}
-        else if(m.type==="error"){clearTimeout(state.wasmTimer);if(state.wasmWorker)state.wasmWorker.terminate();state.wasmWorker=null;if(state.wasmWorkerUrl){URL.revokeObjectURL(state.wasmWorkerUrl);state.wasmWorkerUrl=null;}status.textContent="Execution failed.";output.textContent+=(output.textContent?"\n":"")+"[LaunchBox] "+(m.message||"Unknown runtime error");stop.disabled=true;run.disabled=false;}};
+        else if(m.type==="done"){clearTimeout(state.wasmTimer);if(m.fs)saveWasiSnapshot(m.fs);if(state.wasmWorker)state.wasmWorker.terminate();state.wasmWorker=null;if(state.wasmWorkerUrl){URL.revokeObjectURL(state.wasmWorkerUrl);state.wasmWorkerUrl=null;}status.textContent=m.message||("Exited with code "+m.code);stop.disabled=true;run.disabled=false;}
+        else if(m.type==="error"){clearTimeout(state.wasmTimer);if(m.fs)saveWasiSnapshot(m.fs);if(state.wasmWorker)state.wasmWorker.terminate();state.wasmWorker=null;if(state.wasmWorkerUrl){URL.revokeObjectURL(state.wasmWorkerUrl);state.wasmWorkerUrl=null;}status.textContent="Execution failed.";output.textContent+=(output.textContent?"\n":"")+"[LaunchBox] "+(m.message||"Unknown runtime error");stop.disabled=true;run.disabled=false;}};
       w.onerror=e=>{clearTimeout(state.wasmTimer);if(state.wasmWorker)state.wasmWorker.terminate();state.wasmWorker=null;if(state.wasmWorkerUrl){URL.revokeObjectURL(state.wasmWorkerUrl);state.wasmWorkerUrl=null;}status.textContent="Worker error.";output.textContent+=(output.textContent?"\n":"")+"[LaunchBox] "+(e.message||"The WebAssembly worker failed.");stop.disabled=true;run.disabled=false;};
-      w.postMessage({bytes:buffer},[buffer]);
+      const fsPayload=await Promise.all(state.wasiFiles.map(async item=>({path:item.path,bytes:await item.blob.arrayBuffer()})));
+      w.postMessage({bytes:buffer,fs:fsPayload},[buffer,...fsPayload.map(x=>x.bytes)]);
     }catch(e){stopWasmRunner("Could not start.");output.textContent="[LaunchBox] "+(e&&e.message?e.message:String(e));run.disabled=false;}
   }
 
@@ -219,6 +331,7 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
   function openWindow(view){setView(view);$("#appWindow").classList.remove("hidden")}
   $("#filePicker").addEventListener("change",async e=>{await importFiles(e.target.files);e.target.value="";});
   $("#wasmPicker").addEventListener("change",e=>{const file=e.target.files&&e.target.files[0];if(file){stopWasmRunner("Ready.");state.wasmFile={name:file.name,blob:file};setView("wasm");toast("Loaded "+file.name+" into the WebAssembly runtime.");}e.target.value="";});
+  $("#wasiFilePicker").addEventListener("change",async e=>{await importWasiFiles(e.target.files);e.target.value="";});
   $("#heroImport").onclick=()=>$("#filePicker").click();$("#heroLibrary").onclick=()=>openWindow("library");$("#heroWasm").onclick=()=>openWasmRunner();
   document.querySelectorAll("[data-open]").forEach(b=>b.addEventListener("click",()=>openWindow(b.dataset.open)));
   $("#closeWindow").onclick=()=>{$("#appWindow").classList.add("hidden");stopWasmRunner("Window closed.");};$("#minimizeWindow").onclick=()=>$("#appWindow").classList.add("hidden");

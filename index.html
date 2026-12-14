@@ -248,7 +248,7 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
       if(buffer.byteLength<8||buffer.byteLength>128*1024*1024)throw new Error("WASM file is empty, invalid, or larger than the 128 MB safety limit.");
       const h=new Uint8Array(buffer,0,8);
       if(h[0]!==0||h[1]!==0x61||h[2]!==0x73||h[3]!==0x6d||h[4]!==1||h[5]!==0||h[6]!==0||h[7]!==0)throw new Error("This file does not have a valid WebAssembly v1 header.");
-      const workerSource = "\"use strict\";
+      const workerSource = String.raw`"use strict";
 let instance=null,memory=null;
 const decoder=new TextDecoder(),encoder=new TextEncoder();
 const E={ACCES:2,BADF:8,EXIST:20,FAULT:21,INVAL:28,IO:29,ISDIR:31,NOENT:44,NOTDIR:54,NOTEMPTY:55,NOSYS:52,SPIPE:70};
@@ -310,7 +310,7 @@ self.onmessage=async function(ev){try{
   instance=await WebAssembly.instantiate(mod,obj);memory=instance.exports.memory instanceof WebAssembly.Memory?instance.exports.memory:null;
   const entry=instance.exports._start||instance.exports.main;if(typeof entry!=="function")throw new Error("No _start or main export was found; expected a command-line WASI program.");
   try{entry();send("done",{code:0,message:"Program finished normally.",fs:snapshot()});}catch(e){if(e&&Number.isInteger(e.__wasiExitCode))send("done",{code:e.__wasiExitCode,message:"Program exited with code "+e.__wasiExitCode+".",fs:snapshot()});else throw e;}
-}catch(e){send("error",{message:e&&e.message?e.message:String(e),fs:snapshot()});}};
+}catch(e){send("error",{message:e&&e.message?e.message:String(e),fs:snapshot()});}};`
 
             const url=URL.createObjectURL(new Blob([workerSource],{type:"text/javascript"}));
       const w=new Worker(url);state.wasmWorker=w;state.wasmWorkerUrl=url;status.textContent="Compiling and starting…";

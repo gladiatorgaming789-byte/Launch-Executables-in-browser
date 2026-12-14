@@ -18,6 +18,7 @@ There is no local server, companion executable, browser extension, account, or i
 - File signature inspection for Windows PE/MZ, Linux ELF, macOS Mach-O, and WebAssembly.
 - Windows PE inspection: PE32/PE32+ bitness, CPU architecture, GUI/console subsystem, DLL-vs-EXE classification, entry point, image base, section names, build timestamp, .NET/CLR marker, and imported DLL names when the import table is valid.
 - Bounds-checked PE parsing that reports malformed/truncated headers instead of reading outside the imported file.
+- PE32 loader preflight: validates the initial x86 backend's target architecture/subsystem, image/header sizes, section alignment and raw ranges, virtual-section overlap, executable entry-point placement, and a bounded image-size ceiling. It reports why a file is not yet eligible for the first loader milestone; passing preflight does not mean the EXE can run.
 - A local WebAssembly runner using an isolated Web Worker.
 - A restricted WASI Preview 1 command-line environment.
 - A persistent virtual `/work` filesystem for WASI programs.

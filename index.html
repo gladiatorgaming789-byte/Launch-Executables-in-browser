@@ -80,7 +80,7 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
     const sections=[], sectionBase=opt+optionalSize;
     for(let x=0;x<sectionCount;x++){
       const o=sectionBase+x*40;if(!has(o,40))return {valid:false,reason:"A section header extends beyond the file."};
-      sections.push({name:cstr(o,8),virtualSize:u32(o+8),virtualAddress:u32(o+12),rawSize:u32(o+16),rawOffset:u32(o+20)});
+      sections.push({name:cstr(o,8),virtualSize:u32(o+8),virtualAddress:u32(o+12),rawSize:u32(o+16),rawOffset:u32(o+20),characteristics:u32(o+36)});
     }
     const rvaToOffset=(rva)=>{
       if(!Number.isInteger(rva)||rva<0)return null;

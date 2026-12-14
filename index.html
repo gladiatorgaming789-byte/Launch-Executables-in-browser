@@ -212,7 +212,8 @@ class GuestMemory {
  read32(a){const x=this.region(a,4,"r");return new DataView(x.region.bytes.buffer,x.region.bytes.byteOffset+x.offset,4).getUint32(0,true);}
  loaderWrite32(a,v){const x=this.region(a,4,"r");new DataView(x.region.bytes.buffer,x.region.bytes.byteOffset+x.offset,4).setUint32(0,v>>>0,true);}
  write8(a,v){const x=this.region(a,1,"w");x.region.bytes[x.offset]=v&255;}
- write16(a,v){const x=this.region(a,2,"w");new DataView(x.region.bytes.buffer,x.region.bytes.byteOffset+x.offset,2).setUint16(0,v&65535,true);}\n write32(a,v){const x=this.region(a,4,"w");new DataView(x.region.bytes.buffer,x.region.bytes.byteOffset+x.offset,4).setUint32(0,v>>>0,true);}
+ write16(a,v){const x=this.region(a,2,"w");new DataView(x.region.bytes.buffer,x.region.bytes.byteOffset+x.offset,2).setUint16(0,v&65535,true);}
+ write32(a,v){const x=this.region(a,4,"w");new DataView(x.region.bytes.buffer,x.region.bytes.byteOffset+x.offset,4).setUint32(0,v>>>0,true);}
  fetch8(a){const x=this.region(a,1,"x");return x.region.bytes[x.offset];}
 }
 function installPEImports(mapped,memory){
@@ -369,7 +370,8 @@ function runTests(){
 
  results.push(test("Win32 import resolver patches supported IAT slots and reports unknown ordinals",()=>{const mapped=mapPE32(makePEImportFixture(),null),memory=preparePEGuest(mapped),resolved=installPEImports(mapped,memory);if(resolved.resolved!==1||resolved.unresolved!==1||memory.read32(mapped.base+0x1280)!==0x60000000||resolved.imports[1].supported)throw Error("Import thunk resolution or unsupported import reporting failed.");return "ExitProcess resolved to a guest thunk; ordinal #7 remains explicitly unsupported";}));
  results.push(test("Guest ExitProcess API call halts with the requested exit code",()=>{const b=makePEImportFixture();b.set([0x6a,42,0xff,0x15,0x80,0x12,0x40,0x00,0xb8,99,0,0,0,0xc3],0x200);const mapped=mapPE32(b,null),memory=preparePEGuest(mapped),imports=installPEImports(mapped,memory),r=new PEGuestCPU(memory,mapped,100,imports).run();if(r.exit!=="ExitProcess"||r.exitCode!==42||r.registers.EAX===99)throw Error("ExitProcess did not terminate guest execution correctly.");return "ExitProcess(42) halted before subsequent guest instructions";}));
- results.push(test("GetStdHandle and WriteFile capture bounded guest console output",()=>{const b=makePEWin32APIFixture(),code=[0x6a,0xf5,0xff,0x15,0x84,0x12,0x40,0x00,0x6a,0x00,0x68,0x00,0x10,0x00,0x70,0x6a,0x04,0x68,0x00,0x13,0x40,0x00,0x50,0xff,0x15,0x88,0x12,0x40,0x00,0xc3];b.set(code,0x200);b.set([72,105,33,10],0x500);const mapped=mapPE32(b,null),memory=preparePEGuest(mapped),imports=installPEImports(mapped,memory),r=new PEGuestCPU(memory,mapped,200,imports).run();if(r.output!=="Hi!\n"||r.outputBytes!==4||memory.read32(0x70001000)!==4||r.registers.EAX!==1)throw Error("WriteFile output, byte count, or BOOL result was incorrect: "+JSON.stringify(r));return "GetStdHandle(STD_OUTPUT_HANDLE) + WriteFile captured 4 bytes; byte count and BOOL verified";}));
+ results.push(test("GetStdHandle and WriteFile capture bounded guest console output",()=>{const b=makePEWin32APIFixture(),code=[0x6a,0xf5,0xff,0x15,0x84,0x12,0x40,0x00,0x6a,0x00,0x68,0x00,0x10,0x00,0x70,0x6a,0x04,0x68,0x00,0x13,0x40,0x00,0x50,0xff,0x15,0x88,0x12,0x40,0x00,0xc3];b.set(code,0x200);b.set([72,105,33,10],0x500);const mapped=mapPE32(b,null),memory=preparePEGuest(mapped),imports=installPEImports(mapped,memory),r=new PEGuestCPU(memory,mapped,200,imports).run();if(r.output!=="Hi!
+"||r.outputBytes!==4||memory.read32(0x70001000)!==4||r.registers.EAX!==1)throw Error("WriteFile output, byte count, or BOOL result was incorrect: "+JSON.stringify(r));return "GetStdHandle(STD_OUTPUT_HANDLE) + WriteFile captured 4 bytes; byte count and BOOL verified";}));
  results.push(test("Unsupported imported API fails explicitly when called",()=>{const b=makePEImportFixture();b.set([0xff,0x15,0x84,0x12,0x40,0x00,0xc3],0x200);const mapped=mapPE32(b,null),memory=preparePEGuest(mapped),imports=installPEImports(mapped,memory);let ok=false;try{new PEGuestCPU(memory,mapped,100,imports).run()}catch(e){ok=/Unsupported Win32 import/.test(e.message)}if(!ok)throw Error("An unsupported ordinal import did not fail explicitly.");return "Unresolved ordinal import traps with a descriptive error";}));
  results.push(test("GetLastError reports guest API failure state",()=>{const b=makePEErrorAPIFixture(),code=[0x6a,0x00,0x68,0x00,0x10,0x00,0x70,0x6a,0x00,0x68,0x00,0x13,0x40,0x00,0x6a,0x00,0xff,0x15,0x88,0x12,0x40,0x00,0xff,0x15,0x8c,0x12,0x40,0x00,0xc3];b.set(code,0x200);const mapped=mapPE32(b,null),memory=preparePEGuest(mapped),imports=installPEImports(mapped,memory),r=new PEGuestCPU(memory,mapped,300,imports).run();if(r.registers.EAX!==87||r.lastError!==87||imports.resolved!==4)throw Error("GetLastError did not return the preceding WriteFile error.");return "Invalid WriteFile handle set ERROR_INVALID_PARAMETER (87); GetLastError returned 87";}));
 
@@ -649,7 +651,13 @@ self.onmessage=e=>{const d=e.data||{};try{if(d.type==="self-test"){const results
     $("#wasiImport").onclick=()=>$("#wasiFilePicker").click();$("#wasiTestRun").onclick=runWasiFilesystemTests;$("#wasiClear").onclick=async()=>{if(!state.wasiFiles.length)return;try{await persistWasiFiles([]);renderWasmFiles();toast("Virtual /work disk cleared.");}catch(e){toast("Could not clear virtual disk.");}};renderWasmFiles();
     $("#wasmRun").onclick=runWasmModule;$("#wasmStop").onclick=()=>stopWasmRunner("Stopped by user.");
     $("#wasmClear").onclick=()=>{$("#wasmOutput").textContent="";};
-    $("#wasmArgs").value=state.wasmArgs.join("\n");$("#wasmEnv").value=state.wasmEnv.join("\n");$("#wasmArgs").onchange=e=>{const values=e.target.value.split(/\r?\n/).filter(x=>x.length>0);if(values.some(x=>x.includes("\\0"))){toast("Arguments cannot contain NUL characters.");e.target.value=state.wasmArgs.join("\n");return;}state.wasmArgs=values;};$("#wasmEnv").onchange=e=>{const values=e.target.value.split(/\r?\n/).filter(x=>x.length>0);if(values.some(x=>x.includes("\\0")||!/^[A-Za-z_][A-Za-z0-9_]*=/.test(x))){toast("Environment entries must use KEY=VALUE with a valid variable name.");e.target.value=state.wasmEnv.join("\n");return;}state.wasmEnv=values;};$("#wasmTimeout").value=String(state.wasmTimeoutMs);
+    $("#wasmArgs").value=state.wasmArgs.join("
+");$("#wasmEnv").value=state.wasmEnv.join("
+");$("#wasmArgs").onchange=e=>{const values=e.target.value.split(/\r?
+/).filter(x=>x.length>0);if(values.some(x=>x.includes("\\0"))){toast("Arguments cannot contain NUL characters.");e.target.value=state.wasmArgs.join("
+");return;}state.wasmArgs=values;};$("#wasmEnv").onchange=e=>{const values=e.target.value.split(/\r?
+/).filter(x=>x.length>0);if(values.some(x=>x.includes("\\0")||!/^[A-Za-z_][A-Za-z0-9_]*=/.test(x))){toast("Environment entries must use KEY=VALUE with a valid variable name.");e.target.value=state.wasmEnv.join("
+");return;}state.wasmEnv=values;};$("#wasmTimeout").value=String(state.wasmTimeoutMs);
     $("#wasmTimeout").onchange=e=>state.wasmTimeoutMs=Math.max(5000,Math.min(120000,Number(e.target.value)||30000));
   }
   function runWasmDemo() {
@@ -902,7 +910,8 @@ self.onmessage=async function(ev){try{
     if(state.wasmWorker)stopWasmRunner("Replacing current runtime task…");
     const output=$("#wasmOutput"),status=$("#wasmStatus"),stop=$("#wasmStop"),run=$("#wasmRun"),button=$("#wasiTestRun"),summary=$("#wasiTestSummary");
     stopWasmRunner("Preparing isolated filesystem tests…");
-    output.textContent="Starting WASI filesystem test suite…\n";
+    output.textContent="Starting WASI filesystem test suite…
+";
     status.textContent="Running filesystem tests…";
     button.disabled=true;stop.disabled=false;if(run)run.disabled=true;
     let url=null,worker=null,finished=false,workerResults=[];
@@ -916,32 +925,40 @@ self.onmessage=async function(ev){try{
     try{
       url=URL.createObjectURL(new Blob([WASI_WORKER_SOURCE],{type:"text/javascript"}));
       worker=new Worker(url);state.wasmWorker=worker;state.wasmWorkerUrl=url;
-      state.wasmTimer=setTimeout(()=>{cleanup("Filesystem test timed out; worker terminated.");output.textContent+="\n[FAIL] Test worker exceeded its 10-second limit.";summary.textContent="Test run timed out. No saved virtual disk data was changed.";},10000);
+      state.wasmTimer=setTimeout(()=>{cleanup("Filesystem test timed out; worker terminated.");output.textContent+="
+[FAIL] Test worker exceeded its 10-second limit.";summary.textContent="Test run timed out. No saved virtual disk data was changed.";},10000);
       worker.onmessage=async e=>{
         const m=e.data||{};
         if(m.type==="tests"){
           workerResults=m.results||[];
-          output.textContent=workerResults.map(x=>(x.passed?"[PASS] ":"[FAIL] ")+x.name+"\n       "+x.detail).join("\n");
+          output.textContent=workerResults.map(x=>(x.passed?"[PASS] ":"[FAIL] ")+x.name+"
+       "+x.detail).join("
+");
         }else if(m.type==="done"){
           const persistence=await testWasiPersistence();workerResults.push(persistence);
           const passed=workerResults.filter(x=>x.passed===true).length,failed=workerResults.filter(x=>x.passed===false).length,skipped=workerResults.filter(x=>x.passed===null).length;
-          output.textContent=workerResults.map(x=>(x.passed===true?"[PASS] ":x.passed===false?"[FAIL] ":"[SKIP] ")+x.name+"\n       "+x.detail).join("\n");
+          output.textContent=workerResults.map(x=>(x.passed===true?"[PASS] ":x.passed===false?"[FAIL] ":"[SKIP] ")+x.name+"
+       "+x.detail).join("
+");
           summary.textContent=passed+"/"+workerResults.length+" checks passed"+(failed?" · "+failed+" failed":"")+(skipped?" · "+skipped+" skipped":"")+". The WASI tests use a temporary disk; the persistence probe is removed after verification and your saved /work files remain unchanged.";
           cleanup(passed+"/"+workerResults.length+" checks passed"+(failed?" · "+failed+" failed":"")+(skipped?" · "+skipped+" skipped":"")+".");
         }else if(m.type==="error"){
-          output.textContent+="\n[FAIL] "+(m.message||"Unknown test error.");
+          output.textContent+="
+[FAIL] "+(m.message||"Unknown test error.");
           summary.textContent="The test worker reported an error. Your saved virtual disk was not modified.";
           cleanup("Filesystem tests failed.");
         }
       };
       worker.onerror=e=>{
-        output.textContent+="\n[FAIL] "+(e.message||"Filesystem test worker crashed.");
+        output.textContent+="
+[FAIL] "+(e.message||"Filesystem test worker crashed.");
         summary.textContent="The test worker crashed. Your saved virtual disk was not modified.";
         cleanup("Filesystem test worker error.");
       };
       worker.postMessage({test:true});
     }catch(e){
-      output.textContent+="\n[FAIL] "+(e&&e.message?e.message:String(e));
+      output.textContent+="
+[FAIL] "+(e&&e.message?e.message:String(e));
       summary.textContent="Could not start the test worker.";
       cleanup("Could not start filesystem tests.");
     }
@@ -963,10 +980,13 @@ self.onmessage=async function(ev){try{
       const w=new Worker(url);state.wasmWorker=w;state.wasmWorkerUrl=url;status.textContent="Compiling and starting…";
       state.wasmTimer=setTimeout(()=>{stopWasmRunner("Execution limit reached; worker terminated.");if(run)run.disabled=false;},state.wasmTimeoutMs);
       w.onmessage=e=>{const m=e.data||{};if(m.type==="output"){output.textContent+=m.text||"";output.scrollTop=output.scrollHeight;}
-        else if(m.type==="warning"){output.textContent+=(output.textContent?"\n":"")+"[WASI] "+(m.message||"A WASI call failed.");output.scrollTop=output.scrollHeight;}
+        else if(m.type==="warning"){output.textContent+=(output.textContent?"
+":"")+"[WASI] "+(m.message||"A WASI call failed.");output.scrollTop=output.scrollHeight;}
         else if(m.type==="done"){clearTimeout(state.wasmTimer);if(m.fs)saveWasiSnapshot(m.fs);if(state.wasmWorker)state.wasmWorker.terminate();state.wasmWorker=null;if(state.wasmWorkerUrl){URL.revokeObjectURL(state.wasmWorkerUrl);state.wasmWorkerUrl=null;}status.textContent=m.message||("Exited with code "+m.code);stop.disabled=true;run.disabled=false;}
-        else if(m.type==="error"){clearTimeout(state.wasmTimer);if(m.fs)saveWasiSnapshot(m.fs);if(state.wasmWorker)state.wasmWorker.terminate();state.wasmWorker=null;if(state.wasmWorkerUrl){URL.revokeObjectURL(state.wasmWorkerUrl);state.wasmWorkerUrl=null;}status.textContent="Execution failed.";output.textContent+=(output.textContent?"\n":"")+"[LaunchBox] "+(m.message||"Unknown runtime error");stop.disabled=true;run.disabled=false;}};
-      w.onerror=e=>{clearTimeout(state.wasmTimer);if(state.wasmWorker)state.wasmWorker.terminate();state.wasmWorker=null;if(state.wasmWorkerUrl){URL.revokeObjectURL(state.wasmWorkerUrl);state.wasmWorkerUrl=null;}status.textContent="Worker error.";output.textContent+=(output.textContent?"\n":"")+"[LaunchBox] "+(e.message||"The WebAssembly worker failed.");stop.disabled=true;run.disabled=false;};
+        else if(m.type==="error"){clearTimeout(state.wasmTimer);if(m.fs)saveWasiSnapshot(m.fs);if(state.wasmWorker)state.wasmWorker.terminate();state.wasmWorker=null;if(state.wasmWorkerUrl){URL.revokeObjectURL(state.wasmWorkerUrl);state.wasmWorkerUrl=null;}status.textContent="Execution failed.";output.textContent+=(output.textContent?"
+":"")+"[LaunchBox] "+(m.message||"Unknown runtime error");stop.disabled=true;run.disabled=false;}};
+      w.onerror=e=>{clearTimeout(state.wasmTimer);if(state.wasmWorker)state.wasmWorker.terminate();state.wasmWorker=null;if(state.wasmWorkerUrl){URL.revokeObjectURL(state.wasmWorkerUrl);state.wasmWorkerUrl=null;}status.textContent="Worker error.";output.textContent+=(output.textContent?"
+":"")+"[LaunchBox] "+(e.message||"The WebAssembly worker failed.");stop.disabled=true;run.disabled=false;};
       const fsPayload=await Promise.all(state.wasiFiles.map(async item=>({path:item.path,bytes:await item.blob.arrayBuffer()})));
       w.postMessage({bytes:buffer,fs:fsPayload,programName:state.wasmFile.name,args:state.wasmArgs,env:state.wasmEnv},[buffer,...fsPayload.map(x=>x.bytes)]);
     }catch(e){stopWasmRunner("Could not start.");output.textContent="[LaunchBox] "+(e&&e.message?e.message:String(e));run.disabled=false;}
@@ -1016,8 +1036,11 @@ self.onmessage=async function(ev){try{
     const cleanup=message=>{if(finished)return;finished=true;clearTimeout(state.x86Timer);if(worker)worker.terminate();if(state.x86Worker===worker)state.x86Worker=null;if(url)URL.revokeObjectURL(url);if(state.x86WorkerUrl===url)state.x86WorkerUrl=null;button.disabled=false;if(message)summary.textContent=message;};
     try{
       url=URL.createObjectURL(new Blob([X86_WORKER_SOURCE],{type:"text/javascript"}));worker=new Worker(url);state.x86Worker=worker;state.x86WorkerUrl=url;
-      state.x86Timer=setTimeout(()=>{output.textContent+="\\n[FAIL] Worker exceeded its 5-second limit.";cleanup("CPU test timed out; worker terminated.");},5000);
-      worker.onmessage=e=>{const m=e.data||{};if(m.type==="results"){const rows=m.results||[],passed=rows.filter(x=>x.passed).length,failed=rows.length-passed;output.textContent=rows.map(x=>(x.passed?"[PASS] ":"[FAIL] ")+x.name+"\\n       "+x.detail).join("\\n");cleanup(passed+"/"+rows.length+" checks passed"+(failed?" · "+failed+" failed":"")+".");}else if(m.type==="error"){output.textContent="[FAIL] "+(m.message||"Unknown interpreter test error.");cleanup("CPU tests failed.");}};
+      state.x86Timer=setTimeout(()=>{output.textContent+="\
+[FAIL] Worker exceeded its 5-second limit.";cleanup("CPU test timed out; worker terminated.");},5000);
+      worker.onmessage=e=>{const m=e.data||{};if(m.type==="results"){const rows=m.results||[],passed=rows.filter(x=>x.passed).length,failed=rows.length-passed;output.textContent=rows.map(x=>(x.passed?"[PASS] ":"[FAIL] ")+x.name+"\
+       "+x.detail).join("\
+");cleanup(passed+"/"+rows.length+" checks passed"+(failed?" · "+failed+" failed":"")+".");}else if(m.type==="error"){output.textContent="[FAIL] "+(m.message||"Unknown interpreter test error.");cleanup("CPU tests failed.");}};
       worker.onerror=e=>{output.textContent="[FAIL] "+(e.message||"The x86 test worker crashed.");cleanup("CPU worker error.");};
       worker.postMessage({type:"self-test"});
     }catch(e){output.textContent="[FAIL] "+(e&&e.message?e.message:String(e));cleanup("Could not start x86 CPU tests.");}

@@ -34,7 +34,7 @@ The first runtime supports a deliberately small WASI Preview 1 surface:
 
 It does **not** provide a virtual disk, general POSIX/Linux system calls, graphics, audio, sockets, threads, or arbitrary host imports. Many WebAssembly files—especially browser-oriented Emscripten modules—will therefore not run in this first version. Unsupported imports are reported instead of being silently replaced with fake behavior.
 
-To run a module, import a `.wasm` file and select **Run** in the library, or open **WASM Runtime** and choose the file there.
+To run a module, import a `.wasm` file and select **Run** in the library, or open **WASM Runtime** and choose the file there. The runtime also includes a tiny **Run built-in demo** smoke test that prints a message through WASI stdout.
 
 ## Important: native executable limitations
 

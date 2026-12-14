@@ -58,6 +58,64 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const toast = msg => { const el=$("#toast"); el.textContent=msg; el.classList.remove("hidden"); clearTimeout(state.toastTimer); state.toastTimer=setTimeout(()=>el.classList.add("hidden"),3400); };
   const bytesHex = (b, start, len) => Array.from(b.slice(start,start+len),x=>x.toString(16).padStart(2,"0")).join(" ");
+  function inspectPE(b) {
+    const size=b.length, view=new DataView(b.buffer,b.byteOffset,b.byteLength);
+    const has=(o,n)=>Number.isSafeInteger(o)&&o>=0&&n>=0&&o+n<=size;
+    const u16=o=>has(o,2)?view.getUint16(o,true):null;
+    const u32=o=>has(o,4)?view.getUint32(o,true):null;
+    const cstr=(o,max=260)=>{if(!has(o,1))return "";let out="";for(let i=0;i<max&&has(o+i,1)&&b[o+i]!==0;i++)out+=String.fromCharCode(b[o+i]);return out;};
+    if(!has(0x3c,4))return {valid:false,reason:"The DOS header is truncated."};
+    const pe=u32(0x3c);
+    if(pe===null||!has(pe,24)||b[pe]!==0x50||b[pe+1]!==0x45||b[pe+2]!==0||b[pe+3]!==0)
+      return {valid:false,reason:"The PE signature or COFF header is missing or outside the file."};
+    const machine=u16(pe+4), sectionCount=u16(pe+6), timestamp=u32(pe+8), optionalSize=u16(pe+20), characteristics=u16(pe+22);
+    const opt=pe+24;
+    if(sectionCount===null||sectionCount>96||optionalSize===null||!has(opt,optionalSize))
+      return {valid:false,reason:"The optional header or section table declaration is invalid."};
+    const magic=u16(opt), is64=magic===0x20b, is32=magic===0x10b;
+    if(!is32&&!is64)return {valid:false,reason:"The optional-header format is not PE32 or PE32+."};
+    const entry=u32(opt+16), imageBase=is64?(has(opt+24,8)?view.getBigUint64(opt+24,true).toString():null):u32(opt+28);
+    const subsystem=u16(opt+68), dll=(characteristics&0x2000)!==0;
+    const dirBase=opt+(is64?112:96), dirCount=u32(opt+(is64?108:92));
+    const sections=[], sectionBase=opt+optionalSize;
+    for(let x=0;x<sectionCount;x++){
+      const o=sectionBase+x*40;if(!has(o,40))return {valid:false,reason:"A section header extends beyond the file."};
+      sections.push({name:cstr(o,8),virtualSize:u32(o+8),virtualAddress:u32(o+12),rawSize:u32(o+16),rawOffset:u32(o+20)});
+    }
+    const rvaToOffset=(rva)=>{
+      if(!Number.isInteger(rva)||rva<0)return null;
+      if(rva< (u32(opt+60)||0))return has(rva,1)?rva:null;
+      for(const sec of sections){
+        const span=Math.max(sec.virtualSize||0,sec.rawSize||0);
+        if(rva>=sec.virtualAddress&&rva-sec.virtualAddress<span){
+          const off=sec.rawOffset+(rva-sec.virtualAddress);
+          return off<sec.rawOffset+sec.rawSize&&has(off,1)?off:null;
+        }
+      }
+      return null;
+    };
+    let imports=[],importCount=0,importStatus="No import directory";
+    const importRva=dirCount>1&&has(dirBase+8,8)?u32(dirBase+8):0;
+    const importSize=dirCount>1&&has(dirBase+8,8)?u32(dirBase+12):0;
+    if(importRva&&importSize){
+      let off=rvaToOffset(importRva);
+      if(off===null)importStatus="Import directory points outside mapped file data";
+      else{
+        importStatus="Import directory parsed";
+        for(let x=0;x<128&&has(off+x*20,20);x++){
+          const d=off+x*20, original=u32(d), nameRva=u32(d+12), first=u32(d+16);
+          if(original===0&&nameRva===0&&first===0)break;
+          const nameOff=rvaToOffset(nameRva);
+          if(nameOff===null){importStatus="Import table is partially invalid";break;}
+          importCount++;if(imports.length<24)imports.push(cstr(nameOff,260)||"(unnamed DLL)");
+        }
+      }
+    }
+    const clrRva=dirCount>14&&has(dirBase+14*8,8)?u32(dirBase+14*8):0;
+    const subsystemName=({1:"Native",2:"Windows GUI",3:"Windows console",5:"OS/2 console",7:"POSIX console",9:"Windows CE GUI",10:"EFI application",11:"EFI boot service driver",12:"EFI runtime driver",13:"EFI ROM",14:"Xbox"}[subsystem]||"Unknown ("+subsystem+")");
+    const machineName=({0x14c:"x86",0x8664:"x86-64",0x1c0:"ARM",0xaa64:"ARM64",0x1c4:"ARMv7",0x5032:"RISC-V 32",0x5064:"RISC-V 64"}[machine]||"Unknown (0x"+(machine??0).toString(16)+")");
+    return {valid:true,bitness:is64?"64-bit (PE32+)":"32-bit (PE32)",machine:machineName,subsystem:subsystemName,dll,entryPoint:entry===null?"Unavailable":"0x"+entry.toString(16),imageBase:imageBase===null?"Unavailable":"0x"+BigInt(imageBase).toString(16),sectionCount,sections:sections.map(x=>x.name||"(unnamed)"),timestamp:timestamp?new Date(timestamp*1000).toLocaleString():"Not set",managed:!!clrRva,imports,importCount,importStatus,characteristics:"0x"+(characteristics??0).toString(16)};
+  }
   function inspect(buffer, name) {
     const b = new Uint8Array(buffer), n=name.toLowerCase(), size=b.length;
     const u16=(o)=>o+2<=size?b[o]|b[o+1]<<8:0;
@@ -74,6 +132,8 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
       if(pe+6<=size && b[pe]===0x50 && b[pe+1]===0x45 && b[pe+2]===0 && b[pe+3]===0){
         const machine=u16(pe+4); arch=({0x14c:"x86",0x8664:"x86-64",0x1c0:"ARM",0xaa64:"ARM64"}[machine]||"Unknown machine (0x"+machine.toString(16)+")");
         format="Windows PE executable"; detail="Portable Executable (PE) header detected. Windows native binary; it cannot run directly in a browser or natively on Linux/macOS.";
+        var peDetails=inspectPE(b);
+        if(peDetails.valid) detail+=" Header inspection completed: "+peDetails.bitness+", "+peDetails.subsystem+(peDetails.managed?", .NET/CLR metadata present":", native-code format")+". This file is not executed.";
       } else { arch="DOS / 16-bit or unrecognized PE"; detail="MZ header detected, but no valid PE signature was found at the declared offset. Could be a DOS executable or a damaged/other MZ file."; }
     } else if(size>=4 && ((b[0]===0xfe&&b[1]===0xed&&b[2]===0xfa&&(b[3]===0xce||b[3]===0xcf))||(b[0]===0xce&&b[1]===0xfa&&b[2]===0xed&&(b[3]===0xfe||b[3]===0xcf))||(b[0]===0xca&&b[1]===0xfe&&b[2]===0xba&&b[3]===0xbe))){
       format="Mach-O executable"; platform="macOS"; arch="Apple / Intel (inspect load commands for exact architecture)"; icon="🍎"; detail="Mach-O header detected. Native macOS binary; a browser cannot execute it directly.";
@@ -84,7 +144,7 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
     else if(n.endsWith(".sh")||n.endsWith(".command")||n.endsWith(".py")||n.endsWith(".js")){format="Script";platform="Depends on interpreter";icon="📜";detail="Script file detected by extension only. It needs its corresponding interpreter and permissions; it is not run by this website.";}
     else if(n.endsWith(".appimage")){format="AppImage (likely)";platform="Linux";icon="🐧";detail="AppImage extension detected. File signature still needs ELF inspection; it cannot be launched directly from a browser.";}
     if(status!=="inspectable") status="unsupported";
-    return {format,platform,arch,detail,status,icon,header:bytesHex(b,0,Math.min(8,size))||"Empty file"};
+    return {format,platform,arch,detail,status,icon,peDetails:typeof peDetails==="undefined"?null:peDetails,header:bytesHex(b,0,Math.min(8,size))||"Empty file"};
   }
   function openDB(){
     return new Promise((resolve,reject)=>{
@@ -194,7 +254,7 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
   function renderDetails(){
     const f=state.files.find(x=>String(x.id)===String(state.selected));if(!f){setView("library");return;}
     const i=f.info;
-    $("#windowBody").innerHTML=`<div class="toolbar"><button id="backToLibrary">← Library</button><span class="spacer"></span><span class="pill ${i.status==="inspectable"?"good":"warn"}">${i.status==="inspectable"?"Potentially browser-runnable":"Cannot run directly in browser"}</span></div><div class="card"><div style="display:flex;align-items:center;gap:14px"><div style="font-size:38px">${i.icon}</div><div style="min-width:0"><h2 style="font-size:19px;margin:0;overflow-wrap:anywhere">${esc(f.name)}</h2><p class="muted" style="margin:3px 0 0">${esc(i.format)}</p></div></div></div><div class="section-title">File information</div><div class="card kv"><span>Platform</span><strong>${esc(i.platform)}</strong><span>Architecture</span><strong>${esc(i.arch)}</strong><span>File size</span><strong>${fmtSize(f.size)}</strong><span>MIME type</span><strong>${esc(f.type)}</strong><span>Modified</span><strong>${f.lastModified?new Date(f.lastModified).toLocaleString():"Unknown"}</strong><span>Header bytes</span><code>${esc(i.header)}</code></div><div class="section-title">Compatibility notes</div><div class="card"><p style="margin:0">${esc(i.detail)}</p></div><div class="section-title">Execution</div><div class="card">${i.format==="WebAssembly module"?'<button class="primary" id="runDetailWasm">Open WebAssembly Runtime</button><p class="muted tiny">This module can be tested with the supported WASI Preview 1 runtime. Compatibility depends on its imported functions.</p>':'<p class="muted" style="margin:0">This native file cannot be launched directly by a website. No host executable is started.</p>'}</div><div class="toolbar" style="margin-top:16px"><button class="danger" id="removeDetail">Remove from library</button></div>`;
+    $("#windowBody").innerHTML=`<div class="toolbar"><button id="backToLibrary">← Library</button><span class="spacer"></span><span class="pill ${i.status==="inspectable"?"good":"warn"}">${i.status==="inspectable"?"Potentially browser-runnable":"Cannot run directly in browser"}</span></div><div class="card"><div style="display:flex;align-items:center;gap:14px"><div style="font-size:38px">${i.icon}</div><div style="min-width:0"><h2 style="font-size:19px;margin:0;overflow-wrap:anywhere">${esc(f.name)}</h2><p class="muted" style="margin:3px 0 0">${esc(i.format)}</p></div></div></div><div class="section-title">File information</div><div class="card kv"><span>Platform</span><strong>${esc(i.platform)}</strong><span>Architecture</span><strong>${esc(i.arch)}</strong><span>File size</span><strong>${fmtSize(f.size)}</strong><span>MIME type</span><strong>${esc(f.type)}</strong><span>Modified</span><strong>${f.lastModified?new Date(f.lastModified).toLocaleString():"Unknown"}</strong><span>Header bytes</span><code>${esc(i.header)}</code></div>${i.peDetails?'<div class="section-title">Windows PE inspection</div><div class="card kv"><span>Format</span><strong>'+esc(i.peDetails.bitness)+'</strong><span>CPU architecture</span><strong>'+esc(i.peDetails.machine)+'</strong><span>Subsystem</span><strong>'+esc(i.peDetails.subsystem)+'</strong><span>Executable type</span><strong>'+(i.peDetails.dll?'DLL / library':'Application executable')+'</strong><span>.NET metadata</span><strong>'+(i.peDetails.managed?'Present':'Not detected')+'</strong><span>Entry point</span><code>'+esc(i.peDetails.entryPoint)+'</code><span>Image base</span><code>'+esc(i.peDetails.imageBase)+'</code><span>Sections</span><strong>'+i.peDetails.sectionCount+' ('+esc(i.peDetails.sections.join(', '))+')</strong><span>Build timestamp</span><strong>'+esc(i.peDetails.timestamp)+'</strong><span>Imported DLLs</span><strong>'+esc(i.peDetails.importCount?i.peDetails.imports.join(', ')+(i.peDetails.importCount>i.peDetails.imports.length?' …':''):'None listed')+'</strong><span>Import status</span><strong>'+esc(i.peDetails.importStatus)+'</strong></div>':''}<div class="section-title">Compatibility notes</div><div class="card"><p style="margin:0">${esc(i.detail)}</p></div><div class="section-title">Execution</div><div class="card">${i.format==="WebAssembly module"?'<button class="primary" id="runDetailWasm">Open WebAssembly Runtime</button><p class="muted tiny">This module can be tested with the supported WASI Preview 1 runtime. Compatibility depends on its imported functions.</p>':'<p class="muted" style="margin:0">This native file cannot be launched directly by a website. No host executable is started.</p>'}</div><div class="toolbar" style="margin-top:16px"><button class="danger" id="removeDetail">Remove from library</button></div>`;
     $("#backToLibrary").onclick=()=>setView("library");$("#removeDetail").onclick=()=>removeFile(f.id);if(i.format==="WebAssembly module")$("#runDetailWasm").onclick=()=>openWasmRunner(f.id);
   }
 

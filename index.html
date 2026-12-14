@@ -427,6 +427,21 @@ function runFilesystemTests(){
     assert(wasi.path_unlink_file(3,file.ptr,file.len)===0,"rights test file cleanup failed");
     return "Read-only descriptors and restricted directory descriptors cannot exceed granted capabilities";
   });
+  result("FD_ALLOCATE capability and file growth",()=>{
+    const file=path(900,"__allocate_probe__.bin");
+    assert(wasi.path_open(3,0,file.ptr,file.len,OF.CREAT,RIGHT.FD_ALLOCATE|RIGHT.FD_FILESTAT_GET,0n,0,164)===0,"allocate-capable open failed");
+    const fd=view().getUint32(164,true);
+    assert(wasi.fd_allocate(fd,10n,5n)===0,"fd_allocate failed");
+    assert(wasi.fd_filestat_get(fd,256)===0,"stat after allocate failed");
+    assert(view().getBigUint64(288,true)===15n,"fd_allocate did not extend file to requested end offset");
+    assert(wasi.fd_close(fd)===0,"allocate descriptor close failed");
+    assert(wasi.path_open(3,0,file.ptr,file.len,0,RIGHT.FD_READ,0n,0,164)===0,"read-only open for allocation denial failed");
+    const readOnly=view().getUint32(164,true);
+    assert(wasi.fd_allocate(readOnly,20n,1n)===E.ACCES,"fd_allocate without FD_ALLOCATE was not denied");
+    assert(wasi.fd_close(readOnly)===0,"read-only allocation descriptor close failed");
+    assert(wasi.path_unlink_file(3,file.ptr,file.len)===0,"allocation test cleanup failed");
+    return "FD_ALLOCATE is separately enforced and extends file length without truncating";
+  });
   return results;
 }
 

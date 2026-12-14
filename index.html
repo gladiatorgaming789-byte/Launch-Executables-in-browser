@@ -395,6 +395,22 @@ self.onmessage=async function(ev){try{
   try{entry();send("done",{code:0,message:"Program finished normally.",fs:snapshot()});}catch(e){if(e&&Number.isInteger(e.__wasiExitCode))send("done",{code:e.__wasiExitCode,message:"Program exited with code "+e.__wasiExitCode+".",fs:snapshot()});else throw e;}
 }catch(e){send("error",{message:e&&e.message?e.message:String(e),fs:snapshot()});}};`;
 
+  async function testWasiPersistence(){
+    if(state.memoryOnly||!state.db)return {name:"IndexedDB persistence",passed:null,detail:"Skipped because persistent browser storage is unavailable."};
+    const path="/work/__launchbox_persistence_probe__";
+    const expected="LaunchBox IndexedDB persistence probe";
+    try{
+      await tx("wasiFiles","readwrite",store=>store.put({path,blob:new Blob([expected],{type:"text/plain"}),size:expected.length,modified:Date.now()}));
+      const saved=await tx("wasiFiles","readonly",store=>store.get(path));
+      if(!saved||saved.path!==path||!saved.blob||await saved.blob.text()!==expected)throw new Error("Saved virtual disk record did not round-trip correctly.");
+      return {name:"IndexedDB persistence",passed:true,detail:"A temporary virtual disk record was written, read back, and verified."};
+    }catch(e){
+      return {name:"IndexedDB persistence",passed:false,detail:e&&e.message?e.message:String(e)};
+    }finally{
+      try{await tx("wasiFiles","readwrite",store=>store.delete(path));}catch(e){}
+    }
+  }
+
   async function runWasiFilesystemTests(){
     if(state.wasmWorker)stopWasmRunner("Replacing current runtime task…");
     const output=$("#wasmOutput"),status=$("#wasmStatus"),stop=$("#wasmStop"),run=$("#wasmRun"),button=$("#wasiTestRun"),summary=$("#wasiTestSummary");
@@ -402,7 +418,7 @@ self.onmessage=async function(ev){try{
     output.textContent="Starting WASI filesystem test suite…\n";
     status.textContent="Running filesystem tests…";
     button.disabled=true;stop.disabled=false;if(run)run.disabled=true;
-    let url=null,worker=null,finished=false;
+    let url=null,worker=null,finished=false,workerResults=[];
     const cleanup=(message)=>{
       if(finished)return;finished=true;clearTimeout(state.wasmTimer);
       if(worker)worker.terminate();if(state.wasmWorker===worker)state.wasmWorker=null;
@@ -417,10 +433,13 @@ self.onmessage=async function(ev){try{
       worker.onmessage=e=>{
         const m=e.data||{};
         if(m.type==="tests"){
-          const results=m.results||[],passed=results.filter(x=>x.passed).length,failed=results.length-passed;
-          output.textContent=results.map(x=>(x.passed?"[PASS] ":"[FAIL] ")+x.name+"\n       "+x.detail).join("\n");
-          summary.textContent=passed+"/"+results.length+" tests passed"+(failed?" · "+failed+" failed":" · all checks passed")+". Tests ran on a fresh temporary disk; your saved /work files were not modified.";
+          workerResults=m.results||[];
+          output.textContent=workerResults.map(x=>(x.passed?"[PASS] ":"[FAIL] ")+x.name+"\n       "+x.detail).join("\n");
         }else if(m.type==="done"){
+          const persistence=await testWasiPersistence();workerResults.push(persistence);
+          const passed=workerResults.filter(x=>x.passed===true).length,failed=workerResults.filter(x=>x.passed===false).length,skipped=workerResults.filter(x=>x.passed===null).length;
+          output.textContent=workerResults.map(x=>(x.passed===true?"[PASS] ":x.passed===false?"[FAIL] ":"[SKIP] ")+x.name+"\n       "+x.detail).join("\n");
+          summary.textContent=passed+"/"+workerResults.length+" checks passed"+(failed?" · "+failed+" failed":"")+(skipped?" · "+skipped+" skipped":"")+". The WASI tests use a temporary disk; the persistence probe is removed after verification and your saved /work files remain unchanged.";
           cleanup(m.message||"Filesystem tests finished.");
         }else if(m.type==="error"){
           output.textContent+="\n[FAIL] "+(m.message||"Unknown test error.");

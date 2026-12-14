@@ -440,7 +440,7 @@ self.onmessage=async function(ev){try{
           const passed=workerResults.filter(x=>x.passed===true).length,failed=workerResults.filter(x=>x.passed===false).length,skipped=workerResults.filter(x=>x.passed===null).length;
           output.textContent=workerResults.map(x=>(x.passed===true?"[PASS] ":x.passed===false?"[FAIL] ":"[SKIP] ")+x.name+"\n       "+x.detail).join("\n");
           summary.textContent=passed+"/"+workerResults.length+" checks passed"+(failed?" · "+failed+" failed":"")+(skipped?" · "+skipped+" skipped":"")+". The WASI tests use a temporary disk; the persistence probe is removed after verification and your saved /work files remain unchanged.";
-          cleanup(m.message||"Filesystem tests finished.");
+          cleanup(passed+"/"+workerResults.length+" checks passed"+(failed?" · "+failed+" failed":"")+(skipped?" · "+skipped+" skipped":"")+".");
         }else if(m.type==="error"){
           output.textContent+="\n[FAIL] "+(m.message||"Unknown test error.");
           summary.textContent="The test worker reported an error. Your saved virtual disk was not modified.";

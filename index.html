@@ -21,6 +21,7 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
 .empty{border:1px dashed #405574;border-radius:13px;padding:42px 20px;text-align:center;color:var(--muted)}.empty .glyph{font-size:35px;margin-bottom:10px}.empty strong{display:block;color:var(--text);font-size:15px;margin-bottom:5px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.card{background:#132138;border:1px solid var(--line);border-radius:11px;padding:14px}.card h3{margin:0 0 8px;font-size:13px}.kv{display:grid;grid-template-columns:125px 1fr;gap:7px 12px;font-size:12px}.kv span:nth-child(odd){color:var(--muted)}.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:4px 8px;font-size:11px}.pill.good{color:var(--green);border-color:#72dfac55}.pill.warn{color:#f2c477;border-color:#f2c47755}.pill.bad{color:#ff9999;border-color:#ff999955}.section-title{font-size:12px;text-transform:uppercase;letter-spacing:1px;color:#91a8c8;margin:18px 0 9px}
 .dropzone{border:1px dashed #5c82b2;background:#14294388;border-radius:12px;padding:24px;text-align:center;margin-bottom:14px;transition:.15s}.dropzone.drag{background:#1d4a70;border-color:#75caff}.dropzone strong{display:block;margin:4px 0}.dropzone p{margin:0 0 12px;color:var(--muted);font-size:12px}
+.terminal{background:#050a12;border:1px solid #30435f;border-radius:11px;overflow:hidden}.terminal-head{display:flex;align-items:center;gap:8px;padding:9px 12px;background:#111d30;border-bottom:1px solid #263752;color:#a8bad4;font-size:11px}.terminal-lights{display:flex;gap:5px}.terminal-lights i{width:8px;height:8px;border-radius:50%;background:#59708e}.terminal pre{margin:0;padding:15px;min-height:190px;max-height:310px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:#d9e8f8;font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace}.terminal-status{color:#8fb4dc;font-size:12px}.runtime-warning{border:1px solid #f0bd6540;background:#b47a1917;color:#e9c98f;border-radius:10px;padding:11px 13px}
 .toast{position:absolute;z-index:20;bottom:75px;left:50%;transform:translateX(-50%);background:#1a2a43;border:1px solid #54739b;padding:10px 15px;border-radius:10px;box-shadow:var(--shadow);max-width:min(500px,90vw);font-size:12px}.toast.hidden{display:none}
 .start-menu{position:absolute;z-index:10;bottom:67px;left:17px;width:260px;background:#101b2d;border:1px solid #3a506f;border-radius:13px;padding:13px;box-shadow:var(--shadow)}.start-menu.hidden{display:none}.start-menu h3{margin:5px 8px 10px}.start-menu button{display:block;width:100%;text-align:left;margin:4px 0;background:transparent;border-color:transparent}
 @media(max-width:650px){.hero{width:calc(100% - 40px);top:47%}.desktop-icons{top:85px;left:12px;display:flex}.desk-icon{width:70px}.brand{top:17px;left:17px}.window{width:calc(100vw - 16px);height:calc(100vh - 80px);top:48%}.grid2{grid-template-columns:1fr}.kv{grid-template-columns:100px 1fr}.tray{gap:8px}.taskbar{padding:0 9px}}
@@ -32,23 +33,25 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
   <nav class="desktop-icons" aria-label="Desktop apps">
     <button class="desk-icon" data-open="library"><span class="glyph">🗂️</span><span>My Library</span></button>
     <button class="desk-icon" data-open="compat"><span class="glyph">🧪</span><span>Compatibility</span></button>
+    <button class="desk-icon" data-open="wasm"><span class="glyph">🌐</span><span>WASM Runtime</span></button>
     <button class="desk-icon" data-open="about"><span class="glyph">ℹ️</span><span>About</span></button>
   </nav>
-  <main class="hero"><div class="eyebrow">A desktop that lives in your browser</div><h2>Bring your programs.<br>Know what can run.</h2><p>Import executable files, keep a local library, and inspect their platform and architecture. LaunchBox runs as a single local website—no server or companion app.</p><div class="hero-actions"><button class="primary" id="heroImport">＋ Import files</button><button id="heroLibrary">Open library</button></div><div class="notice">Important: a browser page cannot directly launch native Windows, Linux, or macOS executables. LaunchBox identifies compatibility and provides a foundation for browser-based runtimes; it does not pretend native files are running.</div></main>
-  <div class="taskbar"><button class="task-start" id="startButton" aria-label="Open Start menu">L</button><button class="task-app active" data-open="library" title="Library">🗂️</button><button class="task-app" data-open="compat" title="Compatibility">🧪</button><div class="tray"><span><i class="status-dot"></i>Local only</span><span id="clock"></span></div></div>
-  <div class="start-menu hidden" id="startMenu"><h3>LaunchBox</h3><button data-open="library">🗂️　My Library</button><button data-open="compat">🧪　Compatibility Center</button><button data-open="about">ℹ️　About LaunchBox</button></div>
+  <main class="hero"><div class="eyebrow">A desktop that lives in your browser</div><h2>Bring your programs.<br>Know what can run.</h2><p>Import executable files, keep a local library, and inspect their platform and architecture. LaunchBox runs as a single local website—no server or companion app.</p><div class="hero-actions"><button class="primary" id="heroImport">＋ Import files</button><button id="heroLibrary">Open library</button><button id="heroWasm">Run WebAssembly</button></div><div class="notice">Important: a browser page cannot directly launch native Windows, Linux, or macOS executables. LaunchBox identifies compatibility and provides a foundation for browser-based runtimes; it does not pretend native files are running.</div></main>
+  <div class="taskbar"><button class="task-start" id="startButton" aria-label="Open Start menu">L</button><button class="task-app active" data-open="library" title="Library">🗂️</button><button class="task-app" data-open="compat" title="Compatibility">🧪</button><button class="task-app" data-open="wasm" title="WebAssembly runtime">🌐</button><div class="tray"><span><i class="status-dot"></i>Local only</span><span id="clock"></span></div></div>
+  <div class="start-menu hidden" id="startMenu"><h3>LaunchBox</h3><button data-open="library">🗂️　My Library</button><button data-open="compat">🧪　Compatibility Center</button><button data-open="wasm">🌐　WebAssembly Runtime</button><button data-open="about">ℹ️　About LaunchBox</button></div>
   <section class="window hidden" id="appWindow" role="dialog" aria-modal="false" aria-labelledby="windowTitle">
     <div class="titlebar" id="titlebar"><span id="windowGlyph">🗂️</span><strong id="windowTitle">My Library</strong><div class="win-actions"><button id="minimizeWindow" aria-label="Minimize">—</button><button id="closeWindow" aria-label="Close">×</button></div></div>
     <div class="win-body" id="windowBody"></div><div class="window-footer" id="windowFooter">Files stay in this browser profile on this device.</div>
   </section>
   <div class="toast hidden" id="toast" role="status"></div>
   <input id="filePicker" type="file" multiple hidden>
+  <input id="wasmPicker" type="file" accept=".wasm,application/wasm" hidden>
 </div>
 <script>
 "use strict";
 (() => {
   const $ = (s, root=document) => root.querySelector(s);
-  const state = { view:"library", files:[], selected:null, db:null, memoryOnly:false, toastTimer:0, dragDepth:0 };
+  const state = { view:"library", files:[], selected:null, db:null, memoryOnly:false, toastTimer:0, dragDepth:0, wasmFile:null, wasmWorker:null, wasmWorkerUrl:null, wasmTimer:0, wasmTimeoutMs:30000 };
   const dbName = "launchbox-local-library";
   const fmtSize = n => n < 1024 ? n+" B" : n < 1048576 ? (n/1024).toFixed(1)+" KB" : n < 1073741824 ? (n/1048576).toFixed(2)+" MB" : (n/1073741824).toFixed(2)+" GB";
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -124,19 +127,20 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
   }
   function setView(view, selected=null){
     state.view=view;state.selected=selected;$("#startMenu").classList.add("hidden");$("#appWindow").classList.remove("hidden");
-    const names={library:["🗂️","My Library"],compat:["🧪","Compatibility Center"],details:["📦","File Details"],about:["ℹ️","About LaunchBox"]};
+    const names={library:["🗂️","My Library"],compat:["🧪","Compatibility Center"],wasm:["🌐","WebAssembly Runtime"],details:["📦","File Details"],about:["ℹ️","About LaunchBox"]};
     $("#windowGlyph").textContent=names[view][0];$("#windowTitle").textContent=names[view][1];render();
   }
   function render(){
-    if(state.view==="library")renderLibrary();else if(state.view==="compat")renderCompat();else if(state.view==="details")renderDetails();else renderAbout();
+    if(state.view==="library")renderLibrary();else if(state.view==="compat")renderCompat();else if(state.view==="wasm")renderWasm();else if(state.view==="details")renderDetails();else renderAbout();
   }
   function renderLibrary(){
-    const rows=state.files.map(f=>`<div class="file-row"><div class="file-icon">${f.info.icon}</div><div class="file-main"><strong title="${esc(f.name)}">${esc(f.name)}</strong><small>${esc(f.info.format)} · ${fmtSize(f.size)} · ${esc(f.info.platform)}</small></div><span class="pill ${f.info.status==="inspectable"?"good":"warn"}">${f.info.status==="inspectable"?"Browser format":"Native / unsupported"}</span><button data-details="${esc(f.id)}">Details</button><button class="danger quiet" data-remove="${esc(f.id)}" title="Remove file">✕</button></div>`).join("");
+    const rows=state.files.map(f=>`<div class="file-row"><div class="file-icon">${f.info.icon}</div><div class="file-main"><strong title="${esc(f.name)}">${esc(f.name)}</strong><small>${esc(f.info.format)} · ${fmtSize(f.size)} · ${esc(f.info.platform)}</small></div><span class="pill ${f.info.status==="inspectable"?"good":"warn"}">${f.info.status==="inspectable"?"Browser format":"Native / unsupported"}</span><button data-details="${esc(f.id)}">Details</button>${f.info.format==="WebAssembly module"?'<button class="primary" data-run-wasm="'+esc(f.id)+'">Run</button>':''}<button class="danger quiet" data-remove="${esc(f.id)}" title="Remove file">✕</button></div>`).join("");
     $("#windowBody").innerHTML=`<div class="toolbar"><button class="primary" id="importButton">＋ Import files</button><button id="compatButton">Compatibility report</button><span class="spacer"></span><span class="muted tiny">${state.files.length} item${state.files.length===1?"":"s"}</span></div><div class="dropzone" id="dropzone"><div style="font-size:26px">📥</div><strong>Drop executable files here</strong><p>Files are inspected and saved locally in this browser profile.</p><button id="dropBrowse">Browse files</button></div>${rows?'<div class="file-list">'+rows+'</div>':'<div class="empty"><div class="glyph">🗃️</div><strong>Your library is empty</strong>Import an executable or WebAssembly module to get started.</div>'}`;
     $("#windowFooter").textContent=state.memoryOnly?"Temporary session library · storage persistence unavailable":"Local browser storage · no files are uploaded";
     $("#importButton").onclick=()=>$("#filePicker").click();$("#dropBrowse").onclick=()=>$("#filePicker").click();$("#compatButton").onclick=()=>setView("compat");
     $("#windowBody").querySelectorAll("[data-details]").forEach(b=>b.onclick=()=>setView("details",b.dataset.details));
     $("#windowBody").querySelectorAll("[data-remove]").forEach(b=>b.onclick=()=>removeFile(b.dataset.remove));
+    $("#windowBody").querySelectorAll("[data-run-wasm]").forEach(b=>b.onclick=()=>openWasmRunner(b.dataset.runWasm));
     const dz=$("#dropzone");dz.ondragover=e=>{e.preventDefault();dz.classList.add("drag")};dz.ondragleave=()=>dz.classList.remove("drag");dz.ondrop=e=>{e.preventDefault();dz.classList.remove("drag");importFiles(e.dataTransfer.files)};
   }
   function renderCompat(){
@@ -150,17 +154,67 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid v
     $("#windowBody").innerHTML=`<div class="toolbar"><button id="backToLibrary">← Library</button><span class="spacer"></span><span class="pill ${i.status==="inspectable"?"good":"warn"}">${i.status==="inspectable"?"Potentially browser-runnable":"Cannot run directly in browser"}</span></div><div class="card"><div style="display:flex;align-items:center;gap:14px"><div style="font-size:38px">${i.icon}</div><div style="min-width:0"><h2 style="font-size:19px;margin:0;overflow-wrap:anywhere">${esc(f.name)}</h2><p class="muted" style="margin:3px 0 0">${esc(i.format)}</p></div></div></div><div class="section-title">File information</div><div class="card kv"><span>Platform</span><strong>${esc(i.platform)}</strong><span>Architecture</span><strong>${esc(i.arch)}</strong><span>File size</span><strong>${fmtSize(f.size)}</strong><span>MIME type</span><strong>${esc(f.type)}</strong><span>Modified</span><strong>${f.lastModified?new Date(f.lastModified).toLocaleString():"Unknown"}</strong><span>Header bytes</span><code>${esc(i.header)}</code></div><div class="section-title">Compatibility notes</div><div class="card"><p style="margin:0">${esc(i.detail)}</p></div><div class="section-title">Execution</div><div class="card"><p class="muted" style="margin:0">Launch is disabled until LaunchBox has a safe, compatible runtime for this file format. Importing a file does not execute it.</p></div><div class="toolbar" style="margin-top:16px"><button class="danger" id="removeDetail">Remove from library</button></div>`;
     $("#backToLibrary").onclick=()=>setView("library");$("#removeDetail").onclick=()=>removeFile(f.id);
   }
+
+  function stopWasmRunner(message) {
+    clearTimeout(state.wasmTimer);
+    if(state.wasmWorker){state.wasmWorker.terminate();state.wasmWorker=null;}
+    if(state.wasmWorkerUrl){URL.revokeObjectURL(state.wasmWorkerUrl);state.wasmWorkerUrl=null;}
+    const status=$("#wasmStatus");if(status&&message)status.textContent=message;
+    const stop=$("#wasmStop");if(stop)stop.disabled=true;
+  }
+  function openWasmRunner(id=null) {
+    stopWasmRunner("Ready.");state.wasmFile=null;
+    const record=id===null?null:state.files.find(f=>String(f.id)===String(id));
+    if(record)state.wasmFile={name:record.name,blob:record.blob};
+    setView("wasm",id);
+  }
+  function renderWasm() {
+    const f=state.wasmFile;
+    $("#windowBody").innerHTML=`<div class="toolbar"><button id="wasmBack">← Library</button><button id="wasmChoose">Choose .wasm file</button><span class="spacer"></span><label class="tiny muted">Execution limit <select id="wasmTimeout"><option value="10000">10 seconds</option><option value="30000">30 seconds</option><option value="60000">60 seconds</option><option value="120000">120 seconds</option></select></label></div>
+      <div class="card"><h3>Selected module</h3><div id="wasmFileName" style="overflow-wrap:anywhere">${f?esc(f.name):"No WebAssembly module selected"}</div><p class="muted tiny" style="margin:7px 0 0">Runs locally in an isolated Web Worker. The runtime has no host filesystem, network, or DOM access.</p></div>
+      <div class="toolbar" style="margin-top:14px"><button class="primary" id="wasmRun" ${f?"":"disabled"}>▶ Run module</button><button id="wasmStop" disabled>Stop</button><button id="wasmClear">Clear output</button><span class="spacer"></span><span id="wasmStatus" class="terminal-status">Ready.</span></div>
+      <div class="terminal"><div class="terminal-head"><span class="terminal-lights"><i></i><i></i><i></i></span><span>WASM CONSOLE</span></div><pre id="wasmOutput" aria-live="polite">Output from the selected module will appear here.</pre></div>
+      <div class="runtime-warning" style="margin-top:13px">This first runtime supports command-line WebAssembly modules using WASI Preview 1 console, clock, and random functions. It does not emulate Windows, Linux, or macOS system calls and does not provide a virtual disk. Unsupported imports are reported instead of silently faked.</div>`;
+    $("#windowFooter").textContent="WebAssembly runs inside the browser sandbox · no network requests";
+    $("#wasmBack").onclick=()=>setView("library");$("#wasmChoose").onclick=()=>$("#wasmPicker").click();
+    $("#wasmRun").onclick=runWasmModule;$("#wasmStop").onclick=()=>stopWasmRunner("Stopped by user.");
+    $("#wasmClear").onclick=()=>{$("#wasmOutput").textContent="";};
+    $("#wasmTimeout").value=String(state.wasmTimeoutMs);
+    $("#wasmTimeout").onchange=e=>state.wasmTimeoutMs=Math.max(5000,Math.min(120000,Number(e.target.value)||30000));
+  }
+  async function runWasmModule() {
+    if(!state.wasmFile||!state.wasmFile.blob){toast("Choose a .wasm file first.");return;}
+    stopWasmRunner("Preparing module…");
+    const output=$("#wasmOutput"),status=$("#wasmStatus"),stop=$("#wasmStop"),run=$("#wasmRun");
+    output.textContent="";status.textContent="Reading module…";run.disabled=true;stop.disabled=false;
+    try {
+      const buffer=await state.wasmFile.blob.arrayBuffer();
+      if(buffer.byteLength<8||buffer.byteLength>128*1024*1024)throw new Error("WASM file is empty, invalid, or larger than the 128 MB safety limit.");
+      const h=new Uint8Array(buffer,0,8);
+      if(h[0]!==0||h[1]!==0x61||h[2]!==0x73||h[3]!==0x6d||h[4]!==1||h[5]!==0||h[6]!==0||h[7]!==0)throw new Error("This file does not have a valid WebAssembly v1 header.");
+      const url=URL.createObjectURL(new Blob(["\"use strict\"; let instance=null,memory=null; const decoder=new TextDecoder();\nfunction send(type,data){self.postMessage(Object.assign({type},data||{}));}\nfunction view(){if(!memory&&instance&&instance.exports.memory instanceof WebAssembly.Memory)memory=instance.exports.memory;if(!memory)throw new Error(\"WASI module did not export linear memory; imported-memory modules are not supported yet.\");return new DataView(memory.buffer);}\nfunction bytes(ptr,len){if(!memory||ptr<0||len<0||ptr+len>memory.buffer.byteLength)throw new Error(\"WASM memory access was out of bounds.\");return new Uint8Array(memory.buffer,ptr,len);}\nconst E={BADF:8,INVAL:28,NOENT:44,NOSYS:52,SPIPE:70};\nconst wasi={\nfd_write(fd,iovs,count,written){if(fd!==1&&fd!==2)return E.BADF;try{const d=view();let total=0;for(let i=0;i<count;i++){const p=d.getUint32(iovs+i*8,true),n=d.getUint32(iovs+i*8+4,true);send(\"output\",{stream:fd===2?\"stderr\":\"stdout\",text:decoder.decode(bytes(p,n))});total+=n;}d.setUint32(written,total,true);return 0;}catch(e){send(\"error\",{message:e.message});return E.INVAL;}},\nfd_read(fd,iovs,count,read){try{view().setUint32(read,0,true);return fd===0?0:E.BADF;}catch(e){return E.INVAL;}},\nargs_sizes_get(argc,size){try{const d=view();d.setUint32(argc,0,true);d.setUint32(size,0,true);return 0;}catch(e){return E.INVAL;}},args_get(){return 0;},\nenviron_sizes_get(count,size){try{const d=view();d.setUint32(count,0,true);d.setUint32(size,0,true);return 0;}catch(e){return E.INVAL;}},environ_get(){return 0;},\nclock_time_get(id,precision,ptr){try{view().setBigUint64(ptr,BigInt(Date.now())*1000000n,true);return 0;}catch(e){return E.INVAL;}},\nrandom_get(ptr,len){try{const a=bytes(ptr,len);for(let p=0;p<a.length;p+=65536)crypto.getRandomValues(a.subarray(p,Math.min(p+65536,a.length)));return 0;}catch(e){return E.INVAL;}},\nproc_exit(code){const e=new Error(\"WASI exit\");e.__wasiExitCode=code>>>0;throw e;},\nfd_close(fd){return fd<=2?0:E.BADF;},fd_sync(fd){return fd<=2?0:E.BADF;},fd_datasync(fd){return fd<=2?0:E.BADF;},\nfd_fdstat_get(fd,ptr){if(fd>2)return E.BADF;try{const d=view();bytes(ptr,24).fill(0);d.setUint8(ptr,2);return 0;}catch(e){return E.INVAL;}},\nfd_seek(){return E.SPIPE;},fd_tell(){return E.SPIPE;},fd_prestat_get(){return E.BADF;},fd_prestat_dir_name(){return E.BADF;},\npath_open(){return E.NOENT;},path_filestat_get(){return E.NOENT;},path_create_directory(){return E.NOENT;},path_unlink_file(){return E.NOENT;},path_remove_directory(){return E.NOENT;},sched_yield(){return 0;},proc_raise(){return E.NOSYS;}\n};\nself.onmessage=async function(ev){try{const mod=await WebAssembly.compile(ev.data.bytes),imports=WebAssembly.Module.imports(mod),obj={};for(const x of imports){if(x.kind!==\"function\")throw new Error(\"Unsupported import type: \"+x.module+\".\"+x.name+\" (\"+x.kind+\").\");if(x.module!==\"wasi_snapshot_preview1\"&&x.module!==\"wasi_unstable\")throw new Error(\"Unsupported import namespace '\"+x.module+\"'. This runtime accepts plain WASI Preview 1 modules.\");if(typeof wasi[x.name]!==\"function\")throw new Error(\"WASI function '\"+x.name+\"' is not implemented yet.\");(obj[x.module]||(obj[x.module]={}))[x.name]=wasi[x.name];}instance=await WebAssembly.instantiate(mod,obj);memory=instance.exports.memory instanceof WebAssembly.Memory?instance.exports.memory:null;const entry=instance.exports._start||instance.exports.main;if(typeof entry!==\"function\")throw new Error(\"No _start or main export was found; expected a command-line WASI program.\");entry();send(\"done\",{code:0,message:\"Program finished normally.\"});}catch(e){if(e&&Number.isInteger(e.__wasiExitCode))send(\"done\",{code:e.__wasiExitCode,message:\"Program exited with code \"+e.__wasiExitCode+\".\"});else send(\"error\",{message:e&&e.message?e.message:String(e)});}};"],{type:"text/javascript"}));
+      const w=new Worker(url);state.wasmWorker=w;state.wasmWorkerUrl=url;status.textContent="Compiling and starting…";
+      state.wasmTimer=setTimeout(()=>{stopWasmRunner("Execution limit reached; worker terminated.");if(run)run.disabled=false;},state.wasmTimeoutMs);
+      w.onmessage=e=>{const m=e.data||{};if(m.type==="output"){output.textContent+=m.text||"";output.scrollTop=output.scrollHeight;}
+        else if(m.type==="done"){clearTimeout(state.wasmTimer);state.wasmWorker=null;if(state.wasmWorkerUrl){URL.revokeObjectURL(state.wasmWorkerUrl);state.wasmWorkerUrl=null;}status.textContent=m.message||("Exited with code "+m.code);stop.disabled=true;run.disabled=false;}
+        else if(m.type==="error"){clearTimeout(state.wasmTimer);state.wasmWorker=null;if(state.wasmWorkerUrl){URL.revokeObjectURL(state.wasmWorkerUrl);state.wasmWorkerUrl=null;}status.textContent="Execution failed.";output.textContent+=(output.textContent?"\n":"")+"[LaunchBox] "+(m.message||"Unknown runtime error");stop.disabled=true;run.disabled=false;}};
+      w.onerror=e=>{clearTimeout(state.wasmTimer);state.wasmWorker=null;if(state.wasmWorkerUrl){URL.revokeObjectURL(state.wasmWorkerUrl);state.wasmWorkerUrl=null;}status.textContent="Worker error.";output.textContent+=(output.textContent?"\n":"")+"[LaunchBox] "+(e.message||"The WebAssembly worker failed.");stop.disabled=true;run.disabled=false;};
+      w.postMessage({bytes:buffer},[buffer]);
+    }catch(e){stopWasmRunner("Could not start.");output.textContent="[LaunchBox] "+(e&&e.message?e.message:String(e));run.disabled=false;}
+  }
+
   function renderAbout(){
     $("#windowBody").innerHTML=`<div class="card"><h2 style="margin-top:0">LaunchBox</h2><p class="muted">A self-contained local browser desktop for organizing executable files and exploring what can realistically run inside a browser.</p><p>Open <code>index.html</code> directly. No local server, extension, companion executable, or account is required.</p></div><div class="section-title">Privacy and safety</div><div class="card"><ul style="margin:0;padding-left:19px;color:#b6c5da"><li>Files are read locally by the browser.</li><li>Imported file data is stored in this browser profile using IndexedDB when available.</li><li>No network requests or external libraries are used.</li><li>Native executable files are never launched by this page.</li><li>Removing a library item deletes its stored copy from this browser database.</li></ul></div><div class="section-title">Current limitations</div><div class="card"><p style="margin:0">This is the desktop and compatibility foundation. It is not a Windows virtual machine, Wine replacement, or universal executable emulator. Browser runtime support will be added format by format.</p></div>`;
   }
   function openWindow(view){setView(view);$("#appWindow").classList.remove("hidden")}
   $("#filePicker").addEventListener("change",async e=>{await importFiles(e.target.files);e.target.value="";});
-  $("#heroImport").onclick=()=>$("#filePicker").click();$("#heroLibrary").onclick=()=>openWindow("library");
+  $("#wasmPicker").addEventListener("change",e=>{const file=e.target.files&&e.target.files[0];if(file){stopWasmRunner("Ready.");state.wasmFile={name:file.name,blob:file};setView("wasm");toast("Loaded "+file.name+" into the WebAssembly runtime.");}e.target.value="";});
+  $("#heroImport").onclick=()=>$("#filePicker").click();$("#heroLibrary").onclick=()=>openWindow("library");$("#heroWasm").onclick=()=>openWasmRunner();
   document.querySelectorAll("[data-open]").forEach(b=>b.addEventListener("click",()=>openWindow(b.dataset.open)));
-  $("#closeWindow").onclick=()=>$("#appWindow").classList.add("hidden");$("#minimizeWindow").onclick=()=>$("#appWindow").classList.add("hidden");
+  $("#closeWindow").onclick=()=>{$("#appWindow").classList.add("hidden");stopWasmRunner("Window closed.");};$("#minimizeWindow").onclick=()=>$("#appWindow").classList.add("hidden");
   $("#startButton").onclick=()=>$("#startMenu").classList.toggle("hidden");
   document.addEventListener("click",e=>{if(!e.target.closest("#startMenu")&&!e.target.closest("#startButton"))$("#startMenu").classList.add("hidden")});
-  document.addEventListener("keydown",e=>{if(e.key==="Escape"){$("#appWindow").classList.add("hidden");$("#startMenu").classList.add("hidden")}});
+  document.addEventListener("keydown",e=>{if(e.key==="Escape"){$("#appWindow").classList.add("hidden");$("#startMenu").classList.add("hidden");stopWasmRunner("Window closed.");}});
   const desktop=$("#desktop");desktop.addEventListener("dragover",e=>{e.preventDefault()});desktop.addEventListener("drop",e=>{if(e.dataTransfer.files.length){e.preventDefault();importFiles(e.dataTransfer.files)}});
   // Lightweight draggable window; keep its title bar reachable on small screens.
   let drag=null;$("#titlebar").addEventListener("pointerdown",e=>{if(e.target.closest("button"))return;const w=$("#appWindow"),r=w.getBoundingClientRect();drag={x:e.clientX,y:e.clientY,left:r.left,top:r.top};$("#titlebar").setPointerCapture(e.pointerId)});

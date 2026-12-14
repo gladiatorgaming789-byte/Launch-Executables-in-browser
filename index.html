@@ -273,7 +273,7 @@ function makePEWin32APIFixture(){
 function makePEErrorAPIFixture(){
  const b=makePEWin32APIFixture(),v=new DataView(b.buffer),w32=(o,n)=>v.setUint32(o,n>>>0,true),w16=(o,n)=>v.setUint16(o,n,true);
  w32(0x46c,0x1320);w32(0x470,0);w16(0x520,0);
- for(let i=0;i<11;i++)b[0x522+i]="GetLastError".charCodeAt(i);
+ for(let i=0;i<12;i++)b[0x522+i]="GetLastError".charCodeAt(i);
  b[0x52e]=0;
  return b;
 }

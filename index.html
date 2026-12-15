@@ -510,7 +510,7 @@ class GuestVirtualFileSystem{
  findFirst(pattern,cwd){
   let value=String(pattern||"").replace(/\\/g,"/");const slash=value.lastIndexOf("/"),dir=slash<0?cwd:value.slice(0,slash)||"/",mask=slash<0?value:value.slice(slash+1);
   if(!mask||/[<>:"|]/.test(mask))throw Error("Invalid search pattern.");
-  const directory=this.normalize(dir,cwd),entries=this.list(directory,cwd),regex=new RegExp("^"+mask.replace(/[.+^$(){}|\\[\\]\\\\]/g,"\\return [...this.nodes.entries()].filter(([k])=>k.startsWith(prefix)&&!k.slice(prefix.length).includes("\\")).map(([k,v])=>({name:this.basename(k),type:v.type,attributes:v.attributes,size:v.type==="file"?v.data.length:0,modified:v.modified}));}").replace(/\\*/g,".*").replace(/\\?/g,".")+"$","i");
+  const directory=this.normalize(dir,cwd),entries=this.list(directory,cwd),escaped=mask.replace(/[.*+?^${}()|[\\]\\\\]/g,ch=>"\\\\"+ch),regex=new RegExp("^"+escaped.replace(/\\\\\*/g,".*").replace(/\\\\\?/g,".")+"$","i");
   const matches=entries.filter(x=>regex.test(x.name)).sort((a,b)=>a.name.localeCompare(b.name));
   if(!matches.length)throw Error("No matching files.");
   const handle=this.nextHandle;this.nextHandle=(this.nextHandle+4)>>>0;if(this.nextHandle<0x71000000||this.nextHandle>0x71fffffc)this.nextHandle=0x71000000;

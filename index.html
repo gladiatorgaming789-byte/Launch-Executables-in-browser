@@ -186,12 +186,12 @@ function mapPE32(buffer,loadBase,opts){opts=opts||{};
   if(cursor!==limit)throw Error("Relocation directory length is inconsistent.");
  }
 
+ const imageString=(rva,max=512)=>{if(!Number.isInteger(rva)||rva<0||rva>=image.length)throw Error("Import string RVA is outside the mapped image.");let out="";for(let i=0;i<max;i++){if(rva+i>=image.length)throw Error("Import string is truncated at the image boundary.");const ch=image[rva+i];if(ch===0)return out;if(ch<0x20||ch>0x7e)throw Error("Import string contains unsupported non-ASCII bytes.");out+=String.fromCharCode(ch);}throw Error("Import string exceeds the permitted length.");};
  const imports=[],importDirectory=dir(1);let importCount=0;
  if((importDirectory.rva===0)!==(importDirectory.size===0))throw Error("Import directory RVA and size must either both be zero or both be nonzero.");
  if(importDirectory.rva){
   if(importDirectory.size<20||importDirectory.rva+importDirectory.size>image.length)throw Error("Import directory is outside the mapped image or too small.");
   const iv=new DataView(image.buffer,image.byteOffset,image.byteLength);
-  const imageString=(rva,max=512)=>{if(!Number.isInteger(rva)||rva<0||rva>=image.length)throw Error("Import string RVA is outside the mapped image.");let out="";for(let i=0;i<max;i++){if(rva+i>=image.length)throw Error("Import string is truncated at the image boundary.");const ch=image[rva+i];if(ch===0)return out;if(ch<0x20||ch>0x7e)throw Error("Import string contains unsupported non-ASCII bytes.");out+=String.fromCharCode(ch);}throw Error("Import string exceeds the permitted length.");};
   let terminated=false,descriptorCount=0;
   for(let cursor=importDirectory.rva;cursor+20<=importDirectory.rva+importDirectory.size;cursor+=20){
    const original=iv.getUint32(cursor,true),timestamp=iv.getUint32(cursor+4,true),forwarder=iv.getUint32(cursor+8,true),nameRva=iv.getUint32(cursor+12,true),first=iv.getUint32(cursor+16,true);
@@ -677,7 +677,7 @@ function runTests(){
  results.push(test("PE import parser resolves name and ordinal metadata",()=>{const m=mapPE32(makePEImportFixture(),null);if(m.importCount!==2||m.imports.length!==2||m.imports[0].dll!=="KERNEL32.dll"||m.imports[0].name!=="ExitProcess"||m.imports[0].hint!==0||m.imports[1].ordinal!==7)throw Error("Imported DLL/symbol metadata was incorrect.");return "KERNEL32.dll!ExitProcess and ordinal #7 parsed with IAT RVAs";}));
 
  results.push(test("PE delay-import parser reads RVA-based delayed imports",()=>{const m=mapPE32(makePEDelayImportFixture(),null);if(m.delayImportCount!==1||m.importCount!==1||m.delayImports[0].dll!=="KERNEL32.dll"||m.delayImports[0].name!=="GetTickCount"||!m.delayImports[0].delayed)throw Error("Delayed import metadata was incorrect.");return "KERNEL32.dll!GetTickCount parsed from IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT";}));
- results.push(test("PE delay-import parser rejects missing descriptor terminator",()=>{const b=makePEDelayImportFixture(),v=new DataView(b.buffer);v.setUint32(0x420,1,true);let ok=false;try{mapPE32(b,null)}catch(e){ok=/no null terminator/.test(e.message)}if(!ok)throw Error("Unterminated delay-import descriptor array was accepted.");return "Missing null delay descriptor is rejected";}));
+ results.push(test("PE delay-import parser rejects missing descriptor terminator",()=>{const b=makePEDelayImportFixture(),v=new DataView(b.buffer);v.setUint32(0x98+96+13*8+4,32,true);let ok=false;try{mapPE32(b,null)}catch(e){ok=/no null terminator/.test(e.message)}if(!ok)throw Error("Unterminated delay-import descriptor array was accepted.");return "Missing null delay descriptor is rejected";}));
  results.push(test("PE import parser rejects unterminated descriptor arrays",()=>{const b=makePEImportFixture(),v=new DataView(b.buffer);v.setUint32(0x414,0x1260,true);v.setUint32(0x420,0x1240,true);v.setUint32(0x424,0x1280,true);let ok=false;try{mapPE32(b,null)}catch(e){ok=/no null terminator/.test(e.message)}if(!ok)throw Error("Unterminated descriptor list was accepted.");return "Missing null descriptor is rejected";}));
  results.push(test("PE import parser rejects out-of-range thunk tables",()=>{const b=makePEImportFixture();new DataView(b.buffer).setUint32(0x400,0x1ffd,true);let ok=false;try{mapPE32(b,null)}catch(e){ok=/thunk table extends beyond/.test(e.message)}if(!ok)throw Error("Out-of-range lookup table was accepted.");return "Lookup/IAT bounds are checked before reading";}));
 

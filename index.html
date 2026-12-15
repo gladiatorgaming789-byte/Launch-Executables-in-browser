@@ -1329,7 +1329,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     const endpoint={onmessage:null,postMessage(data){if(!active)return;setTimeout(()=>{if(active&&typeof endpoint.onmessage==="function")endpoint.onmessage({data});},0);}};
     const worker={onmessage:null,onerror:null,postMessage(data){if(!active)return;setTimeout(()=>{if(!active)return;try{if(typeof endpoint.onmessage!=="function")throw new Error("Runtime worker did not initialize.");endpoint.onmessage({data});}catch(error){if(typeof worker.onerror==="function")worker.onerror({message:error.message||String(error),error});}},0);},terminate(){active=false;endpoint.onmessage=null;endpoint.postMessage=()=>{};}};
     const script=document.createElement("script");
-    try{window.__launchBoxInlineWorkerSelf=endpoint;script.textContent="(function(self){"+source+"\\n})(window.__launchBoxInlineWorkerSelf);";(document.head||document.documentElement).appendChild(script);script.remove();}
+    try{window.__launchBoxInlineWorkerSelf=endpoint;script.textContent="(function(self){"+source+"\n})(window.__launchBoxInlineWorkerSelf);";(document.head||document.documentElement).appendChild(script);script.remove();}
     catch(error){active=false;throw new Error("This browser blocks both Web Workers and the local JavaScript fallback: "+(error.message||error));}
     finally{try{delete window.__launchBoxInlineWorkerSelf}catch(_){}}
     endpoint.postMessage=data=>{if(!active)return;setTimeout(()=>{if(active&&typeof worker.onmessage==="function")worker.onmessage({data});},0);};

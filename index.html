@@ -1569,10 +1569,10 @@ self.onmessage=async function(ev){try{
       if(!relative.length||relative.some(p=>p==="."||p===".."||/[<>:"|?*]/.test(p)||/[. ]$/.test(p)))throw Error("The executable's imported relative path contains an invalid Windows filename component.");
       const appRoot="C:\\LaunchBox\\Programs\\"+(file.name.replace(/\\.[^.]*$/,"")||"Application").replace(/[<>:"/\\|?*]/g,"_");
       const guestProgramPath=appRoot+"\\"+relative.join("\\").replace(/\\/g,"\\");
-      const currentDirectory=guestProgramPath.slice(0,guestProgramPath.lastIndexOf("\\\\"));
-      const mounted=[],transfer=[bytes],seen=new Set(),MAX_FILE=64*1024*1024,MAX_TOTAL=256*1024*1024;let mountedBytes=0;
+      const currentDirectory=guestProgramPath.slice(0,guestProgramPath.lastIndexOf("\\"));
+      const mounted=[],transfer=[bytes],seen=new Set(),MAX_FILE=64*1024*1024,MAX_TOTAL=256*1024*1024;let mountedBytes=state.guestFiles.reduce((sum,x)=>sum+(x.type==="file"?(x.data?.byteLength??x.data?.length??0):0),0);
       for(const f of state.files){
-        if(f===file||f.size>MAX_FILE)continue;
+        if(f.size>MAX_FILE||mountedBytes+f.size>MAX_TOTAL)continue;
         const parts=(f.relativePath||f.name).replace(/\\/g,"/").split("/").filter(Boolean);
         if(!parts.length||parts.some(p=>p==="."||p===".."||/[<>:"|?*]/.test(p)||/[. ]$/.test(p)))continue;
         const path=(appRoot+"\\"+parts.join("\\")).toLowerCase();

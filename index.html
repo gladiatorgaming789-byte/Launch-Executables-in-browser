@@ -1578,7 +1578,7 @@ self.onmessage=async function(ev){try{
         const path=(appRoot+"\\"+parts.join("\\")).toLowerCase();
         if(seen.has(path)||mountedBytes+f.size>MAX_TOTAL)continue;
         const data=new Uint8Array(await f.blob.arrayBuffer());mountedBytes+=data.byteLength;seen.add(path);
-        mounted.push({path,type:"file",attributes:0x80,created:f.lastModified||f.addedAt||Date.now(),modified:f.lastModified||f.addedAt||Date.now(),data});transfer.push(data.buffer);
+        mounted.push({path,type:"file",attributes:0x80,created:f.lastModified||f.addedAt||Date.now(),modified:f.lastModified||f.addedAt||Date.now(),data});
       }
       const snapshot=[...mounted,...state.guestFiles.map(x=>({...x,...(x.type==="file"?{data:new Uint8Array(x.data)}:{})}))];
       for(const row of snapshot)if(row.type==="file"&&row.data?.buffer&&row.data.buffer.byteLength)transfer.push(row.data.buffer);

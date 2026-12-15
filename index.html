@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; worker-src blob:; manifest-src 'none';">
 <title>LaunchBox — Browser Desktop</title>
 <style>
@@ -51,7 +51,62 @@ button{background:#2d2d2d;border:1px solid #3a3a3a;border-bottom-color:#2a2a2a;b
 .start-foot{margin-top:18px;background:#1a1a1a;padding:12px 28px;display:flex;align-items:center;gap:10px;border-top:1px solid #333}
 .toast{bottom:60px}
 .console{background:#0c0c0c;color:#cccccc;font:14px/1.35 Consolas,"Cascadia Mono","Courier New",monospace;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere}
- .log-error{color:#ff7b86}.log-success{color:#78e0a0}.log-heading{color:#83c7ff;font-weight:700}.log-label{color:#d6b8ff}.log-prompt{color:#82d9c2}.console{white-space:pre-wrap;overflow-wrap:anywhere}</style>
+ .log-error{color:#ff7b86}.log-success{color:#78e0a0}.log-heading{color:#83c7ff;font-weight:700}.log-label{color:#d6b8ff}.log-prompt{color:#82d9c2}.console{white-space:pre-wrap;overflow-wrap:anywhere}
+/* ===== Mobile and touch layouts ===== */
+html{height:100%;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+@supports(height:100dvh){.desktop{height:100dvh}}
+@media(max-width:700px){
+  body{min-height:100%;height:100%;overflow:hidden;overscroll-behavior:none}
+  .desktop{height:100vh;height:100dvh;min-height:0;padding-bottom:env(safe-area-inset-bottom);overflow:hidden}
+  .desktop-icons{top:8px;left:6px;right:6px;display:flex;flex-wrap:wrap;gap:2px}
+  .desk-icon{width:68px;min-height:68px;padding:5px 3px;gap:3px;font-size:11px}
+  .desk-icon .glyph{font-size:25px}
+  .taskbar{height:calc(54px + env(safe-area-inset-bottom));padding:4px 8px calc(4px + env(safe-area-inset-bottom));justify-content:flex-start;gap:5px}
+  .task-start{flex:0 0 42px;width:42px;height:42px}
+  .task-app{flex:0 0 42px;width:42px;height:42px;min-width:42px}
+  .tray{right:9px;max-width:100px;font-size:11px;white-space:nowrap}
+  .tray span:first-child{display:none}
+  .window,.window.maximized{position:absolute;left:0!important;top:0!important;transform:none!important;width:100vw;height:calc(100vh - 54px - env(safe-area-inset-bottom));height:calc(100dvh - 54px - env(safe-area-inset-bottom));min-height:0;max-height:none;border-radius:0;border-left:0;border-right:0;border-top:0;box-shadow:none}
+  .titlebar{height:46px;min-height:46px;padding:0 0 0 10px;cursor:default;touch-action:pan-y}
+  .titlebar strong{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .win-actions button{width:44px;height:44px;min-width:44px;font-size:16px}
+  .win-actions #maximizeWindow{display:none}
+  .win-body{padding:12px 10px calc(16px + env(safe-area-inset-bottom));min-height:0;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  .window-footer{min-height:27px;padding:5px 10px;font-size:10px}
+  .start-menu{position:absolute;left:8px;right:8px;bottom:calc(62px + env(safe-area-inset-bottom));width:auto;max-height:calc(100dvh - 84px - env(safe-area-inset-top));overflow:auto;transform:none;border-radius:10px}
+  .start-menu .search{position:sticky;top:8px;z-index:1;margin:12px 12px 4px;width:calc(100% - 24px);min-height:42px}
+  .start-menu h4{margin:12px 16px 7px}
+  .tiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:0 10px}
+  .start-menu .tile{min-height:76px;padding:9px 3px;font-size:11px}
+  .start-foot{margin-top:10px;padding:10px 16px}
+  .toast{bottom:calc(62px + env(safe-area-inset-bottom));max-width:calc(100vw - 24px);width:max-content;text-align:center}
+  .toolbar{gap:7px}
+  .toolbar button{min-height:40px}
+  .grid2{grid-template-columns:minmax(0,1fr)}
+  .kv{grid-template-columns:minmax(88px,35%) minmax(0,1fr);overflow-wrap:anywhere}
+  .file-row{align-items:flex-start;flex-wrap:wrap;gap:8px;padding:10px}
+  .file-main{flex:1 1 calc(100% - 48px);min-width:0}
+  .file-row button{min-height:38px}
+  .dropzone{padding:18px 12px}
+  .empty{padding:28px 14px}
+  .terminal pre{max-height:38dvh;min-height:120px;padding:11px;font-size:11px}
+  .console{max-height:45dvh;overflow:auto;overscroll-behavior:contain;font-size:12px}
+  input,select,textarea{max-width:100%;font-size:16px}
+  button{min-height:40px;touch-action:manipulation}
+  .desk-icon,.task-app,.task-start{-webkit-tap-highlight-color:transparent}
+}
+@media(max-width:380px){
+  .taskbar{gap:2px;padding-left:5px;padding-right:5px}
+  .task-start,.task-app{flex-basis:38px;width:38px;min-width:38px;height:40px}
+  .tray{right:5px;font-size:10px}
+  .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .win-actions button{width:40px;min-width:40px}
+}
+@media(hover:none) and (pointer:coarse){
+  button{min-height:42px}
+  .desk-icon{touch-action:manipulation}
+  .titlebar{user-select:none;-webkit-user-select:none}
+}</style>
 </head>
 <body>
 <div class="desktop" id="desktop">
@@ -1723,7 +1778,7 @@ self.onmessage=async function(ev){try{
   document.addEventListener("keydown",e=>{if(e.key==="Escape"){$("#appWindow").classList.add("hidden");$("#startMenu").classList.add("hidden");stopWasmRunner("Window closed.");stopX86Runner("CPU tests closed.");}});
   const desktop=$("#desktop");desktop.addEventListener("dragover",e=>{e.preventDefault()});desktop.addEventListener("drop",e=>{if(e.dataTransfer.files.length){e.preventDefault();importFiles(e.dataTransfer.files)}});
   // Lightweight draggable window; keep its title bar reachable on small screens.
-  let drag=null;$("#titlebar").addEventListener("pointerdown",e=>{if(e.target.closest("button")||$("#appWindow").classList.contains("maximized"))return;const w=$("#appWindow"),r=w.getBoundingClientRect();drag={x:e.clientX,y:e.clientY,left:r.left,top:r.top};$("#titlebar").setPointerCapture(e.pointerId)});
+  let drag=null;$("#titlebar").addEventListener("pointerdown",e=>{if(e.pointerType==="touch"||e.target.closest("button")||$("#appWindow").classList.contains("maximized")||matchMedia("(max-width: 700px)").matches)return;const w=$("#appWindow"),r=w.getBoundingClientRect();drag={x:e.clientX,y:e.clientY,left:r.left,top:r.top};$("#titlebar").setPointerCapture(e.pointerId)});
   $("#titlebar").addEventListener("pointermove",e=>{if(!drag)return;const w=$("#appWindow"),x=Math.max(8,Math.min(innerWidth-w.offsetWidth-8,drag.left+e.clientX-drag.x)),y=Math.max(8,Math.min(innerHeight-100,drag.top+e.clientY-drag.y));w.style.left=x+"px";w.style.top=y+"px";w.style.transform="none"});
   $("#titlebar").addEventListener("pointerup",()=>drag=null);$("#titlebar").addEventListener("pointercancel",()=>drag=null);
   function clock(){const d=new Date();$("#clock").innerHTML=d.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})+"<br>"+d.toLocaleDateString()}clock();setInterval(clock,30000);

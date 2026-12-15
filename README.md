@@ -124,7 +124,7 @@ The PE32 guest now resolves a small allowlist of imports from `KERNEL32.dll` and
 - `GetStdHandle` — returns synthetic stdin/stdout/stderr handle values.
 - `WriteFile` — captures synchronous writes to the synthetic stdout/stderr handles. Writes are limited to 1 MiB per call and 1 MiB total output; no host files or operating-system handles are exposed.
 
-The CPU now supports indirect `CALL r/m32` and `JMP r/m32` for IAT dispatch. The resolver reports supported and unsupported imports; unsupported DLLs, names, and ordinals are represented by failure thunks and produce a descriptive guest error if called. This is not Wine, does not load DLLs, and does not provide CRT startup, a TEB/PEB, a complete Windows loader environment, GUI APIs, or general Windows compatibility. An EXE that imports other functions or executes unsupported instructions will still stop. The built-in suite currently has 38 checks, including import resolution, explicit unsupported-import behavior, `ExitProcess`, a synthetic console write, process-parameter APIs, startup structures, and environment lookup.
+The CPU now supports indirect `CALL r/m32` and `JMP r/m32` for IAT dispatch. The resolver reports supported and unsupported imports; unsupported DLLs, names, and ordinals are represented by failure thunks and produce a descriptive guest error if called. This is not Wine or a complete Windows loader. LaunchBox now has an initial user-supplied PE32 DLL loader, synthetic TEB/PEB and loader-list structures, a minimal static TLS block and callback path, and a limited FS-segment base for TEB access. DLL initialization is restricted to the supported guest environment; forwarded exports, full loader notifications, dynamic TLS management, activation contexts, exception dispatch, and many normal Windows APIs are not implemented. An EXE that imports unsupported functions or executes unsupported instructions will still stop. The built-in suite currently has 62 checks covering the CPU, PE loader, process structures, DLL loading, APIs, and initial SSE support.
 
 
 ### Guest process heap and initial heap APIs
@@ -153,7 +153,7 @@ The initial process API allowlist additionally includes:
 
 The guest also initializes bounded 32-bit `STARTUPINFOA` and `STARTUPINFOW` templates with synthetic standard handles. `GetStartupInfoA/W` copies the appropriate structure to guest memory. Additional process APIs include `GetEnvironmentVariableA/W`, `GetCurrentProcess`, `GetCurrentThread`, `GetCurrentProcessId`, `GetCurrentThreadId`, and a fixed compatibility value from `GetVersion`. Process and thread handles/IDs are synthetic guest identifiers, not host handles.
 
-This is deliberately not a complete Windows process environment. It does not create a PEB/TEB, a Windows loader data table, TLS, DLL loading, full process parameter structures, or the many APIs a normal CRT expects. The ANSI APIs use a simplified UTF-8 byte encoding rather than reproducing every Windows system code page. The new argument/environment fields make the tiny supported guest programs configurable; they do not make ordinary Windows applications generally runnable.
+This remains a deliberately incomplete Windows process environment. The guest receives synthetic PEB/TEB and loader-list structures, a minimal process-parameter block, a static TLS template for the main executable, and an initial FS-segment base. The loader list is not a complete Windows loader implementation, and the runtime does not yet provide the many APIs, exception mechanisms, synchronization primitives, graphics APIs, or dynamic-linking behaviors a normal CRT/application may expect. The ANSI APIs use a simplified UTF-8 byte encoding rather than reproducing every Windows system code page. The argument/environment fields make supported guest programs configurable; they do not make ordinary Windows applications generally runnable.
 
 
 ### Startup API scope
@@ -165,4 +165,19 @@ The startup-info structures are intentionally minimal: only the size, standard-h
 
 The PE32 guest now constructs a deliberately minimal x86 loader environment for the main executable: a synthetic TEB with its self pointer and PEB pointer, a PEB with image-base and loader-data pointers, and a `PEB_LDR_DATA` in-load-order circular list containing one `LDR_DATA_TABLE_ENTRY` for the executable. The loader entry includes the mapped image base, entry point, image size, and UTF-16 full/base module-name descriptors. These structures are guest memory only and are initialized before the entry point runs.
 
-This is a structural foundation, not a complete NT process environment. The list contains only the main executable; there are no DLL modules, loader synchronization, activation contexts, a complete `RTL_USER_PROCESS_PARAMETERS`, TLS slots or callbacks, or FS-segment-based TEB access in the current CPU. In particular, the structures must not be treated as evidence that ordinary Windows CRT startup or arbitrary EXEs are compatible. A focused self-test checks TEB/PEB pointers, loader-list circular links, image metadata, and the module-name string.
+This is a structural foundation, not a complete NT process environment. The main executable and imported user-supplied DLLs can be represented in the guest loader list, and the CPU has an initial FS-segment base pointing at the synthetic TEB. Static TLS is initialized for the main executable and its callbacks can run; per-DLL TLS templates/callbacks, dynamic TLS allocation semantics, loader synchronization, activation contexts, and a complete RTL_USER_PROCESS_PARAMETERS are still absent. A focused self-test checks TEB/PEB pointers, loader-list links, image metadata, module names, and FS-based access.
+
+
+### Initial SSE/XMM instruction support
+
+The 32-bit guest CPU now has eight 128-bit XMM registers (XMM0-XMM7) and bounds-/permission-checked 16-byte guest-memory transfers. The first SSE/SSE2 subset includes:
+
+- XORPS and XORPD: bitwise XOR of an XMM destination with an XMM or 128-bit memory source.
+- MOVUPS / MOVUPD: unaligned 128-bit loads and stores.
+- MOVAPS / MOVAPD: aligned 128-bit loads and stores, with 16-byte memory alignment enforced.
+- PXOR: 128-bit packed-integer XOR (requires the 66 prefix).
+- MOVDQA: aligned 128-bit load/store (requires the 66 prefix).
+
+The 66 prefix is recognized for these supported two-byte opcodes. Unsupported 66-prefixed forms fail explicitly rather than being incorrectly executed as 32-bit instructions. Vector accesses cannot cross an unmapped region or bypass guest-memory permissions. The isolated CPU self-test currently contains 62 checks, including register and memory forms, alignment, prefix validation, and vector-memory bounds.
+
+This is only the first SIMD foundation. Scalar SSE operations, floating-point arithmetic, conversions, comparisons, shuffles, MXCSR behavior, exception flags, MMX, x87, additional SSE2/SSE3/SSSE3/SSE4 instructions, and x86-64 execution are not implemented. The presence of XMM registers does not imply general application compatibility.

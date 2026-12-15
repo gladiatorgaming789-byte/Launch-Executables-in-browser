@@ -1,405 +1,10 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; worker-src blob:; manifest-src 'none';">
-<title>LaunchBox — Browser Desktop</title>
-<style>
-:root{color-scheme:dark;--bg:#080d18;--panel:#101a2b;--panel2:#16243a;--line:#263752;--text:#e8efff;--muted:#93a5c2;--blue:#67a8ff;--cyan:#6ee7df;--red:#ff8585;--green:#72dfac;--shadow:0 22px 70px #0008}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100vh;overflow:hidden}
-button,input{font:inherit}button{color:inherit;cursor:pointer;border:1px solid var(--line);background:#1a2941;border-radius:9px;padding:9px 13px}button:hover{background:#233a5b;border-color:#45658e}button:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-offset:2px}.primary{background:#2876d8;border-color:#438ce9}.primary:hover{background:#3989ee}.quiet{background:transparent}.danger{color:#ffaaaa}.muted{color:var(--muted)}.tiny{font-size:12px}
-.desktop{height:100vh;position:relative;overflow:hidden;background:radial-gradient(ellipse at 72% 22%,#173a62 0,#10243e 30%,#0a1426 67%,#070c16 100%)}
-.desktop:before{content:"";position:absolute;inset:0;background:linear-gradient(135deg,transparent 48%,#4a83ba0b 48.2%,transparent 68%),radial-gradient(ellipse at 15% 85%,#1c496c44,transparent 48%);pointer-events:none}
-.brand{position:absolute;top:27px;left:30px;display:flex;align-items:center;gap:12px}.brand-mark{width:39px;height:39px;border-radius:12px;background:linear-gradient(135deg,#71d9e2,#4385ed);display:grid;place-items:center;color:#071323;font-weight:900;font-size:19px;box-shadow:0 8px 28px #48b9e955}.brand h1{font-size:16px;margin:0;letter-spacing:.2px}.brand p{margin:2px 0 0;color:#a9bbd5;font-size:12px}
-.desktop-icons{position:absolute;top:112px;left:28px;display:grid;gap:15px}.desk-icon{width:88px;min-height:85px;background:transparent;border:1px solid transparent;display:flex;flex-direction:column;align-items:center;gap:7px;padding:9px 5px}.desk-icon:hover{background:#ffffff12;border-color:#ffffff20}.desk-icon .glyph{font-size:27px}.desk-icon span:last-child{text-align:center;font-size:12px;text-shadow:0 2px 5px #000}
-.hero{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);width:min(640px,calc(100% - 250px));text-align:center}.hero .eyebrow{color:#85c4ff;font-size:11px;font-weight:800;letter-spacing:2px;text-transform:uppercase}.hero h2{font-size:clamp(30px,4vw,48px);line-height:1.08;letter-spacing:-1.7px;margin:14px 0}.hero p{color:#aabbd4;max-width:520px;margin:0 auto 22px;font-size:15px}.hero-actions{display:flex;justify-content:center;gap:10px;flex-wrap:wrap}.notice{margin:20px auto 0;max-width:570px;padding:11px 14px;border:1px solid #f0bd6540;background:#b47a1917;border-radius:10px;color:#e9c98f;font-size:12px}
-.taskbar{position:absolute;bottom:0;left:0;right:0;height:57px;background:#09111edb;border-top:1px solid #ffffff18;backdrop-filter:blur(18px);display:flex;align-items:center;padding:0 18px;gap:8px}.task-start{width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,#66d8dc,#4c8ef3);color:#081324;border:0;font-weight:900;font-size:18px}.task-app{height:38px;min-width:42px;background:transparent;border-color:transparent;font-size:17px}.task-app.active{background:#ffffff12;border-color:#ffffff20}.tray{margin-left:auto;display:flex;align-items:center;gap:17px;color:#b5c4d9;font-size:12px}.status-dot{display:inline-block;width:7px;height:7px;background:var(--green);border-radius:50%;margin-right:6px}
-.window{position:absolute;z-index:5;left:50%;top:50%;transform:translate(-50%,-50%);width:min(900px,calc(100vw - 40px));height:min(620px,calc(100vh - 100px));min-height:350px;background:#0e1829f5;border:1px solid #466080;border-radius:15px;box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden}.window.hidden{display:none}.titlebar{height:48px;flex:none;background:#14233a;display:flex;align-items:center;padding:0 15px;gap:10px;border-bottom:1px solid var(--line);cursor:move;user-select:none}.titlebar strong{font-size:13px}.win-actions{margin-left:auto;display:flex;gap:6px}.win-actions button{padding:3px 9px;background:transparent;border-color:transparent;font-size:16px}.win-body{padding:19px;overflow:auto;flex:1}.window-footer{padding:10px 16px;border-top:1px solid var(--line);color:var(--muted);font-size:11px}
-.toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px}.toolbar .spacer{flex:1}
-.file-list{display:grid;gap:8px}.file-row{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--line);background:#111f33;border-radius:10px}.file-row:hover{border-color:#45658e}.file-icon{font-size:23px;width:34px;text-align:center}.file-main{min-width:0;flex:1}.file-main strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.file-main small{color:var(--muted)}.file-row button{padding:7px 10px}
-.empty{border:1px dashed #405574;border-radius:13px;padding:42px 20px;text-align:center;color:var(--muted)}.empty .glyph{font-size:35px;margin-bottom:10px}.empty strong{display:block;color:var(--text);font-size:15px;margin-bottom:5px}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.card{background:#132138;border:1px solid var(--line);border-radius:11px;padding:14px}.card h3{margin:0 0 8px;font-size:13px}.kv{display:grid;grid-template-columns:125px 1fr;gap:7px 12px;font-size:12px}.kv span:nth-child(odd){color:var(--muted)}.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:4px 8px;font-size:11px}.pill.good{color:var(--green);border-color:#72dfac55}.pill.warn{color:#f2c477;border-color:#f2c47755}.pill.bad{color:#ff9999;border-color:#ff999955}.section-title{font-size:12px;text-transform:uppercase;letter-spacing:1px;color:#91a8c8;margin:18px 0 9px}
-.dropzone{border:1px dashed #5c82b2;background:#14294388;border-radius:12px;padding:24px;text-align:center;margin-bottom:14px;transition:.15s}.dropzone.drag{background:#1d4a70;border-color:#75caff}.dropzone strong{display:block;margin:4px 0}.dropzone p{margin:0 0 12px;color:var(--muted);font-size:12px}
-.terminal{background:#050a12;border:1px solid #30435f;border-radius:11px;overflow:hidden}.terminal-head{display:flex;align-items:center;gap:8px;padding:9px 12px;background:#111d30;border-bottom:1px solid #263752;color:#a8bad4;font-size:11px}.terminal-lights{display:flex;gap:5px}.terminal-lights i{width:8px;height:8px;border-radius:50%;background:#59708e}.terminal pre{margin:0;padding:15px;min-height:190px;max-height:310px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:#d9e8f8;font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace}.terminal-status{color:#8fb4dc;font-size:12px}.runtime-warning{border:1px solid #f0bd6540;background:#b47a1917;color:#e9c98f;border-radius:10px;padding:11px 13px}
-.toast{position:absolute;z-index:20;bottom:75px;left:50%;transform:translateX(-50%);background:#1a2a43;border:1px solid #54739b;padding:10px 15px;border-radius:10px;box-shadow:var(--shadow);max-width:min(500px,90vw);font-size:12px}.toast.hidden{display:none}
-.start-menu{position:absolute;z-index:10;bottom:67px;left:17px;width:260px;background:#101b2d;border:1px solid #3a506f;border-radius:13px;padding:13px;box-shadow:var(--shadow)}.start-menu.hidden{display:none}.start-menu h3{margin:5px 8px 10px}.start-menu button{display:block;width:100%;text-align:left;margin:4px 0;background:transparent;border-color:transparent}
-@media(max-width:650px){.hero{width:calc(100% - 40px);top:47%}.desktop-icons{top:85px;left:12px;display:flex}.desk-icon{width:70px}.brand{top:17px;left:17px}.window{width:calc(100vw - 16px);height:calc(100vh - 80px);top:48%}.grid2{grid-template-columns:1fr}.kv{grid-template-columns:100px 1fr}.tray{gap:8px}.taskbar{padding:0 9px}}
 
-/* ===== Windows 11 theme ===== */
-:root{--bg:#0b0b0f;--panel:#202020;--panel2:#2b2b2b;--line:#3a3a3a;--text:#fff;--muted:#a8a8a8;--blue:#60cdff;--shadow:0 8px 32px #000a}
-body{font:14px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
-button{background:#2d2d2d;border:1px solid #3a3a3a;border-bottom-color:#2a2a2a;border-radius:4px;padding:6px 12px}button:hover{background:#383838;border-color:#454545}
-.primary{background:#60cdff;border-color:#60cdff;color:#00131c;font-weight:600}.primary:hover{background:#7ad6ff;border-color:#7ad6ff}
-.desktop{background:radial-gradient(ellipse 60% 70% at 62% 58%,#2f7de1 0,#1a4fb4 28%,#0c2a6b 55%,transparent 78%),radial-gradient(ellipse 50% 60% at 40% 45%,#8b4fd8aa 0,transparent 65%),radial-gradient(ellipse at 100% 0,#0d6efd55,transparent 50%),#050a1c}
-.desktop:before{display:none}.brand,.hero{display:none}
-.desktop-icons{top:12px;left:8px;gap:2px}.desk-icon{width:76px;min-height:80px;border-radius:4px}.desk-icon:hover{background:#ffffff1c;border-color:transparent}.desk-icon.sel{background:#60cdff33;border-color:#60cdff88}.desk-icon .glyph{font-size:32px}
-.taskbar{height:48px;background:#1c1c1ce6;border-top:1px solid #ffffff14;backdrop-filter:blur(30px) saturate(1.4);justify-content:center;padding:0 12px;gap:4px}
-.task-start{width:40px;height:40px;background:transparent;border-radius:4px;display:grid;place-items:center}.task-start:hover{background:#ffffff1a}
-.winlogo{display:grid;grid-template:1fr 1fr/1fr 1fr;gap:2px;width:18px;height:18px}.winlogo i{background:#60cdff;border-radius:1px}
-.task-app{height:40px;width:40px;border-radius:4px;position:relative;font-size:20px}.task-app:hover{background:#ffffff1a;border-color:transparent}.task-app.active{background:#ffffff12;border-color:transparent}.task-app.active:after{content:"";position:absolute;bottom:2px;left:50%;width:14px;height:3px;border-radius:2px;background:#60cdff;transform:translateX(-50%)}
-.tray{position:absolute;right:14px;margin:0;text-align:right;line-height:1.2;font-size:12px;color:#fff}.tray span:first-child{display:none}
-.window{border-radius:8px;background:#202020;border:1px solid #484848;box-shadow:0 12px 48px #000b}.window.maximized{left:0!important;top:0!important;transform:none!important;width:100vw;height:calc(100vh - 48px);border-radius:0;border:0}
-.titlebar{height:32px;background:#1f1f1f;padding:0 0 0 12px;border-bottom:0}.titlebar strong{font-weight:400;font-size:12px}
-.win-actions{gap:0;margin-left:auto;height:100%}.win-actions button{width:46px;height:32px;padding:0;border:0;border-radius:0;font-size:13px;background:transparent}.win-actions button:hover{background:#ffffff1a}.win-actions #closeWindow:hover{background:#c42b1c}
-.win-body{padding:12px;background:#202020}.window-footer{background:#1a1a1a;padding:4px 12px}
-.card,.file-row{background:#2b2b2b;border-color:#383838;border-radius:6px}.file-row:hover{background:#323232;border-color:#454545}
-.start-menu{width:520px;bottom:56px;left:50%;transform:translateX(-50%);background:#202020f2;backdrop-filter:blur(30px);border:1px solid #484848;border-radius:8px;padding:0;overflow:hidden}
-.start-menu .search{margin:20px 24px 4px;width:calc(100% - 48px);background:#2d2d2d;border:1px solid #3a3a3a;border-bottom:2px solid #60cdff;border-radius:18px;padding:8px 16px;color:#fff}
-.start-menu h4{margin:14px 28px 6px;font-size:13px}.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:0 20px}
-.start-menu .tile{display:flex;flex-direction:column;align-items:center;gap:4px;margin:0;padding:10px 4px;font-size:12px;text-align:center;border-radius:4px}.start-menu .tile span{font-size:26px}.start-menu .tile:hover{background:#ffffff14}
-.start-foot{margin-top:18px;background:#1a1a1a;padding:12px 28px;display:flex;align-items:center;gap:10px;border-top:1px solid #333}
-.toast{bottom:60px}
-.console{background:#0c0c0c;color:#cccccc;font:14px/1.35 Consolas,"Cascadia Mono","Courier New",monospace;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere}
- .log-error{color:#ff7b86}.log-success{color:#78e0a0}.log-heading{color:#83c7ff;font-weight:700}.log-label{color:#d6b8ff}.log-prompt{color:#82d9c2}.console{white-space:pre-wrap;overflow-wrap:anywhere}</style>
-</head>
-<body>
-<div class="desktop" id="desktop">
-  <header class="brand"><div class="brand-mark">L</div><div><h1>LaunchBox</h1><p>Your local browser desktop</p></div></header>
-  <nav class="desktop-icons" aria-label="Desktop apps">
-    <button class="desk-icon" data-open="library"><span class="glyph">🗂️</span><span>My Library</span></button>
-    <button class="desk-icon" data-open="compat"><span class="glyph">🧪</span><span>Compatibility</span></button>
-    <button class="desk-icon" data-open="wasm"><span class="glyph">🌐</span><span>WASM Runtime</span></button>
-    <button class="desk-icon" data-open="about"><span class="glyph">ℹ️</span><span>About</span></button>
-  </nav>
-  <main class="hero"><div class="eyebrow">A desktop that lives in your browser</div><h2>Bring your programs.<br>Know what can run.</h2><p>Import executable files, keep a local library, and inspect their platform and architecture. LaunchBox runs as a single local website—no server or companion app.</p><div class="hero-actions"><button class="primary" id="heroImport">＋ Import files</button><button id="heroLibrary">Open library</button><button id="heroWasm">Run WebAssembly</button></div><div class="notice">Important: a browser page cannot directly launch native Windows, Linux, or macOS executables. LaunchBox identifies compatibility and provides a foundation for browser-based runtimes; it does not pretend native files are running.</div></main>
-  <div class="taskbar"><button class="task-start" id="startButton" aria-label="Open Start menu"><span class="winlogo"><i></i><i></i><i></i><i></i></span></button><button class="task-app active" data-open="library" title="Library">🗂️</button><button class="task-app" data-open="compat" title="Compatibility">🧪</button><button class="task-app" data-open="wasm" title="WebAssembly runtime">🌐</button><div class="tray"><span><i class="status-dot"></i>Local only</span><span id="clock"></span></div></div>
-  <div class="start-menu hidden" id="startMenu"><input class="search" id="startSearch" placeholder="Search for apps and files" aria-label="Search"><h4>Pinned</h4><div class="tiles"><button class="tile" data-open="library"><span>🗂️</span>File Explorer</button><button class="tile" data-open="compat"><span>🧪</span>Compatibility</button><button class="tile" data-open="wasm"><span>🌐</span>WASM Runtime</button><button class="tile" id="startImport"><span>＋</span>Import files</button><button class="tile" data-open="about"><span>ℹ️</span>About</button></div><div class="start-foot"><span style="font-size:20px">👤</span><strong style="font-weight:600">LaunchBox user</strong></div></div>
-  <section class="window hidden" id="appWindow" role="dialog" aria-modal="false" aria-labelledby="windowTitle">
-    <div class="titlebar" id="titlebar"><span id="windowGlyph">🗂️</span><strong id="windowTitle">My Library</strong><div class="win-actions"><button id="minimizeWindow" aria-label="Minimize">&#8211;</button><button id="maximizeWindow" aria-label="Maximize">&#9744;</button><button id="closeWindow" aria-label="Close">&#10005;</button></div></div>
-    <div class="win-body" id="windowBody"></div><div class="window-footer" id="windowFooter">Files stay in this browser profile on this device.</div>
-  </section>
-  <div class="toast hidden" id="toast" role="status"></div>
-  <input id="filePicker" type="file" multiple hidden>
-  <input id="wasmPicker" type="file" accept=".wasm,application/wasm" hidden>
-  <input id="wasiFilePicker" type="file" multiple hidden>
-</div>
-<script>
-"use strict";
-const X86_WORKER_SOURCE = String.raw`"use strict";
-const REG=["EAX","ECX","EDX","EBX","ESP","EBP","ESI","EDI"];
-class X86CPU {
-  constructor(code,limit=100000){
-    if(!(code instanceof Uint8Array)||!code.length)throw new Error("Code must be a non-empty Uint8Array.");
-    this.mem=new Uint8Array(65536);this.dv=new DataView(this.mem.buffer);
-    this.base=0x1000;this.end=this.base+code.length;
-    if(this.end>0x7000)throw new Error("Harness code exceeds its memory region.");
-    this.mem.set(code,this.base);
-    this.r=new Uint32Array(8);this.r[4]=0xf000;
-    this.eip=this.base;this.flags=2;this.limit=limit;this.steps=0;
-    this.stackLow=0x8000;this.stackHigh=0xf000;
-  }
-  fetch8(){if(this.eip<this.base||this.eip>=this.end)throw new Error("Instruction fetch outside code region at 0x"+this.eip.toString(16));return this.mem[this.eip++];}
-  fetch32(){const a=this.fetch8()|(this.fetch8()<<8)|(this.fetch8()<<16)|(this.fetch8()<<24);return a>>>0;}
-  signed8(){const n=this.fetch8();return n&128?n-256:n;}
-  signed32(){return this.fetch32()|0;}
-  setLogic(v){v>>>=0;this.flags=(this.flags&~(1|8|16|64|128|2048))|2|(v===0?64:0)|(v&0x80000000?128:0);return v;}
-  add(a,b){a>>>=0;b>>>=0;const wide=a+b,res=wide>>>0;this.flags=(this.flags&~(1|64|128|2048|16|8))|2|(wide>0xffffffff?1:0)|(res===0?64:0)|(res&0x80000000?128:0)|((~(a^b)&(a^res)&0x80000000)?2048:0);return res;}
-  sub(a,b){a>>>=0;b>>>=0;const res=(a-b)>>>0;this.flags=(this.flags&~(1|64|128|2048|16|8))|2|(a<b?1:0)|(res===0?64:0)|(res&0x80000000?128:0)|(((a^b)&(a^res)&0x80000000)?2048:0);return res;}
-  push(v){const next=(this.r[4]-4)>>>0;if(next<this.stackLow||next+4>this.stackHigh)throw new Error("Stack overflow.");this.r[4]=next;this.dv.setUint32(next,v>>>0,true);}
-  pop(){const p=this.r[4]>>>0;if(p<this.stackLow||p+4>this.stackHigh)throw new Error("Stack underflow.");const v=this.dv.getUint32(p,true);this.r[4]=(p+4)>>>0;return v;}
-  modrm(){const x=this.fetch8();if((x&0xc0)!==0xc0)throw new Error("Memory ModR/M operands are not implemented in this interpreter stage.");return {reg:(x>>3)&7,rm:x&7};}
-  step(){
-    const op=this.fetch8();
-    if(op>=0xb8&&op<=0xbf){this.r[op-0xb8]=this.fetch32();return;}
-    if(op>=0x50&&op<=0x57){this.push(this.r[op-0x50]);return;}
-    if(op>=0x58&&op<=0x5f){this.r[op-0x58]=this.pop();return;}
-    if(op>=0x40&&op<=0x47){const i=op-0x40,cf=this.flags&1;this.r[i]=this.add(this.r[i],1);this.flags=(this.flags&~1)|cf;return;}
-    if(op>=0x48&&op<=0x4f){const i=op-0x48,cf=this.flags&1;this.r[i]=this.sub(this.r[i],1);this.flags=(this.flags&~1)|cf;return;}
-    switch(op){
-      case 0x90:return;
-      case 0x05:this.r[0]=this.add(this.r[0],this.fetch32());return;
-      case 0x2d:this.r[0]=this.sub(this.r[0],this.fetch32());return;
-      case 0x35:this.r[0]=this.setLogic(this.r[0]^this.fetch32());return;
-      case 0x3d:this.sub(this.r[0],this.fetch32());return;
-      case 0x31:{const m=this.modrm();this.r[m.rm]=this.setLogic(this.r[m.rm]^this.r[m.reg]);return;}
-      case 0x89:{const m=this.modrm();this.r[m.rm]=this.r[m.reg];return;}
-      case 0x8b:{const m=this.modrm();this.r[m.reg]=this.r[m.rm];return;}
-      case 0xeb:{const d=this.signed8();this.eip+=d;return;}
-      case 0xe9:{const d=this.signed32();this.eip+=d;return;}
-      case 0x74:{const d=this.signed8();if(this.flags&64)this.eip+=d;return;}
-      case 0x75:{const d=this.signed8();if(!(this.flags&64))this.eip+=d;return;}
-      case 0xe8:{const d=this.signed32();this.push(this.eip);this.eip+=d;return;}
-      case 0xc3:this.eip=this.pop();return;
-      default:throw new Error("Unsupported opcode 0x"+op.toString(16).padStart(2,"0")+" at 0x"+(this.eip-1).toString(16)+".");
-    }
-  }
-  run(){while(this.eip!==this.end){if(++this.steps>this.limit)throw new Error("Instruction budget exceeded ("+this.limit+").");this.step();if(this.eip<this.base||this.eip>this.end)throw new Error("Control flow escaped the harness code region.");}return {steps:this.steps,registers:Object.fromEntries(REG.map((n,i)=>[n,this.r[i]>>>0])),flags:this.flags};}
-}
-function equal(a,b){return JSON.stringify(a)===JSON.stringify(b);}
-function test(name,fn){try{const detail=fn();return {name,passed:true,detail:String(detail||"Expected result matched.")};}catch(e){return {name,passed:false,detail:e&&e.message?e.message:String(e)};}}
-
-function mapPE32(buffer,loadBase,opts){opts=opts||{};
- const bytes=buffer instanceof Uint8Array?buffer:new Uint8Array(buffer);
- const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),size=bytes.length;
- const has=(o,n)=>Number.isSafeInteger(o)&&o>=0&&n>=0&&o+n<=size;
- const u16=o=>has(o,2)?v.getUint16(o,true):null,u32=o=>has(o,4)?v.getUint32(o,true):null;
- if(size<0x40||u16(0)!==0x5a4d)throw Error("Missing or truncated DOS MZ header.");
- const pe=u32(0x3c);if(pe===null||!has(pe,24)||u32(pe)!==0x00004550)throw Error("Missing or truncated PE signature/COFF header.");
- const machine=u16(pe+4),count=u16(pe+6),optSize=u16(pe+20),coffFlags=u16(pe+22),opt=pe+24;
- if(machine!==0x14c)throw Error("Only IMAGE_FILE_MACHINE_I386 PE32 images are supported.");
- if((coffFlags&0x2000)!==0&&!opts.dll)throw Error("DLL images are not supported by this image mapper.");
- if(count===0||count>96||optSize<224||!has(opt,optSize)||u16(opt)!==0x10b)throw Error("Invalid PE32 optional header or section count.");
- const entry=u32(opt+16),preferred=u32(opt+28),sectionAlign=u32(opt+32),fileAlign=u32(opt+36),imageSize=u32(opt+56),headers=u32(opt+60),subsystem=u16(opt+68),dirCount=u32(opt+92);
- if(!opts.dll&&subsystem!==2&&subsystem!==3)throw Error("Only Windows GUI and console subsystem images are supported.");
- if(!preferred||!imageSize||imageSize>512*1024*1024||!headers||headers>imageSize||headers>size)throw Error("Invalid or oversized PE image/header dimensions.");
- const pow2=n=>n>0&&(n&(n-1))===0;
- if(!pow2(sectionAlign)||!pow2(fileAlign)||fileAlign>65536||sectionAlign<fileAlign)throw Error("Invalid PE section/file alignment.");
- const base=loadBase===undefined||loadBase===null?preferred:loadBase>>>0;
- if(!base||base+imageSize>0x100000000)throw Error("Requested image base is outside the 32-bit address space.");
- const sectionBase=opt+optSize,sections=[];
- if(!has(sectionBase,count*40)||sectionBase+count*40>headers)throw Error("Section table is truncated or extends beyond SizeOfHeaders.");
- for(let i=0;i<count;i++){
-  const o=sectionBase+i*40,name=Array.from(bytes.subarray(o,o+8)).filter(x=>x!==0).map(x=>String.fromCharCode(x)).join("");
-  const virtualSize=u32(o+8),rva=u32(o+12),rawSize=u32(o+16),rawOffset=u32(o+20),flags=u32(o+36),span=Math.max(virtualSize,rawSize);
-  if(rva%sectionAlign!==0||rva<headers||rva+span>imageSize)throw Error("Section "+(name||i)+" has invalid virtual placement.");
-  if(rawSize&&(!has(rawOffset,rawSize)||rawOffset%fileAlign!==0||rawOffset<headers))throw Error("Section "+(name||i)+" has invalid raw data.");
-  sections.push({name,rva,virtualSize,rawSize,rawOffset,flags,span});
- }
- const sorted=[...sections].sort((a,b)=>a.rva-b.rva);let last=headers;
- for(const sec of sorted){if(sec.rva<last)throw Error("PE sections overlap.");last=sec.rva+sec.span;}
- if(!(opts.dll&&entry===0)&&(entry===0||!sections.some(x=>entry>=x.rva&&entry-x.rva<x.span&&(x.flags&0x20000000))))throw Error("Entry point is not inside an executable section.");
- const image=new Uint8Array(imageSize);image.set(bytes.subarray(0,headers),0);
- for(const sec of sections)if(sec.rawSize)image.set(bytes.subarray(sec.rawOffset,sec.rawOffset+sec.rawSize),sec.rva);
- const dir=(idx)=>dirCount>idx&&has(opt+96+idx*8,8)?{rva:u32(opt+96+idx*8),size:u32(opt+100+idx*8)}:{rva:0,size:0};
- const reloc=dir(5);let relocations=0;
- const delta=(base-preferred)>>>0;
- if(delta!==0){
-  if(!reloc.rva||!reloc.size)throw Error("Image requires relocation, but has no base-relocation directory.");
-  if(reloc.rva+reloc.size>image.length)throw Error("Base-relocation directory exceeds the mapped image.");
-  let cursor=reloc.rva,limit=reloc.rva+reloc.size,blocks=0;
-  while(cursor<limit){
-   if(limit-cursor<8)throw Error("Truncated base-relocation block header.");
-   const page=new DataView(image.buffer).getUint32(cursor,true),blockSize=new DataView(image.buffer).getUint32(cursor+4,true);
-   if(blockSize<8||(blockSize&1)!==0||cursor+blockSize>limit)throw Error("Invalid base-relocation block size.");
-   if(page>=imageSize||page%0x1000!==0)throw Error("Invalid base-relocation page RVA.");
-   for(let p=cursor+8;p<cursor+blockSize;p+=2){
-    const item=new DataView(image.buffer).getUint16(p,true),type=item>>>12,offset=item&0xfff;
-    if(type===0)continue;
-    if(type!==3)throw Error("Unsupported PE relocation type "+type+"; only HIGHLOW is implemented.");
-    const target=page+offset;if(target+4>image.length)throw Error("Relocation target is outside mapped image.");
-    const dv=new DataView(image.buffer),old=dv.getUint32(target,true);
-    dv.setUint32(target,(old+delta)>>>0,true);relocations++;
-   }
-   cursor+=blockSize;if(++blocks>100000)throw Error("Too many relocation blocks.");
-  }
-  if(cursor!==limit)throw Error("Relocation directory length is inconsistent.");
- }
-
- const imageString=(rva,max=512)=>{if(!Number.isInteger(rva)||rva<0||rva>=image.length)throw Error("Import string RVA is outside the mapped image.");let out="";for(let i=0;i<max;i++){if(rva+i>=image.length)throw Error("Import string is truncated at the image boundary.");const ch=image[rva+i];if(ch===0)return out;if(ch<0x20||ch>0x7e)throw Error("Import string contains unsupported non-ASCII bytes.");out+=String.fromCharCode(ch);}throw Error("Import string exceeds the permitted length.");};
- const imports=[],importDirectory=dir(1);let importCount=0;
- if((importDirectory.rva===0)!==(importDirectory.size===0))throw Error("Import directory RVA and size must either both be zero or both be nonzero.");
- if(importDirectory.rva){
-  if(importDirectory.size<20||importDirectory.rva+importDirectory.size>image.length)throw Error("Import directory is outside the mapped image or too small.");
-  const iv=new DataView(image.buffer,image.byteOffset,image.byteLength);
-  let terminated=false,descriptorCount=0;
-  for(let cursor=importDirectory.rva;cursor+20<=importDirectory.rva+importDirectory.size;cursor+=20){
-   const original=iv.getUint32(cursor,true),timestamp=iv.getUint32(cursor+4,true),forwarder=iv.getUint32(cursor+8,true),nameRva=iv.getUint32(cursor+12,true),first=iv.getUint32(cursor+16,true);
-   if(original===0&&timestamp===0&&forwarder===0&&nameRva===0&&first===0){terminated=true;break;}
-   if(!nameRva||!first)throw Error("Import descriptor is missing its DLL name or IAT RVA.");
-   if(++descriptorCount>4096)throw Error("Import descriptor count exceeds the safety limit.");
-   if(timestamp!==0&&original===0)throw Error("Bound import descriptors without an original lookup table are not supported.");
-   const dll=imageString(nameRva,260);if(!dll)throw Error("Import descriptor has an empty DLL name.");
-   const lookup=original||first;let thunkTerminated=false;
-   for(let n=0;n<65536;n++){
-    const lookupRva=lookup+n*4,iatRva=first+n*4;
-    if(lookupRva+4>image.length||iatRva+4>image.length)throw Error("Import thunk table extends beyond the mapped image.");
-    const value=iv.getUint32(lookupRva,true);if(value===0){thunkTerminated=true;break;}
-    let item;
-    if(value&0x80000000){item={kind:"ordinal",ordinal:value&0xffff};if((value&0x7fff0000)!==0)throw Error("Ordinal import contains reserved high bits.");}
-    else{if(value+2>image.length)throw Error("Import-by-name hint is outside the mapped image.");const hint=iv.getUint16(value,true);item={kind:"name",name:imageString(value+2,512),hint};if(!item.name)throw Error("Import-by-name entry has an empty symbol name.");}
-    imports.push({...item,dll,lookupRva,iatRva});if(++importCount>65536)throw Error("Total imported function count exceeds the safety limit.");
-   }
-   if(!thunkTerminated)throw Error("Import thunk table has no terminator within its safety limit.");
-  }
-  if(!terminated)throw Error("Import descriptor array has no null terminator within its declared directory size.");
- }
-
- const delayImports=[],delayDirectory=dir(13);let delayImportCount=0;
- if((delayDirectory.rva===0)!==(delayDirectory.size===0))throw Error("Delay-import directory RVA and size must either both be zero or both be nonzero.");
- if(delayDirectory.rva){
-  if(delayDirectory.size<32||delayDirectory.rva+delayDirectory.size>image.length)throw Error("Delay-import directory is outside the mapped image or too small.");
-  const dv=new DataView(image.buffer);let terminated=false,descriptorCount=0;
-  const delayRva=(value,rvaBased,label)=>{if(!value)return 0;const rva=rvaBased?value:(value-preferred)>>>0;if(!rva||rva>=image.length)throw Error("Delay-import "+label+" address is outside the mapped image.");return rva;};
-  for(let cursor=delayDirectory.rva;cursor+32<=delayDirectory.rva+delayDirectory.size;cursor+=32){
-   const attrs=dv.getUint32(cursor,true),nameValue=dv.getUint32(cursor+4,true),moduleValue=dv.getUint32(cursor+8,true),iatValue=dv.getUint32(cursor+12,true),intValue=dv.getUint32(cursor+16,true),boundValue=dv.getUint32(cursor+20,true),unloadValue=dv.getUint32(cursor+24,true),timestamp=dv.getUint32(cursor+28,true);
-   if(attrs===0&&nameValue===0&&moduleValue===0&&iatValue===0&&intValue===0&&boundValue===0&&unloadValue===0&&timestamp===0){terminated=true;break;}
-   if((attrs&~1)!==0)throw Error("Delay-import descriptor uses unsupported attribute flags.");
-   if(++descriptorCount>4096)throw Error("Delay-import descriptor count exceeds the safety limit.");
-   const rvaBased=!!(attrs&1),nameRva=delayRva(nameValue,rvaBased,"DLL name"),iatRva=delayRva(iatValue,rvaBased,"IAT"),lookupRva=delayRva(intValue||iatValue,rvaBased,"lookup table");
-   if(!nameRva||!iatRva||!lookupRva)throw Error("Delay-import descriptor is missing its DLL name, lookup table, or IAT.");
-   const dll=imageString(nameRva,260);if(!dll)throw Error("Delay-import descriptor has an empty DLL name.");
-   let thunkTerminated=false;
-   for(let n=0;n<65536;n++){
-    const lookup=lookupRva+n*4,target=iatRva+n*4;
-    if(lookup+4>image.length||target+4>image.length)throw Error("Delay-import thunk table extends beyond the mapped image.");
-    const value=dv.getUint32(lookup,true);if(value===0){thunkTerminated=true;break;}
-    let item;
-    if(value&0x80000000){item={kind:"ordinal",ordinal:value&0xffff};if((value&0x7fff0000)!==0)throw Error("Delay-import ordinal contains reserved high bits.");}
-    else{if(value+2>image.length)throw Error("Delay-import name hint is outside the mapped image.");const hint=dv.getUint16(value,true);item={kind:"name",name:imageString(value+2,512),hint};if(!item.name)throw Error("Delay-import entry has an empty symbol name.");}
-    const record={...item,dll,lookupRva:lookup,iatRva:target,delayed:true,delayModuleHandleRva:delayRva(moduleValue,rvaBased,"module handle"),delayBoundIatRva:delayRva(boundValue,rvaBased,"bound IAT"),delayUnloadIatRva:delayRva(unloadValue,rvaBased,"unload IAT"),delayTimestamp:timestamp};
-    imports.push(record);delayImports.push(record);if(++importCount>65536)throw Error("Total imported function count exceeds the safety limit.");
-   }
-   if(!thunkTerminated)throw Error("Delay-import thunk table has no terminator within its safety limit.");
-  }
-  if(!terminated)throw Error("Delay-import descriptor array has no null terminator within its declared directory size.");
-  delayImportCount=delayImports.length;
- }
- const expDir=dir(0),exports={byName:new Map(),byOrdinal:new Map()};
- if(expDir.rva&&expDir.size>=40&&expDir.rva+40<=image.length){const ev=new DataView(image.buffer),e=expDir.rva,ob=ev.getUint32(e+16,true),nf=ev.getUint32(e+20,true),nn=ev.getUint32(e+24,true),af=ev.getUint32(e+28,true),an=ev.getUint32(e+32,true),ao=ev.getUint32(e+36,true);
-  if(nf>65536||nn>65536||af+nf*4>image.length||an+nn*4>image.length||ao+nn*2>image.length)throw Error("Export tables are outside the mapped image.");
-  for(let i=0;i<nf;i++){const f=ev.getUint32(af+i*4,true);if(f&&!(f>=expDir.rva&&f<expDir.rva+expDir.size))exports.byOrdinal.set(ob+i,f);}
-  for(let i=0;i<nn;i++){const nr=ev.getUint32(an+i*4,true),idx=ev.getUint16(ao+i*2,true);let n="";for(let j=0;nr+j<image.length&&image[nr+j]&&j<256;j++)n+=String.fromCharCode(image[nr+j]);if(exports.byOrdinal.has(ob+idx))exports.byName.set(n,exports.byOrdinal.get(ob+idx));}}
- const tlsDir=dir(9);let tls=null;
- if(tlsDir.rva&&tlsDir.size>=0x18){if(tlsDir.rva+0x18>image.length)throw Error("TLS directory is outside the mapped image.");const tv=new DataView(image.buffer),t=tlsDir.rva;tls={start:tv.getUint32(t,true),end:tv.getUint32(t+4,true),indexAddr:tv.getUint32(t+8,true),callbacks:tv.getUint32(t+12,true),zeroFill:tv.getUint32(t+16,true)};if(tls.end<tls.start||(tls.end>tls.start&&(tls.start<base||tls.end>base+imageSize)))throw Error("TLS template range is outside the mapped image.");}
- const stackSize=1024*1024,stackBase=0x70000000,stackTop=stackBase+stackSize;
- if(stackTop>0x80000000||base+imageSize>stackBase)throw Error("Mapped image conflicts with the reserved guest stack address range.");
- return {image,base,preferredBase:preferred,tls,exports,delayImports,delayImportCount,isDll:(coffFlags&0x2000)!==0,imports,importCount,entryPoint:(base+entry)>>>0,entryRva:entry,imageSize,headersSize:headers,sectionCount:sections.length,sections:sections.map(x=>({name:x.name,rva:x.rva,virtualSize:x.virtualSize,rawSize:x.rawSize,flags:x.flags})),relocations,stack:{base:stackBase,size:stackSize,top:stackTop},registers:{EIP:(base+entry)>>>0,ESP:stackTop>>>0}};
-}
-function makePEFixture(){
- const b=new Uint8Array(0x600),v=new DataView(b.buffer);
- const w16=(o,n)=>v.setUint16(o,n,true),w32=(o,n)=>v.setUint32(o,n>>>0,true);
- w16(0,0x5a4d);w32(0x3c,0x80);w32(0x80,0x4550);w16(0x84,0x14c);w16(0x86,1);w16(0x94,224);w16(0x96,0x0102);
- const o=0x98;w16(o,0x10b);w32(o+16,0x1000);w32(o+28,0x400000);w32(o+32,0x1000);w32(o+36,0x200);w32(o+56,0x2000);w32(o+60,0x200);w16(o+68,3);w32(o+92,16);w32(o+96+5*8,0x1100);w32(o+100+5*8,12);
- const sh=o+224;for(let i=0;i<5;i++)b[sh+i]=".text".charCodeAt(i);w32(sh+8,0x200);w32(sh+12,0x1000);w32(sh+16,0x400);w32(sh+20,0x200);w32(sh+36,0x60000020);
- w32(0x220,0x401234);w32(0x300,0x1000);w32(0x304,12);w16(0x308,0x3020);w16(0x30a,0);
- return b;
-}
-
-
-class GuestMemory {
- constructor(){this.regions=[];}
- map(base,bytes,permissions,label){base=base>>>0;if(!(bytes instanceof Uint8Array)||!bytes.length||base+bytes.length>0x100000000)throw Error("Invalid guest memory mapping.");const end=base+bytes.length;if(this.regions.some(x=>base<x.end&&end>x.base))throw Error("Guest memory regions overlap.");const region={base,end,bytes,permissions,label:label||"region"};this.regions.push(region);this.regions.sort((a,b)=>a.base-b.base);return region;}
- region(address,length,permission){address=address>>>0;if(!Number.isSafeInteger(length)||length<1||address+length>0x100000000)throw Error("Guest memory address overflow.");const r=this.regions.find(x=>address>=x.base&&address+length<=x.end);if(!r)throw Error("Access to unmapped guest memory at 0x"+address.toString(16)+".");if(!r.permissions.includes(permission))throw Error("Guest memory "+permission+" permission denied at 0x"+address.toString(16)+".");return {region:r,offset:address-r.base};}
- read8(a){const x=this.region(a,1,"r");return x.region.bytes[x.offset];}
- read16(a){const x=this.region(a,2,"r");return new DataView(x.region.bytes.buffer,x.region.bytes.byteOffset+x.offset,2).getUint16(0,true);}
- read32(a){const x=this.region(a,4,"r");return new DataView(x.region.bytes.buffer,x.region.bytes.byteOffset+x.offset,4).getUint32(0,true);}
- readBytes(a,n){const x=this.region(a,n,"r");return x.region.bytes.slice(x.offset,x.offset+n);}
- writeBytes(a,bytes){if(!(bytes instanceof Uint8Array)||!bytes.length)throw Error("Invalid guest byte-vector write.");const x=this.region(a,bytes.length,"w");x.region.bytes.set(bytes,x.offset);}
- loaderWrite32(a,v){const x=this.region(a,4,"r");new DataView(x.region.bytes.buffer,x.region.bytes.byteOffset+x.offset,4).setUint32(0,v>>>0,true);}
- write8(a,v){const x=this.region(a,1,"w");x.region.bytes[x.offset]=v&255;}
- write16(a,v){const x=this.region(a,2,"w");new DataView(x.region.bytes.buffer,x.region.bytes.byteOffset+x.offset,2).setUint16(0,v&65535,true);}
- write32(a,v){const x=this.region(a,4,"w");new DataView(x.region.bytes.buffer,x.region.bytes.byteOffset+x.offset,4).setUint32(0,v>>>0,true);}
- fetch8(a){const x=this.region(a,1,"x");return x.region.bytes[x.offset];}
-}
-function crtAllocT(t,n){if(t.cursor+n>t.size)throw Error("CRT data region is exhausted.");const a=(t.base+t.cursor)>>>0;t.cursor=(t.cursor+n+15)&~15;return a;}
-function crtAlloc(c,n){return crtAllocT(c.importTable.crt,n);}
-function cstr(c,p,max=65536){let o="";for(let i=0;i<max;i++){const b=c.mem.read8((p+i)>>>0);if(!b)return o;o+=String.fromCharCode(b);}throw Error("Unterminated guest string.");}
-function emit(c,t){const b=new TextEncoder().encode(t);if(c.apiState.output.length+b.length>c.apiState.outputLimit)return 0;for(const x of b)c.apiState.output.push(x);return b.length;}
-function guestStr(c,t){const a=crtAlloc(c,t.length+1);for(let i=0;i<t.length;i++)c.mem.write8(a+i,t.charCodeAt(i));c.mem.write8(a+t.length,0);return a>>>0;}
-function isOut(c,p){const t=c.importTable&&c.importTable.crt;return !!(t&&t.iob&&(p===t.iob+32||p===t.iob+64));}
-function cformat(c,f,next){let o="";for(let i=0;i<f.length;i++){if(f[i]!=="%"){o+=f[i];continue;}let j=i+1,fl="",w="",pr=null,big=false;
- while("-+ #0".includes(f[j]||"x"))fl+=f[j++];
- if(f[j]==="*"){w=String(next()|0);j++;}else while(/[0-9]/.test(f[j]||""))w+=f[j++];
- if(f[j]==="."){j++;pr="";if(f[j]==="*"){pr=String(next()|0);j++;}else while(/[0-9]/.test(f[j]||""))pr+=f[j++];}
- if(f.startsWith("I64",j)){big=true;j+=3;}else if(f.startsWith("ll",j)){big=true;j+=2;}else while("hlLzjt".includes(f[j]||"x"))j++;
- const cv=f[j];let sg="",body="";const P=pr===null?null:(+pr||0);
- const int=(signed)=>{let v;if(big){const lo=next(),hi=next();v=(BigInt(hi)<<32n)|BigInt(lo);if(signed&&hi&0x80000000)v-=1n<<64n;}else{const x=next();v=signed?BigInt(x|0):BigInt(x>>>0);}return v;};
- if(cv==="d"||cv==="i"){const v=int(true);sg=v<0n?"-":fl.includes("+")?"+":fl.includes(" ")?" ":"";body=(v<0n?-v:v).toString();}
- else if(cv==="u")body=int(false).toString();
- else if(cv==="x"||cv==="X"||cv==="o"){const v=int(false);body=v.toString(cv==="o"?8:16);if(cv==="X")body=body.toUpperCase();if(fl.includes("#")&&v)body=(cv==="o"?"0":cv==="x"?"0x":"0X")+body;}
- else if(cv==="c")body=String.fromCharCode(next()&255);
- else if(cv==="s"){const q=next();body=q?cstr(c,q):"(null)";if(P!==null)body=body.slice(0,P);}
- else if(cv==="p")body=next().toString(16).toUpperCase().padStart(8,"0");
- else if("feEgG".includes(cv||"?")){const lo=next(),hi=next(),dv=new DataView(new ArrayBuffer(8));dv.setUint32(0,lo,true);dv.setUint32(4,hi,true);const d=dv.getFloat64(0,true);sg=d<0?"-":fl.includes("+")?"+":"";const m=Math.abs(d);body=cv==="f"?m.toFixed(P===null?6:P):cv==="e"||cv==="E"?m.toExponential(P===null?6:P).replace(/e([+-])(\d)$/,"e$10$2"):String(Number(m.toPrecision(P||6)));}
- else if(cv==="%")body="%";
- else{o+=f.slice(i,j+1);i=j;continue;}
- if(P!==null&&"diuxXo".includes(cv))body=body.padStart(P,"0");
- let t=sg+body;const W=+w||0;if(t.length<W){if(fl.includes("-"))t=t.padEnd(W);else if(fl.includes("0")&&P===null&&cv!=="s"&&cv!=="c")t=sg+body.padStart(W-sg.length,"0");else t=t.padStart(W);}
- o+=t;i=j;}return o;}
-
-function writeFindDataW(c,p,e){
- const mem=c.mem;for(let i=0;i<592;i+=4)mem.write32((p+i)>>>0,0);
- mem.write32(p,e.attributes>>>0);
- const ticks=BigInt(Math.max(0,e.modified||Date.now())+11644473600000)*10000n;
- for(const off of [8,16,24]){mem.write32((p+off)>>>0,Number(ticks&0xffffffffn));mem.write32((p+off+4)>>>0,Number(ticks>>32n));}
- const size=e.size>>>0;mem.write32((p+28)>>>0,0);mem.write32((p+32)>>>0,size);
- const name=String(e.name).slice(0,259);for(let i=0;i<name.length;i++)mem.write16((p+44+i*2)>>>0,name.charCodeAt(i));
-}
-function expandGuestEnvironment(c,text){const vars=new Map((c.process.env||[]).map(x=>[x.key.toLowerCase(),x.value]));vars.set("systemroot","C:\\Windows");vars.set("windir","C:\\Windows");vars.set("temp","C:\\Temp");vars.set("tmp","C:\\Temp");vars.set("userprofile","C:\\Users\\LaunchBox");return String(text).replace(/%([^%]+)%/g,(m,k)=>vars.has(k.toLowerCase())?vars.get(k.toLowerCase()):m);}
-const HOST_API={
- CreateFileA:{argc:7,fn:(c,a)=>{try{const path=c.process.readA(c.mem,a[0]),handle=c.process.filesystem.create(path,a[1]>>>0,a[4]>>>0,c.process.currentDirectory);c.apiState.lastError=0;return handle;}catch(e){c.apiState.lastError=/already exists/i.test(e.message)?80:/not found|does not exist/i.test(e.message)?3:5;return 0xffffffff;}}},
- CreateFileW:{argc:7,fn:(c,a)=>{try{const path=c.process.readW(c.mem,a[0]),handle=c.process.filesystem.create(path,a[1]>>>0,a[4]>>>0,c.process.currentDirectory);c.apiState.lastError=0;return handle;}catch(e){c.apiState.lastError=/already exists/i.test(e.message)?80:/not found|does not exist/i.test(e.message)?3:5;return 0xffffffff;}}},
- SetFilePointerEx:{argc:4,fn:(c,a)=>{try{const lo=c.mem.read32(a[1]),hi=c.mem.read32((a[1]+4)>>>0),signed=(BigInt(hi)<<32n)|BigInt(lo),distance=Number(BigInt.asIntN(64,signed)),result=c.process.filesystem.seek(a[0],distance,a[2]);c.mem.write32(a[3],result>>>0);c.mem.write32((a[3]+4)>>>0,Math.floor(result/0x100000000));c.apiState.lastError=0;return 1;}catch(e){c.apiState.lastError=87;return 0;}}},
- GetFileSizeEx:{argc:2,fn:(c,a)=>{try{const n=c.process.filesystem.size(a[0]);c.mem.write32(a[1],n);c.mem.write32((a[1]+4)>>>0,0);c.apiState.lastError=0;return 1;}catch(e){c.apiState.lastError=6;return 0;}}},
- FlushFileBuffers:{argc:1,fn:(c,a)=>{const ok=c.process.filesystem.flush(a[0]);c.apiState.lastError=ok?0:6;return ok?1:0;}},
-
- FindFirstFileExW:{argc:6,fn:(c,a)=>{try{if(a[1]!==0||a[3]!==0||a[4]!==0||(a[5]&~2)!==0||!a[2]){c.apiState.lastError=87;return 0xffffffff;}const pattern=c.process.readW(c.mem,a[0]),found=c.process.filesystem.findFirst(pattern,c.process.currentDirectory);writeFindDataW(c, a[2], found.entry);c.apiState.lastError=0;return found.handle;}catch(e){c.apiState.lastError=2;return 0xffffffff;}}},
- FindNextFileW:{argc:2,fn:(c,a)=>{try{const entry=c.process.filesystem.findNext(a[0]);if(!entry){c.apiState.lastError=18;return 0;}writeFindDataW(c,a[1],entry);c.apiState.lastError=0;return 1;}catch(e){c.apiState.lastError=6;return 0;}}},
- FindClose:{argc:1,fn:(c,a)=>{const ok=c.process.filesystem.findClose(a[0]);c.apiState.lastError=ok?0:6;return ok?1:0;}},
- GetFileAttributesA:{argc:1,fn:(c,a)=>{try{const n=c.process.filesystem.stat(c.process.readA(c.mem,a[0]),c.process.currentDirectory);if(!n){c.apiState.lastError=2;return 0xffffffff;}c.apiState.lastError=0;return n.attributes;}catch(e){c.apiState.lastError=87;return 0xffffffff;}}},
- GetFileAttributesW:{argc:1,fn:(c,a)=>{try{const n=c.process.filesystem.stat(c.process.readW(c.mem,a[0]),c.process.currentDirectory);if(!n){c.apiState.lastError=2;return 0xffffffff;}c.apiState.lastError=0;return n.attributes;}catch(e){c.apiState.lastError=87;return 0xffffffff;}}},
- CreateDirectoryA:{argc:2,fn:(c,a)=>{try{const ok=c.process.filesystem.mkdir(c.process.readA(c.mem,a[0]),c.process.currentDirectory);c.apiState.lastError=ok?0:183;return ok?1:0;}catch(e){c.apiState.lastError=3;return 0;}}},
- CreateDirectoryW:{argc:2,fn:(c,a)=>{try{const ok=c.process.filesystem.mkdir(c.process.readW(c.mem,a[0]),c.process.currentDirectory);c.apiState.lastError=ok?0:183;return ok?1:0;}catch(e){c.apiState.lastError=3;return 0;}}},
- RemoveDirectoryA:{argc:1,fn:(c,a)=>{const ok=c.process.filesystem.removeDirectory(c.process.readA(c.mem,a[0]),c.process.currentDirectory);c.apiState.lastError=ok?0:145;return ok?1:0;}},
- RemoveDirectoryW:{argc:1,fn:(c,a)=>{const ok=c.process.filesystem.removeDirectory(c.process.readW(c.mem,a[0]),c.process.currentDirectory);c.apiState.lastError=ok?0:145;return ok?1:0;}},
- DeleteFileA:{argc:1,fn:(c,a)=>{const ok=c.process.filesystem.delete(c.process.readA(c.mem,a[0]),c.process.currentDirectory);c.apiState.lastError=ok?0:2;return ok?1:0;}},
- DeleteFileW:{argc:1,fn:(c,a)=>{const ok=c.process.filesystem.delete(c.process.readW(c.mem,a[0]),c.process.currentDirectory);c.apiState.lastError=ok?0:2;return ok?1:0;}},
-
- __getmainargs:{argc:5,cdecl:1,fn:(c,a)=>{const p=c.process,args=[p.moduleName,...p.args],vec=p.alloc(new Uint8Array((args.length+1)*4),4);args.forEach((x,i)=>p.write32(vec+i*4,p.allocA(x)));const env=p.alloc(new Uint8Array(4),4);c.mem.write32(a[0],args.length);c.mem.write32(a[1],vec);c.mem.write32(a[2],env);return 0;}},
- __set_app_type:{argc:1,cdecl:1,fn:()=>0},__setusermatherr:{argc:1,cdecl:1,fn:()=>0},_cexit:{argc:0,cdecl:1,fn:()=>0},_lock:{argc:1,cdecl:1,fn:()=>0},_unlock:{argc:1,cdecl:1,fn:()=>0},signal:{argc:2,cdecl:1,fn:()=>0},
- _amsg_exit:{argc:1,cdecl:1,fn:c=>{c.apiState.exitCode=255;c.apiState.halted=true;return 0;}},
- _initterm:{argc:2,cdecl:1,fn:(c,a)=>{for(let p=a[0];p<a[1]&&!c.apiState.halted;p+=4){const f=c.mem.read32(p);if(f)c.callGuest(f,[]);}return 0;}},
- _onexit:{argc:1,cdecl:1,fn:(c,a)=>a[0]},atexit:{argc:1,cdecl:1,fn:()=>0},
- exit:{argc:1,cdecl:1,fn:(c,a)=>{c.apiState.exitCode=a[0];c.apiState.halted=true;return 0;}},
- _exit:{argc:1,cdecl:1,fn:(c,a)=>{c.apiState.exitCode=a[0];c.apiState.halted=true;return 0;}},
- abort:{argc:0,cdecl:1,fn:c=>{c.apiState.exitCode=3;c.apiState.halted=true;return 0;}},
- _errno:{argc:0,cdecl:1,fn:c=>c.errnoAddr||(c.errnoAddr=crtAlloc(c,4))},
- __p__fmode:{argc:0,cdecl:1,fn:c=>c.fmodeAddr||(c.fmodeAddr=crtAlloc(c,4))},__p__commode:{argc:0,cdecl:1,fn:c=>c.commodeAddr||(c.commodeAddr=crtAlloc(c,4))},
- __iob_func:{argc:0,cdecl:1,fn:c=>{const t=c.importTable.crt;if(!t.iob)t.iob=crtAllocT(t,96);return t.iob;}},
- setlocale:{argc:2,cdecl:1,fn:c=>c.cLoc||(c.cLoc=guestStr(c,"C"))},
- localeconv:{argc:0,cdecl:1,fn:c=>{if(!c.lconv){c.lconv=crtAlloc(c,64);c.mem.write32(c.lconv,guestStr(c,"."));}return c.lconv;}},
- strerror:{argc:1,cdecl:1,fn:c=>guestStr(c,"Error")},
- malloc:{argc:1,cdecl:1,fn:(c,a)=>c.heap.allocate(a[0])},calloc:{argc:2,cdecl:1,fn:(c,a)=>c.heap.allocate(a[0]*a[1],true)},
- free:{argc:1,cdecl:1,fn:(c,a)=>{if(a[0])c.heap.free(a[0]);return 0;}},
- realloc:{argc:2,cdecl:1,fn:(c,a)=>{const np=c.heap.allocate(a[1]);if(!np)return 0;if(a[0]){const old=c.heap.allocations.get(a[0]>>>0)||0;for(let i=0;i<Math.min(old,a[1]);i++)c.mem.write8(np+i,c.mem.read8(a[0]+i));c.heap.free(a[0]);}return np;}},
- memcpy:{argc:3,cdecl:1,fn:(c,a)=>{const t=[];for(let i=0;i<a[2];i++)t.push(c.mem.read8((a[1]+i)>>>0));t.forEach((b,i)=>c.mem.write8((a[0]+i)>>>0,b));return a[0];}},
- memset:{argc:3,cdecl:1,fn:(c,a)=>{for(let i=0;i<a[2];i++)c.mem.write8((a[0]+i)>>>0,a[1]&255);return a[0];}},
- strlen:{argc:1,cdecl:1,fn:(c,a)=>cstr(c,a[0]).length},wcslen:{argc:1,cdecl:1,fn:(c,a)=>{let n=0;while(c.mem.read16((a[0]+n*2)>>>0))n++;return n;}},
- strcpy:{argc:2,cdecl:1,fn:(c,a)=>{const t=cstr(c,a[1]);for(let i=0;i<=t.length;i++)c.mem.write8((a[0]+i)>>>0,i<t.length?t.charCodeAt(i):0);return a[0];}},
- strcmp:{argc:2,cdecl:1,fn:(c,a)=>{const x=cstr(c,a[0]),y=cstr(c,a[1]);return x<y?-1:x>y?1:0;}},
- strncmp:{argc:3,cdecl:1,fn:(c,a)=>{const x=cstr(c,a[0]).slice(0,a[2]),y=cstr(c,a[1]).slice(0,a[2]);return x<y?-1:x>y?1:0;}},
- strchr:{argc:2,cdecl:1,fn:(c,a)=>{const t=cstr(c,a[0]),i=a[1]===0?t.length:t.indexOf(String.fromCharCode(a[1]&255));return i<0?0:(a[0]+i)>>>0;}},
- atoi:{argc:1,cdecl:1,fn:(c,a)=>parseInt(cstr(c,a[0]),10)||0},
- puts:{argc:1,cdecl:1,fn:(c,a)=>{emit(c,cstr(c,a[0])+"\n");return 1;}},
- putchar:{argc:1,cdecl:1,fn:(c,a)=>{emit(c,String.fromCharCode(a[0]&255));return a[0]&255;}},
- fputc:{argc:2,cdecl:1,fn:(c,a)=>{if(isOut(c,a[1]))emit(c,String.fromCharCode(a[0]&255));return a[0]&255;}},
- fputs:{argc:2,cdecl:1,fn:(c,a)=>{if(isOut(c,a[1]))emit(c,cstr(c,a[0]));return 1;}},
- fwrite:{argc:4,cdecl:1,fn:(c,a)=>{const n=a[1]*a[2];let t="";for(let i=0;i<n;i++)t+=String.fromCharCode(c.mem.read8((a[0]+i)>>>0));if(isOut(c,a[3]))emit(c,t);return a[2];}},
- printf:{argc:1,cdecl:1,fn:(c,a)=>{let k=1;return emit(c,cformat(c,cstr(c,a[0]),()=>c.argAt(k++)));}},
- fprintf:{argc:2,cdecl:1,fn:(c,a)=>{let k=2;const t=cformat(c,cstr(c,a[1]),()=>c.argAt(k++));return isOut(c,a[0])?emit(c,t):t.length;}},
- vfprintf:{argc:3,cdecl:1,fn:(c,a)=>{let p=a[2];const t=cformat(c,cstr(c,a[1]),()=>{const v=c.mem.read32(p);p=(p+4)>>>0;return v;});return isOut(c,a[0])?emit(c,t):t.length;}},
- InitializeCriticalSection:{argc:1,fn:()=>0},DeleteCriticalSection:{argc:1,fn:()=>0},EnterCriticalSection:{argc:1,fn:()=>0},LeaveCriticalSection:{argc:1,fn:()=>0},IsDBCSLeadByteEx:{argc:2,fn:()=>0},
- VirtualProtect:{argc:4,fn:(c,a)=>{const x=c.mem.regions.find(r=>a[0]>=r.base&&a[0]<r.end);if(!x)return 0;if(a[3])c.mem.write32(a[3],x.permissions.includes("x")?(x.permissions.includes("w")?0x40:0x20):x.permissions.includes("w")?4:2);const pr=a[2];x.permissions="r"+((pr&0xcc)?"w":"")+((pr&0xf0)?"x":"");return 1;}},
- VirtualQuery:{argc:3,fn:(c,a)=>{const x=c.mem.regions.find(r=>a[0]>=r.base&&a[0]<r.end);if(!x||a[2]<28)return 0;const pr=x.permissions.includes("x")?(x.permissions.includes("w")?0x40:0x20):x.permissions.includes("w")?4:2;[x.base,x.base,pr,x.end-x.base,0x1000,pr,0x1000000].forEach((v,i)=>c.mem.write32((a[1]+i*4)>>>0,v));return 28;}},
- MultiByteToWideChar:{argc:6,fn:(c,a)=>{const n=a[3]>>>0===0xffffffff?cstr(c,a[2]).length+1:a[3];if(!a[5])return n;for(let i=0;i<Math.min(n,a[5]);i++)c.mem.write16((a[4]+i*2)>>>0,c.mem.read8((a[2]+i)>>>0));return Math.min(n,a[5]);}},
- WideCharToMultiByte:{argc:8,fn:(c,a)=>{let n=a[3]>>>0;if(n===0xffffffff){n=0;while(c.mem.read16((a[2]+n*2)>>>0))n++;n++;}if(!a[5])return n;for(let i=0;i<Math.min(n,a[5]);i++)c.mem.write8((a[4]+i)>>>0,c.mem.read16((a[2]+i*2)>>>0)&255);return Math.min(n,a[5]);}},
- GetSystemInfo:{argc:1,fn:(c,a)=>{const p=a[0];if(!p)return 0;[0,4096,0x10000,0x7ffeffff,1,1,586,65536].forEach((v,i)=>c.mem.write32((p+i*4)>>>0,v));c.mem.write16((p+32)>>>0,6);c.mem.write16((p+34)>>>0,0);return 0;}},
- GetNativeSystemInfo:{argc:1,fn:(c,a)=>HOST_API.GetSystemInfo.fn(c,a)},
- GetWindowsDirectoryA:{argc:2,fn:(c,a)=>{const t="C:\\Windows",n=t.length;if(!a[1]||a[0]<=n)return n+1;c.process.writeA(c.mem,a[1],t,a[0]);return n;}},
- GetWindowsDirectoryW:{argc:2,fn:(c,a)=>{const t="C:\\Windows",n=t.length;if(!a[1]||a[0]<=n)return n+1;c.process.writeW(c.mem,a[1],t,a[0]);return n;}},
- GetSystemDirectoryA:{argc:2,fn:(c,a)=>{const t="C:\\Windows\\System32",n=t.length;if(!a[1]||a[0]<=n)return n+1;c.process.writeA(c.mem,a[1],t,a[0]);return n;}},
- GetSystemDirectoryW:{argc:2,fn:(c,a)=>{const t="C:\\Windows\\System32",n=t.length;if(!a[1]||a[0]<=n)return n+1;c.process.writeW(c.mem,a[1],t,a[0]);return n;}},
- GetTempPathA:{argc:2,fn:(c,a)=>{const t="C:\\Temp\\",n=t.length;if(!a[1]||a[0]<=n)return n+1;c.process.writeA(c.mem,a[1],t,a[0]);return n;}},
- GetTempPathW:{argc:2,fn:(c,a)=>{const t="C:\\Temp\\",n=t.length;if(!a[1]||a[0]<=n)return n+1;c.process.writeW(c.mem,a[1],t,a[0]);return n;}},
- GetCurrentDirectoryW:{argc:2,fn:(c,a)=>{const t=c.process.currentDirectory||"C:\\LaunchBox",n=t.length;if(!a[1]||a[0]<=n)return n+1;c.process.writeW(c.mem,a[1],t,a[0]);return n;}},
- SetCurrentDirectoryW:{argc:1,fn:(c,a)=>{const raw=c.process.readW(c.mem,a[0]).replace(/\\/g,"/");if(!raw){c.apiState.lastError=3;return 0;}let value=raw;if(!(value.length>=3&&/^[A-Za-z]:/.test(value)&&(value[2]==="/"||value.charCodeAt(2)===92)))value=(c.process.currentDirectory||"C:\\LaunchBox").replace(/\\/g,"/")+"/"+value;const drive=value.slice(0,2),parts=[];for(const part of value.slice(2).split("/")){if(!part||part===".")continue;if(part==="..")parts.pop();else parts.push(part);}c.process.currentDirectory=drive+"\\"+parts.join("\\");c.apiState.lastError=0;return 1;}},
- ExpandEnvironmentStringsA:{argc:3,fn:(c,a)=>{const src=c.process.readA(c.mem,a[0]),expanded=expandGuestEnvironment(c,src),n=expanded.length+1;if(!a[2]||a[2]<n)return n;c.process.writeA(c.mem,a[1],expanded,a[2]);return n;}},
- ExpandEnvironmentStringsW:{argc:3,fn:(c,a)=>{const src=c.process.readW(c.mem,a[0]),expanded=expandGuestEnvironment(c,src),n=expanded.length+1;if(!a[2]||a[2]<n)return n;c.process.writeW(c.mem,a[1],expanded,a[2]);return n;}},
- lstrlenW:{argc:1,fn:(c,a)=>c.process.readW(c.mem,a[0]).length},
- GetOEMCP:{argc:0,fn:()=>437},
- IsValidCodePage:{argc:1,fn:(c,a)=>[437,1252,65001].includes(a[0])?1:0},
- LCMapStringEx:{argc:9,fn:(c,a)=>{const localePtr=a[0]>>>0,flags=a[1]>>>0,src=a[2]>>>0,sourceCount=a[3]|0,dst=a[4]>>>0,destCount=a[5]>>>0,version=a[6]>>>0,reserved=a[7]>>>0,sortHandle=a[8]>>>0;const fail=code=>{c.apiState.lastError=code;return 0;};if(!src||sourceCount===0||sourceCount< -1||sourceCount>32768||(!dst&&destCount!==0)||destCount>32768||version||reserved||sortHandle)return fail(87);const allowed=0x00000100|0x00000200|0x01000000;if((flags&~allowed)!==0||(flags&0x300)===0x300)return fail(1004);try{let locale="";if(localePtr)locale=c.process.readW(c.mem,localePtr);if(locale&&!/^[A-Za-z0-9-]{1,85}$/.test(locale))return fail(87);const units=[];if(sourceCount===-1){for(let i=0;i<32768;i++){const u=c.mem.read16((src+i*2)>>>0);units.push(u);if(!u)break;}if(!units.length||units[units.length-1]!==0)return fail(87);}else for(let i=0;i<sourceCount;i++)units.push(c.mem.read16((src+i*2)>>>0));const nullTerminated=sourceCount===-1;if(nullTerminated)units.pop();let input="";for(const u of units)input+=String.fromCharCode(u);let output=input;if(flags&0x100)output=locale?input.toLocaleLowerCase(locale):input.toLowerCase();else if(flags&0x200)output=locale?input.toLocaleUpperCase(locale):input.toUpperCase();const result=[];for(let i=0;i<output.length;i++)result.push(output.charCodeAt(i));if(nullTerminated)result.push(0);if(!dst||destCount===0){c.apiState.lastError=0;return result.length;}if(destCount<result.length)return fail(122);for(let i=0;i<result.length;i++)c.mem.write16((dst+i*2)>>>0,result[i]);c.apiState.lastError=0;return result.length;}catch(e){return fail(87);}}},
- GetStringTypeW:{argc:4,fn:(c,a)=>{const info=a[0]>>>0,src=a[1]>>>0,count=a[2]|0,dst=a[3]>>>0;if((info!==1&&info!==2&&info!==4)||!src||!dst||count===0||count< -1){c.apiState.lastError=87;return 0;}try{const units=[];if(count===-1){for(let i=0;i<32768;i++){const u=c.mem.read16((src+i*2)>>>0);if(!u)break;units.push(u);}if(units.length===32768)throw Error("Unterminated GetStringTypeW input.");}else{if(count>32768)throw Error("GetStringTypeW input exceeds compatibility limit.");for(let i=0;i<count;i++)units.push(c.mem.read16((src+i*2)>>>0));}for(let i=0;i<units.length;i++){const u=units[i],ch=String.fromCharCode(u),cp=u;let mask=0;if(info===1){if(/\p{Lu}/u.test(ch))mask|=0x0001;if(/\p{Ll}/u.test(ch))mask|=0x0002;if(/\p{Nd}/u.test(ch))mask|=0x0004;if(/\p{White_Space}/u.test(ch))mask|=0x0008;if(/\p{P}/u.test(ch))mask|=0x0010;if(/\p{Cc}/u.test(ch))mask|=0x0020;if(ch===" "||ch==="\t"||/\p{Zs}/u.test(ch))mask|=0x0040;if(/[0-9A-Fa-f]/.test(ch))mask|=0x0080;if(/\p{L}/u.test(ch))mask|=0x0100;}else if(info===4){if(/\p{Mn}/u.test(ch))mask|=0x0001;if(/\p{M}/u.test(ch))mask|=0x0002;if(/\p{S}/u.test(ch))mask|=0x0008;if(cp>=0x30a0&&cp<=0x30ff)mask|=0x0010;if(cp>=0x3040&&cp<=0x309f)mask|=0x0020;if(cp>=0xff61&&cp<=0xffdc)mask|=0x0040;if(cp>=0xff01&&cp<=0xff60)mask|=0x0080;if(cp>=0x3400&&cp<=0x9fff)mask|=0x0100;}c.mem.write16((dst+i*2)>>>0,mask);}c.apiState.lastError=0;return 1;}catch(e){c.apiState.lastError=87;return 0;}}},
- GetCPInfo:{argc:2,fn:(c,a)=>{const cp=a[0]>>>0,p=a[1]>>>0,max=cp===65001?4:1;if(![437,1252,65001].includes(cp)||!p){c.apiState.lastError=87;return 0;}try{for(let i=0;i<18;i++)c.mem.write8((p+i)>>>0,0);c.mem.write32(p,max);c.mem.write8((p+4)>>>0,0x3f);c.apiState.lastError=0;return 1;}catch(e){c.apiState.lastError=87;return 0;}}},
- GetTickCount64:{argc:0,fn:c=>{const t=BigInt(Date.now());c.r[2]=Number((t>>32n)&0xffffffffn);return Number(t&0xffffffffn);}},
- InitializeCriticalSectionAndSpinCount:{argc:2,fn:(c,a)=>{const p=a[0];if(!p){c.apiState.lastError=87;return 0;}try{for(let i=0;i<24;i+=4)c.mem.write32((p+i)>>>0,0);c.mem.write32((p+4)>>>0,0xffffffff);c.mem.write32((p+20)>>>0,a[1]);c.apiState.lastError=0;return 1;}catch(e){c.apiState.lastError=87;return 0;}}}
 };
 let WIN32_API_NAMES=new Set();
 function installPEImports(mapped,memory){
  const thunkBase=0x60000000,thunkStride=16,thunkSize=(mapped.imports.length+512)*thunkStride;
  if(thunkBase+thunkSize>=mapped.stack.base)throw Error("Import thunk region exceeds its reserved address range.");
- const apiNames=new Set(["FindFirstFileExW","FindNextFileW","FindClose","SetFilePointerEx","GetFileSizeEx","FlushFileBuffers","CreateFileA","CreateFileW","GetFileAttributesA","GetFileAttributesW","CreateDirectoryA","CreateDirectoryW","RemoveDirectoryA","RemoveDirectoryW","DeleteFileA","DeleteFileW","ExitProcess","GetLastError","GetStdHandle","WriteFile","GetProcessHeap","HeapAlloc","HeapFree","GetCommandLineA","GetCommandLineW","GetEnvironmentStringsA","GetEnvironmentStringsW","FreeEnvironmentStringsA","FreeEnvironmentStringsW","GetModuleHandleA","GetModuleHandleW","GetModuleFileNameA","GetModuleFileNameW","GetStartupInfoA","GetStartupInfoW","GetEnvironmentVariableA","GetEnvironmentVariableW","GetCurrentProcess","GetCurrentThread","GetCurrentProcessId","GetCurrentThreadId","GetVersion","GetProcAddress","LoadLibraryA","LoadLibraryW","LoadLibraryExW","FreeLibrary","Sleep","GetTickCount","SetLastError","WriteConsoleA","WriteConsoleW","GetConsoleMode","SetConsoleMode","SetConsoleTitleA","SetConsoleTitleW","GetConsoleOutputCP","GetConsoleCP","GetACP","GetFileType","CloseHandle","IsDebuggerPresent","IsProcessorFeaturePresent","InitializeCriticalSectionEx","SetUnhandledExceptionFilter","ReadFile","lstrlenA","GetCurrentDirectoryA","GetSystemTimeAsFileTime","QueryPerformanceCounter","QueryPerformanceFrequency","TlsAlloc","TlsFree","TlsSetValue","TlsGetValue","FlsAlloc","FlsFree","FlsSetValue","FlsGetValue","FlsGetValue2","VirtualAlloc","VirtualFree"]);WIN32_API_NAMES=apiNames;
+ const apiNames=new Set(["FindFirstFileExW","FindNextFileW","FindClose","SetFilePointerEx","GetFileSizeEx","FlushFileBuffers","CreateFileA","CreateFileW","GetFileAttributesA","GetFileAttributesW","CreateDirectoryA","CreateDirectoryW","RemoveDirectoryA","RemoveDirectoryW","DeleteFileA","DeleteFileW","ExitProcess","GetLastError","GetStdHandle","WriteFile","GetProcessHeap","HeapAlloc","HeapFree","GetCommandLineA","GetCommandLineW","GetEnvironmentStringsA","GetEnvironmentStringsW","FreeEnvironmentStringsA","FreeEnvironmentStringsW","GetModuleHandleA","GetModuleHandleW","GetModuleFileNameA","GetModuleFileNameW","GetStartupInfoA","GetStartupInfoW","GetEnvironmentVariableA","GetEnvironmentVariableW","GetCurrentProcess","GetCurrentThread","GetCurrentProcessId","GetCurrentThreadId","GetVersion","GetProcAddress","LoadLibraryA","LoadLibraryW","LoadLibraryExW","FreeLibrary","Sleep","GetTickCount","SetLastError","WriteConsoleA","WriteConsoleW","GetConsoleMode","SetConsoleMode","SetConsoleTitleA","SetConsoleTitleW","GetConsoleOutputCP","GetConsoleCP","GetACP","GetFileType","CloseHandle","IsDebuggerPresent","IsProcessorFeaturePresent","InitializeCriticalSectionEx","SetUnhandledExceptionFilter","ReadFile","lstrlenA","GetCurrentDirectoryA","GetSystemTimeAsFileTime","QueryPerformanceCounter","QueryPerformanceFrequency","TlsAlloc","TlsFree","TlsSetValue","TlsGetValue","FlsAlloc","FlsFree","FlsSetValue","FlsGetValue","FlsGetValue2","VirtualAlloc","VirtualFree","GetFullPathNameW","GetLongPathNameW","GetFileInformationByHandle","GetFileInformationByHandleEx","SetFileInformationByHandle","RegOpenKeyExW","RegCreateKeyExW","RegCloseKey","RegSetValueExW","RegQueryValueExW","RegGetValueW","RegEnumKeyExW","RegDeleteValueW"]);WIN32_API_NAMES=apiNames;
  const crt={base:0x5c000000,size:0x10000,cursor:0,iob:null};memory.map(crt.base,new Uint8Array(crt.size),"rw","CRT data");
  const crtData=(dll,item)=>{if(dll!=="msvcrt.dll"||item.kind!=="name")return 0;if(item.name==="_iob"){if(!crt.iob)crt.iob=crtAllocT(crt,96);return crt.iob;}if(["__initenv","__mb_cur_max","_commode","_fmode"].includes(item.name)){const a=crtAllocT(crt,4);if(item.name==="__mb_cur_max")memory.loaderWrite32(a,1);return a;}return 0;};
  const imports=[],thunks=new Map();
@@ -1312,7 +917,21 @@ path_create_directory(dirfd,pathPtr,pathLen){return wasiCall(()=>{const base=sta
 path_unlink_file(dirfd,pathPtr,pathLen){return wasiCall(()=>{const base=statFd(dirfd);if(!base||!isDir(base))return E.BADF;if(!hasRights(dirfd,RIGHT.PATH_UNLINK_FILE))return E.ACCES;const path=normalize(base,pathArg(pathPtr,pathLen));if(!path||path==="/work")return E.ACCES;if(isDir(path))return E.ISDIR;if(!files.delete(path))return E.NOENT;return 0;});},
 path_remove_directory(dirfd,pathPtr,pathLen){return wasiCall(()=>{const base=statFd(dirfd);if(!base||!isDir(base))return E.BADF;if(!hasRights(dirfd,RIGHT.PATH_REMOVE_DIRECTORY))return E.ACCES;const path=normalize(base,pathArg(pathPtr,pathLen));if(!path||path==="/work")return E.ACCES;if(!isDir(path))return E.NOENT;if(allChildren(path).length)return E.NOTEMPTY;dirs.delete(path);return 0;});},
 fd_readdir(fd,buf,bufLen,cookie,used){return wasiCall(()=>{const path=statFd(fd);if(!path||!isDir(path))return E.BADF;if(!hasRights(fd,RIGHT.FD_READDIR))return E.ACCES;const names=allChildren(path),start=Number(cookie);let pos=0,written=0;for(let i=start;i<names.length;i++){const name=names[i],full=path==="/"?"/"+name:path+"/"+name,encoded=encoder.encode(name),need=24+encoded.length;if(written+need>bufLen)break;const p=buf+written;u8(p,need).fill(0);const d=view();d.setBigUint64(p,BigInt(i+1),true);d.setBigUint64(p+8,BigInt(hash(full)),true);d.setUint32(p+16,encoded.length,true);d.setUint8(p+20,isDir(full)?TYPE.DIRECTORY:TYPE.REGULAR);u8(p+24,encoded.length).set(encoded);written+=need;}view().setUint32(used,written,true);return 0;});},
-sched_yield(){return 0;},proc_raise(){return E.NOSYS;}
+sched_yield(){return 0;},proc_raise(){return E.NOSYS;},
+ GetFullPathNameW:{argc:4,fn:(c,a)=>{try{const raw=c.process.readW(c.mem,a[0]),path=c.process.filesystem.normalize(raw,c.process.currentDirectory||"C:\\LaunchBox"),cap=a[1]>>>0,buf=a[2]>>>0,required=path.length+1;if(cap<required){c.apiState.lastError=0;return required;}writeGuestWide(c.mem,buf,path,cap);if(a[3]){const base=path.slice(path.lastIndexOf("\\\\")+1),offset=path.length-base.length;c.mem.write32(a[3],(buf+offset*2)>>>0);}c.apiState.lastError=0;return path.length;}catch(e){c.apiState.lastError=87;return 0;}}},
+ GetLongPathNameW:{argc:3,fn:(c,a)=>{try{const path=c.process.filesystem.normalize(c.process.readW(c.mem,a[0]),c.process.currentDirectory),cap=a[2]>>>0;if(cap<path.length+1){c.apiState.lastError=0;return path.length+1;}writeGuestWide(c.mem,a[1],path,cap);c.apiState.lastError=0;return path.length;}catch(e){c.apiState.lastError=2;return 0;}}},
+ GetFileInformationByHandle:{argc:2,fn:(c,a)=>{try{const h=c.process.filesystem.handles.get(a[0]>>>0),p=a[1]>>>0;if(!h||!p)throw Error("bad handle");const n=h.node;for(let i=0;i<52;i+=4)c.mem.write32((p+i)>>>0,0);c.mem.write32(p,n.attributes>>>0);writeGuestFileTime(c.mem,p+4,n.created);writeGuestFileTime(c.mem,p+12,n.created);writeGuestFileTime(c.mem,p+20,n.modified);c.mem.write32(p+28,1);c.mem.write32(p+32,Math.floor(n.data.length/0x100000000));c.mem.write32(p+36,n.data.length>>>0);c.mem.write32(p+40,1);const id=[...h.path].reduce((v,ch)=>Math.imul(v^ch.charCodeAt(0),16777619)>>>0,2166136261);c.mem.write32(p+44,0);c.mem.write32(p+48,id);c.apiState.lastError=0;return 1;}catch(e){c.apiState.lastError=6;return 0;}}},
+ GetFileInformationByHandleEx:{argc:4,fn:(c,a)=>{try{const h=c.process.filesystem.handles.get(a[0]>>>0),kind=a[1]>>>0,p=a[2]>>>0,size=a[3]>>>0;if(!h||!p)throw Error("bad handle");const n=h.node,mem=c.mem;let need=0;if(kind===0)need=40;else if(kind===1)need=24;else if(kind===2)need=4+h.path.length*2;else throw Error("unsupported information class");if(size<need)throw Error("small buffer");for(let i=0;i<need;i+=4)mem.write32((p+i)>>>0,0);if(kind===0){writeGuestFileTime(mem,p,n.created);writeGuestFileTime(mem,p+8,n.created);writeGuestFileTime(mem,p+16,n.modified);mem.write32(p+32,n.attributes>>>0);}else if(kind===1){const length=n.type==="file"?n.data.length:0;mem.write32(p, length>>>0);mem.write32(p+4,Math.floor(length/0x100000000));mem.write32(p+8,length>>>0);mem.write32(p+12,Math.floor(length/0x100000000));mem.write32(p+16,1);mem.write8(p+20,0);mem.write8(p+21,n.type==="dir"?1:0);}else{mem.write32(p,h.path.length*2);for(let i=0;i<h.path.length;i++)mem.write16((p+4+i*2)>>>0,h.path.charCodeAt(i));}c.apiState.lastError=0;return 1;}catch(e){c.apiState.lastError=87;return 0;}}},
+ SetFileInformationByHandle:{argc:4,fn:(c,a)=>{try{const fs=c.process.filesystem,h=fs.handles.get(a[0]>>>0),kind=a[1]>>>0,p=a[2]>>>0,size=a[3]>>>0;if(!h||!h.write||!p)throw Error("bad handle");if(kind===5){if(size<1)throw Error("short");const remove=!!c.mem.read8(p);if(remove){if(h.node.hostMounted)throw Error("readonly");h.node.deletePending=true;}c.apiState.lastError=0;return 1;}if(kind===7){if(size<8||h.node.hostMounted)throw Error("unsupported");const lo=c.mem.read32(p),hi=c.mem.read32(p+4),length=Number((BigInt(hi)<<32n)|BigInt(lo));if(!Number.isSafeInteger(length)||length<0||length>64*1024*1024)throw Error("size");const next=new Uint8Array(length);next.set(h.node.data.subarray(0,Math.min(length,h.node.data.length)));h.node.data=next;if(h.offset>length)h.offset=length;h.node.modified=Date.now();c.apiState.lastError=0;return 1;}if(kind===0){if(size<40)throw Error("short");const attrs=c.mem.read32(p+32);if(attrs)h.node.attributes=attrs>>>0;h.node.modified=Date.now();c.apiState.lastError=0;return 1;}if(kind===3){if(size<12||h.node.hostMounted)throw Error("short/readonly");const root=c.mem.read32(p),length=c.mem.read32(p+8);if(length>32760||(length&1))throw Error("name length");let name="";for(let i=0;i<length/2;i++)name+=String.fromCharCode(c.mem.read16((p+12+i*2)>>>0));const parent=root?fs.normalize(name):fs.parent(h.path),target=fs.normalize(root?name:parent+"\\\\"+name);if(fs.nodes.has(target)||!fs.nodes.has(fs.parent(target)))throw Error("target exists");fs.nodes.delete(h.path);fs.nodes.set(target,h.node);for(const other of fs.handles.values())if(other.node===h.node)other.path=target;h.path=target;c.apiState.lastError=0;return 1;}throw Error("unsupported class");}catch(e){c.apiState.lastError=87;return 0;}}},
+ RegOpenKeyExW:{argc:5,fn:(c,a)=>{try{const path=registryPath(c,a[0],c.process.readW(c.mem,a[1]));if(!path){c.apiState.lastError=6;return 6;}const h=registryOpen(c,path,false);if(typeof h==="number"&&h<0x10000){c.apiState.lastError=h;return h;}c.mem.write32(a[4],h);c.apiState.lastError=0;return 0;}catch(e){c.apiState.lastError=87;return 87;}}},
+ RegCreateKeyExW:{argc:9,fn:(c,a)=>{try{const path=registryPath(c,a[0],c.process.readW(c.mem,a[1]));if(!path){c.apiState.lastError=6;return 6;}const existed=guestRegistry(c).keys.has(path),h=registryOpen(c,path,true);c.mem.write32(a[7],h);if(a[8])c.mem.write32(a[8],existed?2:1);c.apiState.lastError=0;return 0;}catch(e){c.apiState.lastError=87;return 87;}}},
+ RegCloseKey:{argc:1,fn:(c,a)=>{const r=guestRegistry(c),h=a[0]>>>0;if(r.handles.delete(h)){c.apiState.lastError=0;return 0;}if(r.roots.has(h)){c.apiState.lastError=0;return 0;}c.apiState.lastError=6;return 6;}},
+ RegSetValueExW:{argc:6,fn:(c,a)=>{try{const r=guestRegistry(c),path=registryPath(c,a[0],""),name=a[1]?c.process.readW(c.mem,a[1]):"",type=a[3]>>>0,size=a[4]>>>0,p=a[5]>>>0;if(!path||!r.keys.has(path)||size>1024*1024)throw Error("key/size");const bytes=new Uint8Array(size);for(let i=0;i<size;i++)bytes[i]=c.mem.read8((p+i)>>>0);r.values.set(path+"\\\\"+name.toUpperCase(),{name,type,data:bytes});c.apiState.lastError=0;return 0;}catch(e){c.apiState.lastError=87;return 87;}}},
+ RegQueryValueExW:{argc:6,fn:(c,a)=>{try{const r=guestRegistry(c),path=registryPath(c,a[0],""),name=a[1]?c.process.readW(c.mem,a[1]):"",item=r.values.get(path+"\\\\"+name.toUpperCase());if(!item)throw Error("missing");const cap=a[4]?c.mem.read32(a[4]):0;if(a[3])c.mem.write32(a[3],item.type);if(!a[4])throw Error("size pointer");if(!a[5]||cap<item.data.length){c.mem.write32(a[4],item.data.length);if(a[5]){c.apiState.lastError=234;return 234;}c.apiState.lastError=0;return 0;}for(let i=0;i<item.data.length;i++)c.mem.write8((a[5]+i)>>>0,item.data[i]);c.mem.write32(a[4],item.data.length);c.apiState.lastError=0;return 0;}catch(e){c.apiState.lastError=2;return 2;}}},
+ RegGetValueW:{argc:7,fn:(c,a)=>{try{const path=registryPath(c,a[0],a[1]?c.process.readW(c.mem,a[1]):"");if(!path)throw Error("root");const r=guestRegistry(c),name=a[2]?c.process.readW(c.mem,a[2]):"",item=r.values.get(path+"\\\\"+name.toUpperCase());if(!item)throw Error("missing");const cap=a[5]?c.mem.read32(a[5]):0;if(a[4])c.mem.write32(a[4],item.type);if(!a[5])throw Error("size");if(!a[6]||cap<item.data.length){c.mem.write32(a[5],item.data.length);if(a[6]){c.apiState.lastError=234;return 234;}c.apiState.lastError=0;return 0;}for(let i=0;i<item.data.length;i++)c.mem.write8((a[6]+i)>>>0,item.data[i]);c.mem.write32(a[5],item.data.length);c.apiState.lastError=0;return 0;}catch(e){c.apiState.lastError=2;return 2;}}},
+ RegEnumKeyExW:{argc:8,fn:(c,a)=>{try{const r=guestRegistry(c),path=registryPath(c,a[0],""),index=a[1]>>>0,buf=a[2]>>>0,lenPtr=a[3]>>>0;if(!path||!lenPtr)throw Error("key");const prefix=path+"\\\\";const children=[...r.keys].filter(k=>k.startsWith(prefix)&&!k.slice(prefix.length).includes("\\\\")).map(k=>k.slice(prefix.length)).sort();if(index>=children.length){c.apiState.lastError=259;return 259;}const name=children[index],cap=c.mem.read32(lenPtr);if(cap<name.length){c.mem.write32(lenPtr,name.length);c.apiState.lastError=234;return 234;}writeGuestWide(c.mem,buf,name,cap+1);c.mem.write32(lenPtr,name.length);if(a[4])c.mem.write16(a[4],0);if(a[5])c.mem.write16(a[5],0);if(a[6])c.mem.write16(a[6],0);c.apiState.lastError=0;return 0;}catch(e){c.apiState.lastError=87;return 87;}}},
+ RegDeleteValueW:{argc:2,fn:(c,a)=>{const r=guestRegistry(c),path=registryPath(c,a[0],""),name=a[1]?c.process.readW(c.mem,a[1]):"",ok=!!path&&r.values.delete(path+"\\\\"+name.toUpperCase());c.apiState.lastError=ok?0:2;return ok?0:2;}}
+
 };
 
 function runFilesystemTests(){
@@ -1678,4 +1297,33 @@ self.onmessage=async function(ev){try{
 })();
 </script>
 </body>
-</html>
+</html
+function guestRegistry(c){
+ const roots=new Map([[0x80000000,"HKCR"],[0x80000001,"HKCU"],[0x80000002,"HKLM"],[0x80000003,"HKU"],[0x80000005,"HKCC"]]);
+ if(!c.apiState.registry)c.apiState.registry={roots,keys:new Set(["HKCR","HKCU","HKLM","HKU","HKCC","HKLM\\SOFTWARE","HKLM\\SOFTWARE\\MICROSOFT","HKCU\\SOFTWARE","HKLM\\SYSTEM","HKLM\\SYSTEM\\CURRENTCONTROLSET"]),values:new Map(),handles:new Map(),next:0x72000000};
+ return c.apiState.registry;
+}
+function registryPath(c,handle,subkey=""){
+ const r=guestRegistry(c),base=r.roots.get(handle>>>0)||r.handles.get(handle>>>0);
+ if(!base)return null;
+ const tail=String(subkey||"").replace(/^\\+|\\+$/g,"").replace(/\\\\+/g,"\\").toUpperCase();
+ return tail?base+"\\\\"+tail:base;
+}
+function registryOpen(c,path,create){
+ const r=guestRegistry(c);
+ if(create){let cur="";for(const part of path.split("\\\\")){cur=cur?cur+"\\\\"+part:part;r.keys.add(cur);}}
+ if(!r.keys.has(path))return 2;
+ for(const [h,p] of r.handles)if(p===path)return h;
+ const h=r.next;r.next=(r.next+4)>>>0;r.handles.set(h,path);return h;
+}
+function writeGuestWide(mem,p,text,capacity){
+ const value=String(text),count=Math.min(value.length,Math.max(0,capacity-1));
+ for(let i=0;i<count;i++)mem.write16((p+i*2)>>>0,value.charCodeAt(i));
+ if(capacity>0)mem.write16((p+count*2)>>>0,0);
+ return count;
+}
+function writeGuestFileTime(mem,p,ms){
+ const t=(BigInt(Math.max(0,Number(ms)||0))+11644473600000n)*10000n;
+ mem.write32(p,Number(t&0xffffffffn));mem.write32((p+4)>>>0,Number((t>>32n)&0xffffffffn));
+}
+>

@@ -510,7 +510,7 @@ class GuestVirtualFileSystem{
  findFirst(pattern,cwd){
   let value=String(pattern||"").replace(/\\/g,"/");const slash=value.lastIndexOf("/"),dir=slash<0?cwd:value.slice(0,slash)||"/",mask=slash<0?value:value.slice(slash+1);
   if(!mask||/[<>:"|]/.test(mask))throw Error("Invalid search pattern.");
-  const directory=this.normalize(dir,cwd),entries=this.list(directory,cwd),escaped=mask.replace(/[.*+?^${}()|[\\]\\\\]/g,ch=>"\\\\"+ch),regex=new RegExp("^"+escaped.replace(/\\\\\*/g,".*").replace(/\\\\\?/g,".")+"$","i");
+  const directory=this.normalize(dir,cwd),entries=this.list(directory,cwd),escapeRegex=ch=>/[.*+?^${}()|[\\]\\\\]/.test(ch)?"\\\\"+ch:ch;let glob="";for(const ch of mask)glob+=ch==="*" ? ".*" : ch==="?" ? "." : escapeRegex(ch);const regex=new RegExp("^"+glob+"$","i");
   const matches=entries.filter(x=>regex.test(x.name)).sort((a,b)=>a.name.localeCompare(b.name));
   if(!matches.length)throw Error("No matching files.");
   const handle=this.nextHandle;this.nextHandle=(this.nextHandle+4)>>>0;if(this.nextHandle<0x71000000||this.nextHandle>0x71fffffc)this.nextHandle=0x71000000;

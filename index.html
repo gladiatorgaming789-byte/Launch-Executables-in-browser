@@ -1319,6 +1319,22 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     $("#backToLibrary").onclick=()=>setView("library");$("#removeDetail").onclick=()=>removeFile(f.id);if(i.format==="WebAssembly module")$("#runDetailWasm").onclick=()=>openWasmRunner(f.id);if(i.peDetails)$("#peImportAudit").onclick=()=>runPEImportAudit(f);if(i.peDetails&&i.peDetails.loaderReady)$("#peMapTest").onclick=()=>runPEImageMapping(f);if(i.peDetails&&i.peDetails.loaderReady)$("#peExecuteTest").onclick=()=>runPEEntryPoint(f);
   }
 
+  function createRuntimeWorker(source){
+    if(typeof Worker==="function"&&typeof Blob==="function"&&typeof URL!=="undefined"&&typeof URL.createObjectURL==="function"){
+      let url=null;
+      try{url=URL.createObjectURL(new Blob([source],{type:"text/javascript"}));const worker=new Worker(url);return {worker,url,inline:false};}
+      catch(error){if(url)try{URL.revokeObjectURL(url)}catch(_){}}
+    }
+    let active=true;
+    const endpoint={onmessage:null,postMessage(data){if(!active)return;setTimeout(()=>{if(active&&typeof endpoint.onmessage==="function")endpoint.onmessage({data});},0);}};
+    const worker={onmessage:null,onerror:null,postMessage(data){if(!active)return;setTimeout(()=>{if(!active)return;try{if(typeof endpoint.onmessage!=="function")throw new Error("Runtime worker did not initialize.");endpoint.onmessage({data});}catch(error){if(typeof worker.onerror==="function")worker.onerror({message:error.message||String(error),error});}},0);},terminate(){active=false;endpoint.onmessage=null;endpoint.postMessage=()=>{};}};
+    const script=document.createElement("script");
+    try{window.__launchBoxInlineWorkerSelf=endpoint;script.textContent="(function(self){"+source+"\\n})(window.__launchBoxInlineWorkerSelf);";(document.head||document.documentElement).appendChild(script);script.remove();}
+    catch(error){active=false;throw new Error("This browser blocks both Web Workers and the local JavaScript fallback: "+(error.message||error));}
+    finally{try{delete window.__launchBoxInlineWorkerSelf}catch(_){}}
+    endpoint.postMessage=data=>{if(!active)return;setTimeout(()=>{if(active&&typeof worker.onmessage==="function")worker.onmessage({data});},0);};
+    return {worker,url:null,inline:true};
+  }
   function stopWasmRunner(message) {
     clearTimeout(state.wasmTimer);
     if(state.wasmWorker){state.wasmWorker.terminate();state.wasmWorker=null;}
@@ -1610,8 +1626,7 @@ self.onmessage=async function(ev){try{
       if(message)status.textContent=message;
     };
     try{
-      url=URL.createObjectURL(new Blob([WASI_WORKER_SOURCE],{type:"text/javascript"}));
-      worker=new Worker(url);state.wasmWorker=worker;state.wasmWorkerUrl=url;
+      const runtime=createRuntimeWorker(WASI_WORKER_SOURCE);url=runtime.url;worker=runtime.worker;state.wasmWorker=worker;state.wasmWorkerUrl=url;
       state.wasmTimer=setTimeout(()=>{cleanup("Filesystem test timed out; worker terminated.");output.textContent+="\n[FAIL] Test worker exceeded its 10-second limit.";summary.textContent="Test run timed out. No saved virtual disk data was changed.";},10000);
       worker.onmessage=async e=>{
         const m=e.data||{};
@@ -1655,8 +1670,7 @@ self.onmessage=async function(ev){try{
       if(h[0]!==0||h[1]!==0x61||h[2]!==0x73||h[3]!==0x6d||h[4]!==1||h[5]!==0||h[6]!==0||h[7]!==0)throw new Error("This file does not have a valid WebAssembly v1 header.");
 
 
-      const url=URL.createObjectURL(new Blob([WASI_WORKER_SOURCE],{type:"text/javascript"}));
-      const w=new Worker(url);state.wasmWorker=w;state.wasmWorkerUrl=url;status.textContent="Compiling and starting…";
+      const runtime=createRuntimeWorker(WASI_WORKER_SOURCE);const url=runtime.url;const w=runtime.worker;state.wasmWorker=w;state.wasmWorkerUrl=url;status.textContent="Compiling and starting…";
       state.wasmTimer=setTimeout(()=>{stopWasmRunner("Execution limit reached; worker terminated.");if(run)run.disabled=false;},state.wasmTimeoutMs);
       w.onmessage=e=>{const m=e.data||{};if(m.type==="output"){output.textContent+=m.text||"";output.scrollTop=output.scrollHeight;}
         else if(m.type==="warning"){output.textContent+=(output.textContent?"\n":"")+"[WASI] "+(m.message||"A WASI call failed.");output.scrollTop=output.scrollHeight;}
@@ -1676,7 +1690,7 @@ self.onmessage=async function(ev){try{
     const cleanup=message=>{if(finished)return;finished=true;clearTimeout(state.x86Timer);if(worker)worker.terminate();if(state.x86Worker===worker)state.x86Worker=null;if(url)URL.revokeObjectURL(url);if(state.x86WorkerUrl===url)state.x86WorkerUrl=null;button.disabled=false;if(message)summary.textContent=message;};
     try{
       const bytes=await file.blob.arrayBuffer();
-      url=URL.createObjectURL(new Blob([X86_WORKER_SOURCE],{type:"text/javascript"}));worker=new Worker(url);state.x86Worker=worker;state.x86WorkerUrl=url;
+      const runtime=createRuntimeWorker(X86_WORKER_SOURCE);url=runtime.url;worker=runtime.worker;state.x86Worker=worker;state.x86WorkerUrl=url;
       state.x86Timer=setTimeout(()=>cleanup("Mapping timed out; the worker was terminated."),5000);
       worker.onmessage=e=>{const m=e.data||{};if(m.type==="mapped"){const r=m.result;cleanup("Mapped successfully · base 0x"+r.base.toString(16)+" · entry 0x"+r.entryPoint.toString(16)+" · "+r.imageSize.toLocaleString()+" bytes · "+r.sectionCount+" sections · "+r.relocations+" HIGHLOW relocations · "+r.importCount+" imported symbols across "+new Set(r.imports.map(x=>x.dll)).size+" DLLs · 1 MiB stack reserved. No instructions were executed.");}else if(m.type==="error")cleanup("Mapping rejected: "+(m.message||"Unknown PE mapping error."));};
       worker.onerror=e=>cleanup("Mapping worker failed: "+(e.message||"unknown worker error"));
@@ -1692,7 +1706,7 @@ self.onmessage=async function(ev){try{
     let worker,url,finished=false;
     const cleanup=()=>{if(finished)return;finished=true;clearTimeout(state.x86Timer);if(worker)worker.terminate();if(state.x86Worker===worker)state.x86Worker=null;if(url)URL.revokeObjectURL(url);if(state.x86WorkerUrl===url)state.x86WorkerUrl=null;button.disabled=false;};
     try{
-      const bytes=await file.blob.arrayBuffer();url=URL.createObjectURL(new Blob([X86_WORKER_SOURCE],{type:"text/javascript"}));worker=new Worker(url);state.x86Worker=worker;state.x86WorkerUrl=url;
+      const bytes=await file.blob.arrayBuffer();const runtime=createRuntimeWorker(X86_WORKER_SOURCE);url=runtime.url;worker=runtime.worker;state.x86Worker=worker;state.x86WorkerUrl=url;
       state.x86Timer=setTimeout(()=>{cleanup();output.textContent="Import audit timed out; worker terminated.";},10000);
       worker.onmessage=e=>{const m=e.data||{};if(m.type==="import-audit"){const r=m.result;const rows=r.groups.map(g=>'<details style="margin-top:8px"><summary>'+esc(g.dll)+' · '+(g.implemented+g.partial)+' implemented/partial · '+g.recognized+' recognized-only · '+g.unresolved.length+' unsupported</summary>'+(g.recognized?'<p class="tiny muted">'+g.recognized+' import(s) are known by name but have no execution handler yet.</p>':'')+(g.unresolved.length?'<ul>'+g.unresolved.map(x=>'<li><code>'+esc(x.name)+'</code>'+(x.delayed?' <span class="pill warn">delay import</span>':'')+'</li>').join('')+'</ul>':'')+'</details>').join('');
         output.innerHTML='<div class="pill '+(r.unresolved||r.recognized?'warn':'good')+'">'+r.implemented+' implemented · '+r.partial+' partial</div> <span class="muted">'+r.recognized+' recognized-only · '+r.unresolved+' unsupported · '+r.regular+' regular · '+r.delayed+' delayed</span>'+rows;
@@ -1731,7 +1745,7 @@ self.onmessage=async function(ev){try{
       }
       const snapshot=[...mounted,...state.guestFiles.map(x=>({...x,...(x.type==="file"?{data:new Uint8Array(x.data)}:{})}))];
       for(const row of snapshot)if(row.type==="file"&&row.data?.buffer&&row.data.buffer.byteLength)transfer.push(row.data.buffer);
-      url=URL.createObjectURL(new Blob([X86_WORKER_SOURCE],{type:"text/javascript"}));worker=new Worker(url);state.x86Worker=worker;state.x86WorkerUrl=url;
+      const runtime=createRuntimeWorker(X86_WORKER_SOURCE);url=runtime.url;worker=runtime.worker;state.x86Worker=worker;state.x86WorkerUrl=url;
       state.x86Timer=setTimeout(()=>cleanup("Execution timed out; guest worker terminated."),5000);
       worker.onmessage=async e=>{const m=e.data||{};if(m.type==="executed"){const x=m.result;let disk="";try{if(m.fsSnapshot){await persistGuestSnapshot(m.fsSnapshot);disk=state.memoryOnly?" · guest files are temporary (storage unavailable)":" · guest files saved locally";}}catch(saveError){disk=" · guest file save failed: "+(saveError.message||"storage error");}showConsole(file,args,x);cleanup("Guest "+x.exit+(x.exitCode===null?"":" with code "+x.exitCode)+" · EAX=0x"+x.registers.EAX.toString(16)+" · "+x.steps+" instructions · "+x.resolvedImports+" Win32 imports resolved, "+x.unresolvedImports+" unresolved · process "+(x.process?x.process.commandLine:"unavailable")+" · base 0x"+x.base.toString(16)+" · static TLS "+(x.tls&&x.tls.present?x.tls.size+" bytes, "+x.tls.callbacks+" callback(s)":"none")+". Output: "+(x.output||"(none)")+" · guest heap "+(x.heap?x.heap.allocated.toLocaleString()+" / "+x.heap.capacity.toLocaleString()+" bytes allocated":"unavailable")+disk+". Experimental compatibility layer only.");}else if(m.type==="error"){let disk="";try{if(m.fsSnapshot){await persistGuestSnapshot(m.fsSnapshot);disk=" Guest filesystem changes were saved.";} }catch(saveError){disk=" Guest filesystem save failed.";}showConsole(file,args,null,(m.message||"Unknown guest error.")+(m.diagnostic?"\n[Diagnostics] EIP=0x"+(m.diagnostic.instructionPointer>>>0).toString(16)+" · steps="+m.diagnostic.steps+"\nRegisters: "+Object.entries(m.diagnostic.registers||{}).map(([k,v])=>k+"="+v).join(" ")+"\nNext bytes: "+(m.diagnostic.nextBytes||"(unavailable)")+" · EFLAGS="+(m.diagnostic.flags||"unknown")+"\nFlags: "+Object.entries(m.diagnostic.flagBits||{}).map(([k,v])=>k+"="+(v?1:0)).join(" ")+"\nStack: "+(m.diagnostic.stack||[]).join(" ")+" · LastError="+(m.diagnostic.lastError??"unknown")+(m.diagnostic.api?"\nLast API: "+m.diagnostic.api.dll+"!"+m.diagnostic.api.name+" at "+m.diagnostic.api.address+" args: "+m.diagnostic.api.args.join(", "):"")+"\nXMM: "+(m.diagnostic.xmm||[]).join(" | ")+"\nRecent instructions:\n"+(m.diagnostic.trace||[]).map(t=>t.ip+"  "+t.bytes).join("\n")+(m.diagnostic.modules&&m.diagnostic.modules.length?"\nLoaded modules: "+m.diagnostic.modules.join(", "):""):""));cleanup("Guest execution stopped: "+(m.message||"Unknown guest error.")+(m.errorStack?"\nException stack:\n"+m.errorStack:"")+disk);}};
       worker.onerror=e=>cleanup("Guest worker failed: "+(e.message||"unknown worker error"));worker.postMessage({type:"execute-file",bytes,instructionLimit:200000,programName:guestProgramPath,currentDirectory,programImagePath:guestProgramPath,args,env,dlls,fsSnapshot:snapshot},transfer);
@@ -1753,7 +1767,7 @@ self.onmessage=async function(ev){try{
     let worker,url,finished=false;
     const cleanup=message=>{if(finished)return;finished=true;clearTimeout(state.x86Timer);if(worker)worker.terminate();if(state.x86Worker===worker)state.x86Worker=null;if(url)URL.revokeObjectURL(url);if(state.x86WorkerUrl===url)state.x86WorkerUrl=null;button.disabled=false;if(message)summary.textContent=message;};
     try{
-      url=URL.createObjectURL(new Blob([X86_WORKER_SOURCE],{type:"text/javascript"}));worker=new Worker(url);state.x86Worker=worker;state.x86WorkerUrl=url;
+      const runtime=createRuntimeWorker(X86_WORKER_SOURCE);url=runtime.url;worker=runtime.worker;state.x86Worker=worker;state.x86WorkerUrl=url;
       state.x86Timer=setTimeout(()=>{output.textContent+="\\n[FAIL] Worker exceeded its 5-second limit.";cleanup("CPU test timed out; worker terminated.");},5000);
       worker.onmessage=e=>{const m=e.data||{};if(m.type==="results"){const rows=m.results||[],passed=rows.filter(x=>x.passed).length,failed=rows.length-passed;output.textContent=rows.map(x=>(x.passed?"[PASS] ":"[FAIL] ")+x.name+"\\n       "+x.detail).join("\\n");cleanup(passed+"/"+rows.length+" checks passed"+(failed?" · "+failed+" failed":"")+".");}else if(m.type==="error"){output.textContent="[FAIL] "+(m.message||"Unknown interpreter test error.");cleanup("CPU tests failed.");}};
       worker.onerror=e=>{output.textContent="[FAIL] "+(e.message||"The x86 test worker crashed.");cleanup("CPU worker error.");};
@@ -1771,7 +1785,17 @@ self.onmessage=async function(ev){try{
   $("#wasmPicker").addEventListener("change",e=>{const file=e.target.files&&e.target.files[0];if(file){stopWasmRunner("Ready.");state.wasmFile={name:file.name,blob:file};setView("wasm");toast("Loaded "+file.name+" into the WebAssembly runtime.");}e.target.value="";});
   $("#wasiFilePicker").addEventListener("change",async e=>{await importWasiFiles(e.target.files);e.target.value="";});
   $("#heroImport").onclick=()=>$("#filePicker").click();$("#heroLibrary").onclick=()=>openWindow("library");$("#heroWasm").onclick=()=>openWasmRunner();
-  document.addEventListener("click",e=>{const b=e.target.closest("[data-open]");if(!b)return;const view=b.dataset.open;if(!["console","library","compat","wasm","details","about"].includes(view))return;e.preventDefault();e.stopImmediatePropagation();document.querySelectorAll(".desk-icon").forEach(x=>x.classList.toggle("sel",x===b));openWindow(view);},true);$("#startImport").onclick=()=>{$("#startMenu").classList.add("hidden");$("#filePicker").click();};$("#startSearch").oninput=e=>{const q=e.target.value.toLowerCase();document.querySelectorAll("#startMenu .tile").forEach(t=>t.style.display=t.textContent.toLowerCase().includes(q)?"":"none");};const toggleMax=()=>{const w=$("#appWindow"),on=w.classList.toggle("maximized");$("#maximizeWindow").innerHTML=on?"&#10064;":"&#9744;";};$("#maximizeWindow").onclick=toggleMax;$("#titlebar").addEventListener("dblclick",e=>{if(!e.target.closest("button"))toggleMax();});
+  const openShortcut=e=>{
+    const target=e.target instanceof Element?e.target:e.target&&e.target.parentElement;
+    const b=target&&target.closest("[data-open]");if(!b)return;
+    const view=b.dataset.open;if(!["console","library","compat","wasm","details","about"].includes(view))return;
+    if(e.type==="click"&&e.detail!==0)return;
+    e.preventDefault();e.stopImmediatePropagation();
+    document.querySelectorAll(".desk-icon").forEach(x=>x.classList.toggle("sel",x===b));
+    openWindow(view);
+  };
+  document.addEventListener("pointerup",openShortcut,true);
+  document.addEventListener("click",openShortcut,true);$("#startImport").onclick=()=>{$("#startMenu").classList.add("hidden");$("#filePicker").click();};$("#startSearch").oninput=e=>{const q=e.target.value.toLowerCase();document.querySelectorAll("#startMenu .tile").forEach(t=>t.style.display=t.textContent.toLowerCase().includes(q)?"":"none");};const toggleMax=()=>{const w=$("#appWindow"),on=w.classList.toggle("maximized");$("#maximizeWindow").innerHTML=on?"&#10064;":"&#9744;";};$("#maximizeWindow").onclick=toggleMax;$("#titlebar").addEventListener("dblclick",e=>{if(!e.target.closest("button"))toggleMax();});
   $("#closeWindow").onclick=()=>{$("#appWindow").classList.add("hidden");stopWasmRunner("Window closed.");stopX86Runner("CPU tests closed.");};$("#minimizeWindow").onclick=()=>$("#appWindow").classList.add("hidden");
   $("#startButton").onclick=()=>$("#startMenu").classList.toggle("hidden");
   document.addEventListener("click",e=>{if(!e.target.closest("#startMenu")&&!e.target.closest("#startButton"))$("#startMenu").classList.add("hidden")});

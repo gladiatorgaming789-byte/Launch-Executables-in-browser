@@ -451,7 +451,7 @@ class GuestVirtualFileSystem{
   const key=this.normalize(path,cwd),existing=this.nodes.get(key);
   if(existing)return existing.type==="dir"?false:false;
   const parent=this.nodes.get(this.parent(key));if(parent&&parent.type!=="dir")throw Error("Parent path is not a directory.");
-  if(!parent&&key!=="C:\\")throw Error("Parent directory does not exist.");
+  if(!parent&&key!=="c:\\")throw Error("Parent directory does not exist.");
   this.nodes.set(key,{type:"dir",attributes:0x10,created:Date.now(),modified:Date.now()});return true;
  }
  stat(path,cwd){return this.nodes.get(this.normalize(path,cwd))||null;}

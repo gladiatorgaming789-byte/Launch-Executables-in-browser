@@ -307,6 +307,15 @@ function cformat(c,f,next){let o="";for(let i=0;i<f.length;i++){if(f[i]!=="%"){o
  if(P!==null&&"diuxXo".includes(cv))body=body.padStart(P,"0");
  let t=sg+body;const W=+w||0;if(t.length<W){if(fl.includes("-"))t=t.padEnd(W);else if(fl.includes("0")&&P===null&&cv!=="s"&&cv!=="c")t=sg+body.padStart(W-sg.length,"0");else t=t.padStart(W);}
  o+=t;i=j;}return o;}
+
+function writeFindDataW(c,p,e){
+ const mem=c.mem;for(let i=0;i<592;i+=4)mem.write32((p+i)>>>0,0);
+ mem.write32(p,e.attributes>>>0);
+ const ticks=BigInt(Math.max(0,e.modified||Date.now())+11644473600000)*10000n;
+ for(const off of [8,16,24]){mem.write32((p+off)>>>0,Number(ticks&0xffffffffn));mem.write32((p+off+4)>>>0,Number(ticks>>32n));}
+ const size=e.size>>>0;mem.write32((p+28)>>>0,0);mem.write32((p+32)>>>0,size);
+ const name=String(e.name).slice(0,259);for(let i=0;i<name.length;i++)mem.write16((p+44+i*2)>>>0,name.charCodeAt(i));
+}
 function expandGuestEnvironment(c,text){const vars=new Map((c.process.env||[]).map(x=>[x.key.toLowerCase(),x.value]));vars.set("systemroot","C:\\Windows");vars.set("windir","C:\\Windows");vars.set("temp","C:\\Temp");vars.set("tmp","C:\\Temp");vars.set("userprofile","C:\\Users\\LaunchBox");return String(text).replace(/%([^%]+)%/g,(m,k)=>vars.has(k.toLowerCase())?vars.get(k.toLowerCase()):m);}
 const HOST_API={
  CreateFileA:{argc:7,fn:(c,a)=>{try{const path=c.process.readA(c.mem,a[0]),handle=c.process.filesystem.create(path,a[1]>>>0,a[4]>>>0,c.process.currentDirectory);c.apiState.lastError=0;return handle;}catch(e){c.apiState.lastError=/already exists/i.test(e.message)?80:/not found|does not exist/i.test(e.message)?3:5;return 0xffffffff;}}},
@@ -314,6 +323,10 @@ const HOST_API={
  SetFilePointerEx:{argc:4,fn:(c,a)=>{try{const lo=c.mem.read32(a[1]),hi=c.mem.read32((a[1]+4)>>>0),signed=(BigInt(hi)<<32n)|BigInt(lo),distance=Number(BigInt.asIntN(64,signed)),result=c.process.filesystem.seek(a[0],distance,a[2]);c.mem.write32(a[3],result>>>0);c.mem.write32((a[3]+4)>>>0,Math.floor(result/0x100000000));c.apiState.lastError=0;return 1;}catch(e){c.apiState.lastError=87;return 0;}}},
  GetFileSizeEx:{argc:2,fn:(c,a)=>{try{const n=c.process.filesystem.size(a[0]);c.mem.write32(a[1],n);c.mem.write32((a[1]+4)>>>0,0);c.apiState.lastError=0;return 1;}catch(e){c.apiState.lastError=6;return 0;}}},
  FlushFileBuffers:{argc:1,fn:(c,a)=>{const ok=c.process.filesystem.flush(a[0]);c.apiState.lastError=ok?0:6;return ok?1:0;}},
+
+ FindFirstFileExW:{argc:6,fn:(c,a)=>{try{if(a[1]!==0||a[3]!==0||a[4]!==0||(a[5]&~2)!==0||!a[2]){c.apiState.lastError=87;return 0xffffffff;}const pattern=c.process.readW(c.mem,a[0]),found=c.process.filesystem.findFirst(pattern,c.process.currentDirectory);writeFindDataW(c, a[2], found.entry);c.apiState.lastError=0;return found.handle;}catch(e){c.apiState.lastError=2;return 0xffffffff;}}},
+ FindNextFileW:{argc:2,fn:(c,a)=>{try{const entry=c.process.filesystem.findNext(a[0]);if(!entry){c.apiState.lastError=18;return 0;}writeFindDataW(c,a[1],entry);c.apiState.lastError=0;return 1;}catch(e){c.apiState.lastError=6;return 0;}}},
+ FindClose:{argc:1,fn:(c,a)=>{const ok=c.process.filesystem.findClose(a[0]);c.apiState.lastError=ok?0:6;return ok?1:0;}},
  GetFileAttributesA:{argc:1,fn:(c,a)=>{try{const n=c.process.filesystem.stat(c.process.readA(c.mem,a[0]),c.process.currentDirectory);if(!n){c.apiState.lastError=2;return 0xffffffff;}c.apiState.lastError=0;return n.attributes;}catch(e){c.apiState.lastError=87;return 0xffffffff;}}},
  GetFileAttributesW:{argc:1,fn:(c,a)=>{try{const n=c.process.filesystem.stat(c.process.readW(c.mem,a[0]),c.process.currentDirectory);if(!n){c.apiState.lastError=2;return 0xffffffff;}c.apiState.lastError=0;return n.attributes;}catch(e){c.apiState.lastError=87;return 0xffffffff;}}},
  CreateDirectoryA:{argc:2,fn:(c,a)=>{try{const ok=c.process.filesystem.mkdir(c.process.readA(c.mem,a[0]),c.process.currentDirectory);c.apiState.lastError=ok?0:183;return ok?1:0;}catch(e){c.apiState.lastError=3;return 0;}}},
@@ -383,7 +396,7 @@ let WIN32_API_NAMES=new Set();
 function installPEImports(mapped,memory){
  const thunkBase=0x60000000,thunkStride=16,thunkSize=(mapped.imports.length+512)*thunkStride;
  if(thunkBase+thunkSize>=mapped.stack.base)throw Error("Import thunk region exceeds its reserved address range.");
- const apiNames=new Set(["SetFilePointerEx","GetFileSizeEx","FlushFileBuffers","CreateFileA","CreateFileW","GetFileAttributesA","GetFileAttributesW","CreateDirectoryA","CreateDirectoryW","RemoveDirectoryA","RemoveDirectoryW","DeleteFileA","DeleteFileW","ExitProcess","GetLastError","GetStdHandle","WriteFile","GetProcessHeap","HeapAlloc","HeapFree","GetCommandLineA","GetCommandLineW","GetEnvironmentStringsA","GetEnvironmentStringsW","FreeEnvironmentStringsA","FreeEnvironmentStringsW","GetModuleHandleA","GetModuleHandleW","GetModuleFileNameA","GetModuleFileNameW","GetStartupInfoA","GetStartupInfoW","GetEnvironmentVariableA","GetEnvironmentVariableW","GetCurrentProcess","GetCurrentThread","GetCurrentProcessId","GetCurrentThreadId","GetVersion","GetProcAddress","LoadLibraryA","LoadLibraryW","LoadLibraryExW","FreeLibrary","Sleep","GetTickCount","SetLastError","WriteConsoleA","WriteConsoleW","GetConsoleMode","SetConsoleMode","SetConsoleTitleA","SetConsoleTitleW","GetConsoleOutputCP","GetConsoleCP","GetACP","GetFileType","CloseHandle","IsDebuggerPresent","IsProcessorFeaturePresent","InitializeCriticalSectionEx","SetUnhandledExceptionFilter","ReadFile","lstrlenA","GetCurrentDirectoryA","GetSystemTimeAsFileTime","QueryPerformanceCounter","QueryPerformanceFrequency","TlsAlloc","TlsFree","TlsSetValue","TlsGetValue","VirtualAlloc","VirtualFree"]);WIN32_API_NAMES=apiNames;
+ const apiNames=new Set(["FindFirstFileExW","FindNextFileW","FindClose","SetFilePointerEx","GetFileSizeEx","FlushFileBuffers","CreateFileA","CreateFileW","GetFileAttributesA","GetFileAttributesW","CreateDirectoryA","CreateDirectoryW","RemoveDirectoryA","RemoveDirectoryW","DeleteFileA","DeleteFileW","ExitProcess","GetLastError","GetStdHandle","WriteFile","GetProcessHeap","HeapAlloc","HeapFree","GetCommandLineA","GetCommandLineW","GetEnvironmentStringsA","GetEnvironmentStringsW","FreeEnvironmentStringsA","FreeEnvironmentStringsW","GetModuleHandleA","GetModuleHandleW","GetModuleFileNameA","GetModuleFileNameW","GetStartupInfoA","GetStartupInfoW","GetEnvironmentVariableA","GetEnvironmentVariableW","GetCurrentProcess","GetCurrentThread","GetCurrentProcessId","GetCurrentThreadId","GetVersion","GetProcAddress","LoadLibraryA","LoadLibraryW","LoadLibraryExW","FreeLibrary","Sleep","GetTickCount","SetLastError","WriteConsoleA","WriteConsoleW","GetConsoleMode","SetConsoleMode","SetConsoleTitleA","SetConsoleTitleW","GetConsoleOutputCP","GetConsoleCP","GetACP","GetFileType","CloseHandle","IsDebuggerPresent","IsProcessorFeaturePresent","InitializeCriticalSectionEx","SetUnhandledExceptionFilter","ReadFile","lstrlenA","GetCurrentDirectoryA","GetSystemTimeAsFileTime","QueryPerformanceCounter","QueryPerformanceFrequency","TlsAlloc","TlsFree","TlsSetValue","TlsGetValue","VirtualAlloc","VirtualFree"]);WIN32_API_NAMES=apiNames;
  const crt={base:0x5c000000,size:0x10000,cursor:0,iob:null};memory.map(crt.base,new Uint8Array(crt.size),"rw","CRT data");
  const crtData=(dll,item)=>{if(dll!=="msvcrt.dll"||item.kind!=="name")return 0;if(item.name==="_iob"){if(!crt.iob)crt.iob=crtAllocT(crt,96);return crt.iob;}if(["__initenv","__mb_cur_max","_commode","_fmode"].includes(item.name)){const a=crtAllocT(crt,4);if(item.name==="__mb_cur_max")memory.loaderWrite32(a,1);return a;}return 0;};
  const imports=[],thunks=new Map();
@@ -433,7 +446,7 @@ function quoteWindowsArgument(value){const text=String(value);if(text&&!/[\s"]/u
 
 class GuestVirtualFileSystem{
  constructor(){
-  this.nodes=new Map();this.handles=new Map();this.nextHandle=0x71000000;
+  this.nodes=new Map();this.handles=new Map();this.searches=new Map();this.nextHandle=0x71000000;
   this.mkdir("C:\\");this.mkdir("C:\\LaunchBox");this.mkdir("C:\\Temp");this.mkdir("C:\\Windows");this.mkdir("C:\\Windows\\System32");this.mkdir("C:\\Users");this.mkdir("C:\\Users\\LaunchBox");
  }
  normalize(path,cwd="C:\\LaunchBox"){
@@ -492,8 +505,20 @@ class GuestVirtualFileSystem{
  flush(handle){const h=this.handles.get(handle>>>0);return !!(h&&h.write);}
  close(handle){const key=handle>>>0;if(!this.handles.has(key))return false;this.handles.delete(key);return true;}
  delete(path,cwd){const key=this.normalize(path,cwd),node=this.nodes.get(key);if(!node||node.type!=="file")return false;if([...this.handles.values()].some(h=>h.path===key))return false;this.nodes.delete(key);return true;}
- removeDirectory(path,cwd){const key=this.normalize(path,cwd),node=this.nodes.get(key);if(!node||node.type!=="dir"||key==="C:\\")return false;for(const child of this.nodes.keys())if(child!==key&&child.startsWith(key+"\\"))return false;this.nodes.delete(key);return true;}
- list(path,cwd){const key=this.normalize(path,cwd),node=this.nodes.get(key);if(!node||node.type!=="dir")throw Error("Directory not found.");const prefix=key==="C:\\"?key:key+"\\";return [...this.nodes.entries()].filter(([k])=>k.startsWith(prefix)&&!k.slice(prefix.length).includes("\\")).map(([k,v])=>({name:this.basename(k),type:v.type,attributes:v.attributes,size:v.type==="file"?v.data.length:0,modified:v.modified}));}
+ removeDirectory(path,cwd){const key=this.normalize(path,cwd),node=this.nodes.get(key);if(!node||node.type!=="dir"||key==="c:\\")return false;for(const child of this.nodes.keys())if(child!==key&&child.startsWith(key+"\\"))return false;this.nodes.delete(key);return true;}
+ list(path,cwd){const key=this.normalize(path,cwd),node=this.nodes.get(key);if(!node||node.type!=="dir")throw Error("Directory not found.");const prefix=key==="c:\\"?key:key+"\\";return [...this.nodes.entries()].filter(([k])=>k.startsWith(prefix)&&!k.slice(prefix.length).includes("\\")).map(([k,v])=>({name:this.basename(k),type:v.type,attributes:v.attributes,size:v.type==="file"?v.data.length:0,modified:v.modified}));}
+ findFirst(pattern,cwd){
+  let value=String(pattern||"").replace(/\\/g,"/");const slash=value.lastIndexOf("/"),dir=slash<0?cwd:value.slice(0,slash)||"/",mask=slash<0?value:value.slice(slash+1);
+  if(!mask||/[<>:"|]/.test(mask))throw Error("Invalid search pattern.");
+  const directory=this.normalize(dir,cwd),entries=this.list(directory,cwd),regex=new RegExp("^"+mask.replace(/[.+^$(){}|\\[\\]\\\\]/g,"\\return [...this.nodes.entries()].filter(([k])=>k.startsWith(prefix)&&!k.slice(prefix.length).includes("\\")).map(([k,v])=>({name:this.basename(k),type:v.type,attributes:v.attributes,size:v.type==="file"?v.data.length:0,modified:v.modified}));}").replace(/\\*/g,".*").replace(/\\?/g,".")+"$","i");
+  const matches=entries.filter(x=>regex.test(x.name)).sort((a,b)=>a.name.localeCompare(b.name));
+  if(!matches.length)throw Error("No matching files.");
+  const handle=this.nextHandle;this.nextHandle=(this.nextHandle+4)>>>0;if(this.nextHandle<0x71000000||this.nextHandle>0x71fffffc)this.nextHandle=0x71000000;
+  this.searches.set(handle,{matches,index:0});return {handle,entry:matches[0]};
+ }
+ findNext(handle){const h=this.searches.get(handle>>>0);if(!h)return null;if(++h.index>=h.matches.length)return null;return h.matches[h.index];}
+ findClose(handle){return this.searches.delete(handle>>>0);}
+
 }
 class GuestProcessContext {
  constructor(memory,options={}){
@@ -784,6 +809,8 @@ function runTests(){
  results.push(test("Virtual Windows filesystem handles file create, write, read and close",()=>{const fs=new GuestVirtualFileSystem(),h=fs.create("C:\\Temp\\sample.bin",0xc0000000,2,"C:\\LaunchBox"),payload=Uint8Array.from([1,2,3,4]);if(fs.write(h,payload)!==4)throw Error("Write length was incorrect.");const readHandle=fs.create("C:\\Temp\\sample.bin",0x80000000,3,"C:\\LaunchBox"),got=fs.read(readHandle,8);if(!equal(Array.from(got),[1,2,3,4]))throw Error("File contents did not round-trip.");if(!fs.close(h)||!fs.close(readHandle)||fs.close(h))throw Error("Handle close semantics were incorrect.");return "Create/write/read/close works entirely in guest storage";}));
 
  results.push(test("Virtual Windows filesystem is case-insensitive and enforces creation dispositions",()=>{const fs=new GuestVirtualFileSystem(),h=fs.create("C:\\Temp\\Case.TXT",0xc0000000,2,"C:\\LaunchBox");const second=fs.create("c:\\temp\\case.txt",0x80000000,3,"C:\\LaunchBox");let missing=false;try{fs.create("C:\\Temp\\missing.txt",0x40000000,5,"C:\\LaunchBox");}catch(e){missing=true;}if(!missing)throw Error("TRUNCATE_EXISTING created a missing file.");fs.close(h);fs.close(second);return "Windows-style case-insensitive lookup and correct TRUNCATE_EXISTING behavior";}));
+
+ results.push(test("Virtual filesystem enumerates matching files with independent search handles",()=>{const fs=new GuestVirtualFileSystem();const a=fs.create("C:\\Temp\\alpha.txt",0x40000000,2,"C:\\LaunchBox"),b=fs.create("C:\\Temp\\beta.log",0x40000000,2,"C:\\LaunchBox");const first=fs.findFirst("C:\\Temp\\*.txt","C:\\LaunchBox");if(first.entry.name!=="alpha.txt"||fs.findNext(first.handle)!==null||!fs.findClose(first.handle))throw Error("Wildcard enumeration did not return the expected result.");fs.close(a);fs.close(b);return "Wildcard search returns expected entry and search handles close independently";}));
  results.push(test("Virtual filesystem supports file seeking, size and flushing",()=>{const fs=new GuestVirtualFileSystem(),h=fs.create("C:\\Temp\\seek.bin",0xc0000000,2,"C:\\LaunchBox");fs.write(h,Uint8Array.from([10,20,30,40]));if(fs.seek(h,-2,2)!==2)throw Error("Seek from end failed.");if(!equal(Array.from(fs.read(h,2)),[30,40])||fs.size(h)!==4||!fs.flush(h))throw Error("File size, seek/read or flush failed.");return "Seek from end, subsequent read, size query and flush";}));
  results.push(test("Virtual Windows filesystem enforces access and delete rules",()=>{const fs=new GuestVirtualFileSystem(),h=fs.create("C:\\Temp\\locked.txt",0x80000000,2,"C:\\LaunchBox");let denied=false;try{fs.write(h,new Uint8Array([1]));}catch(e){denied=true;}if(!denied||fs.delete("C:\\Temp\\locked.txt"))throw Error("Access or open-handle delete restriction failed.");fs.close(h);if(!fs.delete("C:\\Temp\\locked.txt"))throw Error("Closed file could not be deleted.");return "Read-only handles cannot write; open files cannot be deleted";}));
  results.push(test("Win32 path and environment APIs use isolated guest state",()=>{const memory=new GuestMemory(),process=new GuestProcessContext(memory,{programName:"test.exe",env:[{key:"APP_MODE",value:"testing"}]}),cpu={mem:memory,process,apiState:{lastError:0},r:new Uint32Array(8)},src=process.allocW("%APP_MODE%-%TEMP%"),dst=process.alloc(new Uint8Array(256),2);HOST_API.ExpandEnvironmentStringsW.fn(cpu,[src,dst,128]);if(process.readW(memory,dst)!=="testing-C:\\Temp")throw Error("Environment expansion returned the wrong value.");const path=process.allocW("C:\\Apps\\Demo");if(HOST_API.SetCurrentDirectoryW.fn(cpu,[path])!==1||process.currentDirectory!=="C:\\Apps\\Demo")throw Error("Current-directory update failed.");return "Environment expansion and current-directory changes remain inside the guest";}));

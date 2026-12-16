@@ -148,6 +148,29 @@ html{height:100%;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 @media(max-width:380px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(prefers-reduced-motion:reduce){.start-menu{animation:none}.task-start,.task-app{transition:none}}
 
+
+/* Windows desktop polish and multi-window support */
+.desktop{background:radial-gradient(ellipse 44% 62% at 68% 52%,#5aa9f5 0%,#276bd2 24%,transparent 67%),radial-gradient(ellipse 48% 45% at 34% 58%,#8059d8bb 0%,transparent 67%),radial-gradient(ellipse 55% 48% at 78% 93%,#153e9a 0%,transparent 72%),linear-gradient(135deg,#07152e,#102c62 48%,#07152d)}
+.desktop:before{content:"";display:block;position:absolute;inset:0;pointer-events:none;opacity:.34;background:radial-gradient(ellipse 35% 24% at 53% 43%,#ffffff45,transparent 78%),radial-gradient(ellipse 25% 45% at 68% 50%,#a9d8ff55,transparent 75%);filter:blur(38px)}
+.desktop-icons{z-index:1}.desk-icon{display:flex;flex-direction:column;align-items:center;gap:5px;padding:7px 5px;color:#fff;text-shadow:0 1px 3px #000b;outline:1px solid transparent;transition:background .12s ease}
+.desk-icon .glyph{width:42px;height:42px;display:grid;place-items:center;font-size:32px;filter:drop-shadow(0 2px 2px #0006)}
+.desk-icon span:last-child{max-width:100%;line-height:1.25;text-align:center}
+.desk-icon.sel{outline:1px solid #9bcfff77;background:#60aaff35}
+.window{z-index:30;min-width:min(320px,calc(100vw - 16px));animation:windowOpen .13s ease-out}
+.window.hidden{display:none}.window.focused{box-shadow:0 20px 65px #000c,0 0 0 1px #ffffff16}.window:not(.focused){filter:saturate(.88)}
+.window.maximized{z-index:80!important}
+@keyframes windowOpen{from{opacity:0;transform:translateY(8px) scale(.99)}to{opacity:1;transform:translateY(0) scale(1)}}
+.task-app.running:after{content:"";position:absolute;bottom:2px;left:50%;width:5px;height:3px;border-radius:3px;background:#aaa;transform:translateX(-50%)}
+.task-app.active.running:after{width:14px;background:#60cdff}
+.desktop-context{position:absolute;z-index:120;min-width:205px;padding:5px;background:#242424f5;border:1px solid #555;border-radius:7px;box-shadow:0 12px 35px #0009;backdrop-filter:blur(24px)}
+.desktop-context.hidden,.desktop-selection.hidden{display:none}
+.desktop-context button{display:flex;align-items:center;gap:11px;width:100%;min-height:32px;padding:5px 10px;text-align:left;background:transparent;border:0;border-radius:4px;color:#f3f3f3;font-size:12px}
+.desktop-context button:hover{background:#ffffff18}.desktop-context button>span{flex:1}
+.context-separator{height:1px;margin:4px 5px;background:#ffffff20}
+.desktop-selection{position:absolute;z-index:2;border:1px solid #83caff;background:#60aaff25;pointer-events:none}
+@media(max-width:700px){.window,.window.maximized{left:0!important;top:0!important;transform:none!important;width:100vw;min-width:0;height:calc(100dvh - 54px - env(safe-area-inset-bottom));border-radius:0}.window:not(.focused){display:none}.desk-icon{width:68px;min-height:68px}}
+@media(prefers-reduced-motion:reduce){.window{animation:none}}
+
 </style>
 </head>
 <body>
@@ -179,6 +202,8 @@ html{height:100%;-webkit-text-size-adjust:100%;text-size-adjust:100%}
     <div class="titlebar" id="titlebar"><span id="windowGlyph">🗂️</span><strong id="windowTitle">My Library</strong><div class="win-actions"><button id="minimizeWindow" aria-label="Minimize">&#8211;</button><button id="maximizeWindow" aria-label="Maximize">&#9744;</button><button id="closeWindow" aria-label="Close">&#10005;</button></div></div>
     <div class="win-body" id="windowBody"></div><div class="window-footer" id="windowFooter">Files stay in this browser profile on this device.</div>
   </section>
+  <div class="desktop-context hidden" id="desktopContext" role="menu" aria-label="Desktop actions"><button role="menuitem" data-context="refresh">↻ <span>Refresh</span></button><button role="menuitem" data-context="import">＋ <span>Import files</span></button><div class="context-separator"></div><button role="menuitem" data-context="about">ⓘ <span>About LaunchBox</span></button></div>
+  <div class="desktop-selection hidden" id="desktopSelection" aria-hidden="true"></div>
   <div class="toast hidden" id="toast" role="status"></div>
   <input id="filePicker" type="file" multiple hidden>
   <input id="wasmPicker" type="file" accept=".wasm,application/wasm" hidden>
@@ -1309,8 +1334,43 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
 `;
 
 (() => {
-  const $ = (s, root=document) => root.querySelector(s);
+  let activeWindow=null;
+  const $ = (s, root=document) => {
+    if(root===document&&activeWindow){
+      if(s==="#appWindow")return activeWindow;
+      const scoped=activeWindow.querySelector(s);
+      if(scoped)return scoped;
+    }
+    return root.querySelector(s);
+  };
   const desktop0=document.getElementById("desktop");
+  const appWindows=new Map();let nextWindowZ=30;
+  const windowNames={console:["⌨️","Command Prompt"],library:["🗂️","My Library"],compat:["🧪","Compatibility Center"],wasm:["🌐","WebAssembly Runtime"],details:["📦","File Details"],about:["ℹ️","About LaunchBox"]};
+  const appKeyFor=view=>view==="details"?"library":view;
+  function syncTaskbar(){document.querySelectorAll(".task-app").forEach(b=>{const w=appWindows.get(b.dataset.open);b.classList.toggle("active",!!w&&!w.classList.contains("hidden"));b.classList.toggle("running",!!w);b.setAttribute("aria-pressed",String(!!w&&!w.classList.contains("hidden")));});}
+  function activateWindow(w){if(!w||w.classList.contains("hidden"))return;activeWindow=w;state.view=w.dataset.view||"library";state.selected=w.dataset.selected||null;w.style.zIndex=String(++nextWindowZ);document.querySelectorAll(".window").forEach(x=>x.classList.toggle("focused",x===w));syncTaskbar();}
+  function topVisible(except){return [...document.querySelectorAll(".window")].filter(w=>w!==except&&!w.classList.contains("hidden")).sort((a,b)=>(Number(b.style.zIndex)||0)-(Number(a.style.zIndex)||0))[0]||null;}
+  function hideWindow(w,close=false){if(!w)return;const view=w.dataset.view,key=w.dataset.appKey;if(close){if(view==="wasm")stopWasmRunner("Runtime window closed.");if(view==="compat")stopX86Runner("CPU tests window closed.");if(appWindows.get(key)===w)appWindows.delete(key);}w.classList.add("hidden");if(activeWindow===w){activeWindow=null;const next=topVisible(w);if(next)activateWindow(next);}syncTaskbar();}
+  function attachWindow(w){
+    w.addEventListener("pointerdown",()=>activateWindow(w));
+    w.querySelector("#minimizeWindow").onclick=()=>hideWindow(w);
+    w.querySelector("#closeWindow").onclick=()=>hideWindow(w,true);
+    w.querySelector("#maximizeWindow").onclick=()=>{activateWindow(w);const on=w.classList.toggle("maximized");w.querySelector("#maximizeWindow").innerHTML=on?"&#10064;":"&#9744;";w.querySelector("#maximizeWindow").setAttribute("aria-label",on?"Restore":"Maximize");};
+    const bar=w.querySelector("#titlebar");bar.addEventListener("dblclick",e=>{if(!e.target.closest("button"))w.querySelector("#maximizeWindow").click();});
+    let drag=null;
+    bar.addEventListener("pointerdown",e=>{if(e.pointerType==="touch"||e.target.closest("button")||w.classList.contains("maximized")||matchMedia("(max-width:700px)").matches)return;activateWindow(w);const r=w.getBoundingClientRect();drag={x:e.clientX,y:e.clientY,left:r.left,top:r.top};bar.setPointerCapture(e.pointerId);});
+    bar.addEventListener("pointermove",e=>{if(!drag)return;const x=Math.max(8,Math.min(innerWidth-w.offsetWidth-8,drag.left+e.clientX-drag.x)),y=Math.max(8,Math.min(innerHeight-90,drag.top+e.clientY-drag.y));w.style.left=x+"px";w.style.top=y+"px";w.style.transform="none";});
+    const end=()=>drag=null;bar.addEventListener("pointerup",end);bar.addEventListener("pointercancel",end);
+  }
+  function getOrCreateWindow(view){
+    const key=appKeyFor(view);let w=appWindows.get(key);if(w)return w;
+    const template=document.getElementById("appWindow");
+    if(!template.dataset.initialized){w=template;template.dataset.initialized="true";}
+    else{w=template.cloneNode(true);w.dataset.initialized="true";desktop0.appendChild(w);}
+    w.dataset.appKey=key;w.dataset.view=view;w.dataset.selected="";w.classList.remove("hidden","maximized");w.style.zIndex=String(++nextWindowZ);
+    const offset=(appWindows.size%6)*28;w.style.left="calc(50% - 390px + "+offset+"px)";w.style.top="calc(50% - 270px + "+offset+"px)";w.style.transform="none";
+    appWindows.set(key,w);attachWindow(w);return w;
+  }
   const state = { view:"library", files:[], wasiFiles:[], guestFiles:[], wasmArgs:[], wasmEnv:[], selected:null, db:null, memoryOnly:false, toastTimer:0, dragDepth:0, wasmFile:null, wasmWorker:null, wasmWorkerUrl:null, wasmTimer:0, wasmTimeoutMs:30000, x86Worker:null, x86WorkerUrl:null, x86Timer:0 };
   const dbName = "launchbox-local-library";
   const fmtSize = n => n < 1024 ? n+" B" : n < 1048576 ? (n/1024).toFixed(1)+" KB" : n < 1073741824 ? (n/1048576).toFixed(2)+" MB" : (n/1073741824).toFixed(2)+" GB";
@@ -1524,13 +1584,16 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     state.files=state.files.filter(x=>String(x.id)!==String(id));if(String(state.selected)===String(id))state.selected=null;render();
   }
   function setView(view, selected=null){
-    if(state.view==="wasm"&&view!=="wasm")stopWasmRunner("Runtime closed.");
-    if(view!=="compat")stopX86Runner("CPU tests closed.");
-    state.view=view;state.selected=selected;$("#startMenu").classList.add("hidden");$("#appWindow").classList.remove("hidden");
-    const names={console:["⌨️","Command Prompt"],library:["🗂️","My Library"],compat:["🧪","Compatibility Center"],wasm:["🌐","WebAssembly Runtime"],details:["📦","File Details"],about:["ℹ️","About LaunchBox"]};
-    $("#windowGlyph").textContent=names[view][0];$("#windowTitle").textContent=names[view][1];render();
+    const previous=activeWindow?.dataset.view||state.view;
+    if(previous==="wasm"&&view!=="wasm")stopWasmRunner("Runtime view changed.");
+    if(previous==="compat"&&view!=="compat")stopX86Runner("CPU tests closed.");
+    if(!activeWindow)activeWindow=getOrCreateWindow(view);
+    state.view=view;state.selected=selected;activeWindow.dataset.view=view;activeWindow.dataset.selected=selected===null?"":String(selected);
+    activeWindow.classList.remove("hidden");activeWindow.querySelector("#windowGlyph").textContent=windowNames[view][0];activeWindow.querySelector("#windowTitle").textContent=windowNames[view][1];
+    $("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");activateWindow(activeWindow);render();
   }
   function render(){
+    if(!activeWindow)return;
     if(state.view==="library")renderLibrary();else if(state.view==="compat")renderCompat();else if(state.view==="wasm")renderWasm();else if(state.view==="details")renderDetails();else if(state.view==="console")renderConsole();else renderAbout();
   }
   function renderLibrary(){
@@ -2017,7 +2080,7 @@ self.onmessage=async function(ev){try{
   function renderAbout(){
     $("#windowBody").innerHTML=`<div class="card"><h2 style="margin-top:0">LaunchBox</h2><p class="muted">A self-contained local browser desktop for organizing executable files and exploring what can realistically run inside a browser.</p><p>Open <code>index.html</code> directly. No local server, extension, companion executable, or account is required.</p></div><div class="section-title">Privacy and safety</div><div class="card"><ul style="margin:0;padding-left:19px;color:#b6c5da"><li>Files are read locally by the browser.</li><li>Imported file data is stored in this browser profile using IndexedDB when available.</li><li>No network requests or external libraries are used.</li><li>Native executable files are never launched by this page.</li><li>Removing a library item deletes its stored copy from this browser database.</li></ul></div><div class="section-title">Current limitations</div><div class="card"><p style="margin:0">This is a browser desktop with a limited WASI Preview 1 runner. It is not a Windows virtual machine, Wine replacement, or universal executable emulator. Native Windows, Linux, macOS, and DOS binaries are not launched by this page.</p></div>`;
   }
-  function openWindow(view){setView(view);$("#appWindow").classList.remove("hidden");document.querySelectorAll(".task-app").forEach(x=>x.classList.toggle("active",x.dataset.open===view))}
+  function openWindow(view,selected=null){const w=getOrCreateWindow(view);activeWindow=w;activateWindow(w);if(w.dataset.view!==view||selected!==null)setView(view,selected);else{w.classList.remove("hidden");render();}$("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");syncTaskbar();}
   $("#filePicker").addEventListener("change",async e=>{await importFiles(e.target.files);e.target.value="";});
   $("#wasmPicker").addEventListener("change",e=>{const file=e.target.files&&e.target.files[0];if(file){stopWasmRunner("Ready.");state.wasmFile={name:file.name,blob:file};setView("wasm");toast("Loaded "+file.name+" into the WebAssembly runtime.");}e.target.value="";});
   $("#wasiFilePicker").addEventListener("change",async e=>{await importWasiFiles(e.target.files);e.target.value="";});
@@ -2026,25 +2089,34 @@ self.onmessage=async function(ev){try{
     const target=e.target instanceof Element?e.target:e.target&&e.target.parentElement;
     const b=target&&target.closest("[data-open]");if(!b)return;
     const view=b.dataset.open;if(!["console","library","compat","wasm","details","about"].includes(view))return;
-    if(e.type==="click"&&e.detail!==0)return;
-    e.preventDefault();e.stopImmediatePropagation();
-    document.querySelectorAll(".desk-icon").forEach(x=>x.classList.toggle("sel",x===b));
-    $("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");
-    openWindow(view);
+    if(b.classList.contains("desk-icon")){
+      if(e.type==="click"&&e.detail===0){e.preventDefault();openWindow(view);return;}
+      if(e.type!=="pointerup")return;
+      e.preventDefault();e.stopImmediatePropagation();document.querySelectorAll(".desk-icon").forEach(x=>x.classList.toggle("sel",x===b));
+      if(e.pointerType==="touch"){openWindow(view);return;}
+      const now=Date.now(),last=Number(b.dataset.lastTap||0);b.dataset.lastTap=String(now);if(now-last<420){b.dataset.lastTap="0";openWindow(view);}return;
+    }
+    if(e.type!=="click")return;e.preventDefault();e.stopImmediatePropagation();openWindow(view);
   };
   document.addEventListener("pointerup",openShortcut,true);
   document.addEventListener("click",openShortcut,true);$("#startImport").onclick=()=>{$("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");$("#filePicker").click();};$("#startSearch").oninput=e=>{const q=e.target.value.trim().toLowerCase();const tiles=[...document.querySelectorAll("#startMenu .tile")];let shown=0;tiles.forEach(t=>{const match=t.textContent.toLowerCase().includes(q);t.style.display=match?"":"none";if(match)shown++;});$("#startNoResults").hidden=!q||shown>0;$("#startRecommended").hidden=!!q;};const toggleMax=()=>{const w=$("#appWindow"),on=w.classList.toggle("maximized");$("#maximizeWindow").innerHTML=on?"&#10064;":"&#9744;";};$("#maximizeWindow").onclick=toggleMax;$("#titlebar").addEventListener("dblclick",e=>{if(!e.target.closest("button"))toggleMax();});
-  const hideAppWindow=()=>{$("#appWindow").classList.add("hidden");document.querySelectorAll(".task-app").forEach(x=>x.classList.remove("active"));};$("#closeWindow").onclick=()=>{hideAppWindow();stopWasmRunner("Window closed.");stopX86Runner("CPU tests closed.");};$("#minimizeWindow").onclick=hideAppWindow;
+  const hideAppWindow=()=>hideWindow(activeWindow);
   $("#startButton").onclick=()=>{const menu=$("#startMenu"),open=menu.classList.toggle("hidden")===false;$("#startButton").setAttribute("aria-expanded",String(open));if(open){$("#startSearch").value="";document.querySelectorAll("#startMenu .tile").forEach(t=>t.style.display="");$("#startNoResults").hidden=true;requestAnimationFrame(()=>$("#startSearch").focus());}};
   document.addEventListener("click",e=>{if(!e.target.closest("#startMenu")&&!e.target.closest("#startButton")){$("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");}});
-  document.addEventListener("keydown",e=>{if(e.key==="Escape"){$("#appWindow").classList.add("hidden");document.querySelectorAll(".task-app").forEach(x=>x.classList.remove("active"));$("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");stopWasmRunner("Window closed.");stopX86Runner("CPU tests closed.");}});
+  document.addEventListener("keydown",e=>{if(e.key==="Escape"){$("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");if(activeWindow)hideWindow(activeWindow);}});
   const desktop=$("#desktop");desktop.addEventListener("dragover",e=>{e.preventDefault()});desktop.addEventListener("drop",e=>{if(e.dataTransfer.files.length){e.preventDefault();importFiles(e.dataTransfer.files)}});
-  // Lightweight draggable window; keep its title bar reachable on small screens.
-  let drag=null;$("#titlebar").addEventListener("pointerdown",e=>{if(e.pointerType==="touch"||e.target.closest("button")||$("#appWindow").classList.contains("maximized")||matchMedia("(max-width: 700px)").matches)return;const w=$("#appWindow"),r=w.getBoundingClientRect();drag={x:e.clientX,y:e.clientY,left:r.left,top:r.top};$("#titlebar").setPointerCapture(e.pointerId)});
-  $("#titlebar").addEventListener("pointermove",e=>{if(!drag)return;const w=$("#appWindow"),x=Math.max(8,Math.min(innerWidth-w.offsetWidth-8,drag.left+e.clientX-drag.x)),y=Math.max(8,Math.min(innerHeight-100,drag.top+e.clientY-drag.y));w.style.left=x+"px";w.style.top=y+"px";w.style.transform="none"});
-  $("#titlebar").addEventListener("pointerup",()=>drag=null);$("#titlebar").addEventListener("pointercancel",()=>drag=null);
+  const contextMenu=$("#desktopContext"),selectionBox=$("#desktopSelection");
+  const hideContext=()=>contextMenu.classList.add("hidden");
+  desktop0.addEventListener("contextmenu",e=>{if(e.target.closest(".window,.taskbar,.start-menu,.desktop-context"))return;e.preventDefault();const icon=e.target.closest(".desk-icon");if(icon)document.querySelectorAll(".desk-icon").forEach(x=>x.classList.toggle("sel",x===icon));contextMenu.style.left=Math.max(6,Math.min(e.clientX,innerWidth-220))+"px";contextMenu.style.top=Math.max(6,Math.min(e.clientY,innerHeight-150))+"px";contextMenu.classList.remove("hidden");});
+  document.addEventListener("pointerdown",e=>{if(!e.target.closest("#desktopContext"))hideContext();});
+  contextMenu.addEventListener("click",e=>{const action=e.target.closest("[data-context]")?.dataset.context;if(!action)return;hideContext();if(action==="import")$("#filePicker").click();else if(action==="about")openWindow("about");else{document.querySelectorAll(".desk-icon").forEach(x=>x.classList.remove("sel"));toast("Desktop refreshed.");}});
+  let selecting=null;
+  desktop0.addEventListener("pointerdown",e=>{if(e.button!==0||e.target.closest(".desk-icon,.window,.taskbar,.start-menu,.desktop-context"))return;selecting={x:e.clientX,y:e.clientY};selectionBox.classList.remove("hidden");Object.assign(selectionBox.style,{left:e.clientX+"px",top:e.clientY+"px",width:"0",height:"0"});document.querySelectorAll(".desk-icon").forEach(x=>x.classList.remove("sel"));});
+  document.addEventListener("pointermove",e=>{if(!selecting)return;const x=Math.min(selecting.x,e.clientX),y=Math.min(selecting.y,e.clientY),w=Math.abs(e.clientX-selecting.x),hh=Math.abs(e.clientY-selecting.y);Object.assign(selectionBox.style,{left:x+"px",top:y+"px",width:w+"px",height:hh+"px"});const box={left:x,top:y,right:x+w,bottom:y+hh};document.querySelectorAll(".desk-icon").forEach(icon=>{const r=icon.getBoundingClientRect();icon.classList.toggle("sel",r.right>box.left&&r.left<box.right&&r.bottom>box.top&&r.top<box.bottom);});});
+  document.addEventListener("pointerup",()=>{if(selecting){selecting=null;selectionBox.classList.add("hidden");}});
+  // Window interaction handlers are attached to each independently managed window.
   function clock(){const d=new Date();$("#clock").innerHTML=d.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})+"<br>"+d.toLocaleDateString()}clock();setInterval(clock,30000);
-  (async()=>{try{state.db=await openDB();await loadFiles()}catch(e){state.memoryOnly=true;toast("Browser storage unavailable; files will only stay for this tab.")}render()})();
+  (async()=>{try{state.db=await openDB();await loadFiles()}catch(e){state.memoryOnly=true;toast("Browser storage unavailable; files will only stay for this tab.")}openWindow("library")})();
 })();
 </script>
 </body>

@@ -1350,7 +1350,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
   function syncTaskbar(){document.querySelectorAll(".task-app").forEach(b=>{const w=appWindows.get(b.dataset.open);b.classList.toggle("active",!!w&&!w.classList.contains("hidden"));b.classList.toggle("running",!!w);b.setAttribute("aria-pressed",String(!!w&&!w.classList.contains("hidden")));});}
   function activateWindow(w){if(!w||w.classList.contains("hidden"))return;activeWindow=w;state.view=w.dataset.view||"library";state.selected=w.dataset.selected||null;w.style.zIndex=String(++nextWindowZ);document.querySelectorAll(".window").forEach(x=>x.classList.toggle("focused",x===w));syncTaskbar();}
   function topVisible(except){return [...document.querySelectorAll(".window")].filter(w=>w!==except&&!w.classList.contains("hidden")).sort((a,b)=>(Number(b.style.zIndex)||0)-(Number(a.style.zIndex)||0))[0]||null;}
-  function hideWindow(w,close=false){if(!w)return;const view=w.dataset.view,key=w.dataset.appKey;if(close){if(view==="wasm")stopWasmRunner("Runtime window closed.");if(view==="compat")stopX86Runner("CPU tests window closed.");if(appWindows.get(key)===w)appWindows.delete(key);}w.classList.add("hidden");if(activeWindow===w){activeWindow=null;const next=topVisible(w);if(next)activateWindow(next);}syncTaskbar();}
+  function hideWindow(w,close=false){if(!w)return;const view=w.dataset.view,key=w.dataset.appKey;if(close){if(view==="wasm")stopWasmRunner("Runtime window closed.");if(view==="compat")stopX86Runner("CPU tests window closed.");if(appWindows.get(key)===w)appWindows.delete(key);}w.classList.add("hidden");if(close&&w!==document.getElementById("appWindow"))w.remove();if(activeWindow===w){activeWindow=null;const next=topVisible(w);if(next)activateWindow(next);}syncTaskbar();}
   function attachWindow(w){
     w.addEventListener("pointerdown",()=>activateWindow(w));
     w.querySelector("#minimizeWindow").onclick=()=>hideWindow(w);
@@ -1589,7 +1589,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     if(previous==="compat"&&view!=="compat")stopX86Runner("CPU tests closed.");
     if(!activeWindow)activeWindow=getOrCreateWindow(view);
     state.view=view;state.selected=selected;activeWindow.dataset.view=view;activeWindow.dataset.selected=selected===null?"":String(selected);
-    activeWindow.classList.remove("hidden");activeWindow.querySelector("#windowGlyph").textContent=windowNames[view][0];activeWindow.querySelector("#windowTitle").textContent=windowNames[view][1];
+    activeWindow.classList.remove("hidden");activeWindow.querySelector("#windowGlyph").textContent=windowNames[view][0];activeWindow.querySelector("#windowTitle").textContent=windowNames[view][1];activeWindow.setAttribute("aria-label",windowNames[view][1]);
     $("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");activateWindow(activeWindow);render();
   }
   function render(){

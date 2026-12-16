@@ -1102,7 +1102,7 @@ function runTests(){
   if(HOST_API.QueryDepthSList.fn(c,[head])!==2)throw Error("Depth did not increase after pushes.");
   if(HOST_API.InterlockedPopEntrySList.fn(c,[head])!==e2||HOST_API.QueryDepthSList.fn(c,[head])!==1)throw Error("Pop order or depth is incorrect.");
   if(HOST_API.InterlockedFlushSList.fn(c,[head])!==e1||HOST_API.QueryDepthSList.fn(c,[head])!==0)throw Error("Flush did not return and clear the remaining list.");
-  mem.write32(e3,0);if(HOST_API.InterlockedPushListSList.fn(c,[head,e2,e3,2])!==0||HOST_API.QueryDepthSList.fn(c,[head])!==2)throw Error("Push-list operation failed.");
+  mem.write32(e2,e3);mem.write32(e3,0);if(HOST_API.InterlockedPushListSList.fn(c,[head,e2,e3,2])!==0||HOST_API.QueryDepthSList.fn(c,[head])!==2)throw Error("Push-list operation failed.");
   if(HOST_API.InterlockedPopEntrySList.fn(c,[head])!==e2||HOST_API.InterlockedPopEntrySList.fn(c,[head])!==e3)throw Error("Pushed list linkage is incorrect.");
   return "SLIST header, links, depth, sequence updates and LIFO behavior passed.";
  }));

@@ -143,7 +143,7 @@ html{height:100%;-webkit-text-size-adjust:100%;text-size-adjust:100%}
  .start-top{padding:15px 16px 4px}.start-menu .search{margin:12px 12px 14px;width:calc(100% - 24px)}
  .start-heading{padding-left:16px;padding-right:16px}.tiles{padding:0 10px;grid-template-columns:repeat(3,minmax(0,1fr))}
  .start-menu .tile{min-height:78px}.recommended-item{width:calc(100% - 20px);margin:0 10px}.start-foot{padding:10px 16px}
- .taskbar{height:calc(54px + env(safe-area-inset-bottom))}
+ .taskbar{height:calc(54px + env(safe-area-inset-bottom));overflow-x:auto;scrollbar-width:none;padding-right:112px}.taskbar::-webkit-scrollbar{display:none}
 }
 @media(max-width:380px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(prefers-reduced-motion:reduce){.start-menu{animation:none}.task-start,.task-app{transition:none}}
@@ -183,7 +183,7 @@ html{height:100%;-webkit-text-size-adjust:100%;text-size-adjust:100%}
     <button class="desk-icon" data-open="about"><span class="glyph">ℹ️</span><span>About</span></button>
   </nav>
   <main class="hero"><div class="eyebrow">A desktop that lives in your browser</div><h2>Bring your programs.<br>Know what can run.</h2><p>Import executable files, keep a local library, and inspect their platform and architecture. LaunchBox runs as a single local website—no server or companion app.</p><div class="hero-actions"><button class="primary" id="heroImport">＋ Import files</button><button id="heroLibrary">Open library</button><button id="heroWasm">Run WebAssembly</button></div><div class="notice">Important: a browser page cannot directly launch native Windows, Linux, or macOS executables. LaunchBox identifies compatibility and provides a foundation for browser-based runtimes; it does not pretend native files are running.</div></main>
-  <div class="taskbar"><button class="task-start" id="startButton" aria-label="Open Start menu" aria-controls="startMenu" aria-expanded="false"><span class="winlogo"><i></i><i></i><i></i><i></i></span></button><button class="task-app" data-open="library" title="Library">🗂️</button><button class="task-app" data-open="compat" title="Compatibility">🧪</button><button class="task-app" data-open="wasm" title="WebAssembly runtime">🌐</button><div class="tray"><span><i class="status-dot"></i>Local only</span><span id="clock"></span></div></div>
+  <div class="taskbar"><button class="task-start" id="startButton" aria-label="Open Start menu" aria-controls="startMenu" aria-expanded="false"><span class="winlogo"><i></i><i></i><i></i><i></i></span></button><button class="task-app" data-open="library" title="Library">🗂️</button><button class="task-app" data-open="compat" title="Compatibility">🧪</button><button class="task-app" data-open="wasm" title="WebAssembly runtime">🌐</button><button class="task-app" data-open="about" title="About LaunchBox">ℹ️</button><button class="task-app" data-open="console" title="Command Prompt">⌨️</button><div class="tray"><span><i class="status-dot"></i>Local only</span><span id="clock"></span></div></div>
   <section class="start-menu hidden" id="startMenu" role="dialog" aria-label="Start menu">
     <div class="start-top"><div><strong>LaunchBox</strong><small>Find apps, files, and tools</small></div><span class="start-local"><i></i> Local session</span></div>
     <label class="sr-only" for="startSearch">Search apps and files</label><input class="search" id="startSearch" placeholder="Search apps and tools" autocomplete="off">

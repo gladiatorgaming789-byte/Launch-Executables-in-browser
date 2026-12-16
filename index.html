@@ -1366,7 +1366,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     const key=appKeyFor(view);let w=appWindows.get(key);if(w)return w;
     const template=document.getElementById("appWindow");
     if(!template.dataset.initialized){w=template;template.dataset.initialized="true";}
-    else{w=template.cloneNode(true);w.removeAttribute("id");w.dataset.initialized="true";desktop0.appendChild(w);}
+    else{w=template.cloneNode(true);w.removeAttribute("id");w.removeAttribute("aria-labelledby");w.dataset.initialized="true";desktop0.appendChild(w);}
     w.dataset.appKey=key;w.dataset.view="";w.dataset.selected="";w.classList.remove("hidden","maximized");w.style.zIndex=String(++nextWindowZ);
     const offset=(appWindows.size%6)*28;w.style.left="calc(50% - 390px + "+offset+"px)";w.style.top="calc(50% - 270px + "+offset+"px)";w.style.transform="none";
     appWindows.set(key,w);attachWindow(w);return w;

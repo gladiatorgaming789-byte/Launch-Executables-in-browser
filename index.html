@@ -1600,8 +1600,9 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     const previousWindow=activeWindow,previousView=state.view,previousSelected=state.selected;
     for(const w of appWindows.values()){
       if(!["library","details","compat"].includes(w.dataset.view))continue;
+      if(w.classList.contains("hidden")){w.dataset.dirty="true";continue;}
       activeWindow=w;state.view=w.dataset.view;state.selected=w.dataset.selected||null;
-      render();
+      delete w.dataset.dirty;render();
     }
     activeWindow=previousWindow;
     state.view=previousWindow?.dataset.view||previousView;
@@ -2091,7 +2092,7 @@ self.onmessage=async function(ev){try{
   function renderAbout(){
     $("#windowBody").innerHTML=`<div class="card"><h2 style="margin-top:0">LaunchBox</h2><p class="muted">A self-contained local browser desktop for organizing executable files and exploring what can realistically run inside a browser.</p><p>Open <code>index.html</code> directly. No local server, extension, companion executable, or account is required.</p></div><div class="section-title">Privacy and safety</div><div class="card"><ul style="margin:0;padding-left:19px;color:#b6c5da"><li>Files are read locally by the browser.</li><li>Imported file data is stored in this browser profile using IndexedDB when available.</li><li>No network requests or external libraries are used.</li><li>Native executable files are never launched by this page.</li><li>Removing a library item deletes its stored copy from this browser database.</li></ul></div><div class="section-title">Current limitations</div><div class="card"><p style="margin:0">This is a browser desktop with a limited WASI Preview 1 runner. It is not a Windows virtual machine, Wine replacement, or universal executable emulator. Native Windows, Linux, macOS, and DOS binaries are not launched by this page.</p></div>`;
   }
-  function openWindow(view,selected=null){const w=getOrCreateWindow(view);w.classList.remove("hidden");activeWindow=w;activateWindow(w);if(w.dataset.view!==view||selected!==null)setView(view,selected);$("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");syncTaskbar();}
+  function openWindow(view,selected=null,preserveView=false){const w=getOrCreateWindow(view);w.classList.remove("hidden");activeWindow=w;activateWindow(w);if(selected!==null||(!preserveView&&w.dataset.view!==view))setView(view,selected);else if(w.dataset.dirty==="true"){delete w.dataset.dirty;render();}$("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");syncTaskbar();}
   $("#filePicker").addEventListener("change",async e=>{await importFiles(e.target.files);e.target.value="";});
   $("#wasmPicker").addEventListener("change",e=>{const file=e.target.files&&e.target.files[0];if(file){stopWasmRunner("Ready.");state.wasmFile={name:file.name,blob:file};openWindow("wasm");render();toast("Loaded "+file.name+" into the WebAssembly runtime.");}e.target.value="";});
   $("#wasiFilePicker").addEventListener("change",async e=>{await importWasiFiles(e.target.files);e.target.value="";});
@@ -2106,10 +2107,9 @@ self.onmessage=async function(ev){try{
       if(e.detail===0||e.detail>=2||matchMedia("(pointer:coarse)").matches)openWindow(view);
       return;
     }
-    openWindow(view);
+    if(b.classList.contains("task-app"))openWindow(view,null,true);else openWindow(view);
   };
-  document.addEventListener("click",openShortcut,true);$("#startImport").onclick=()=>{$("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");$("#filePicker").click();};$("#startSearch").oninput=e=>{const q=e.target.value.trim().toLowerCase();const tiles=[...document.querySelectorAll("#startMenu .tile")];let shown=0;tiles.forEach(t=>{const match=t.textContent.toLowerCase().includes(q);t.style.display=match?"":"none";if(match)shown++;});$("#startNoResults").hidden=!q||shown>0;$("#startRecommended").hidden=!!q;};const toggleMax=()=>{const w=$("#appWindow"),on=w.classList.toggle("maximized");$("#maximizeWindow").innerHTML=on?"&#10064;":"&#9744;";};$("#maximizeWindow").onclick=toggleMax;$("#titlebar").addEventListener("dblclick",e=>{if(!e.target.closest("button"))toggleMax();});
-  const hideAppWindow=()=>hideWindow(activeWindow);
+  document.addEventListener("click",openShortcut,true);$("#startImport").onclick=()=>{$("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");$("#filePicker").click();};$("#startSearch").oninput=e=>{const q=e.target.value.trim().toLowerCase();const tiles=[...document.querySelectorAll("#startMenu .tile")];let shown=0;tiles.forEach(t=>{const match=t.textContent.toLowerCase().includes(q);t.style.display=match?"":"none";if(match)shown++;});$("#startNoResults").hidden=!q||shown>0;$("#startRecommended").hidden=!!q;};
   $("#startButton").onclick=()=>{const menu=$("#startMenu"),open=menu.classList.toggle("hidden")===false;$("#startButton").setAttribute("aria-expanded",String(open));if(open){$("#startSearch").value="";document.querySelectorAll("#startMenu .tile").forEach(t=>t.style.display="");$("#startNoResults").hidden=true;requestAnimationFrame(()=>$("#startSearch").focus());}};
   document.addEventListener("click",e=>{if(!e.target.closest("#startMenu")&&!e.target.closest("#startButton")){$("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");}});
   document.addEventListener("keydown",e=>{if(e.key==="Escape"){$("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");if(activeWindow)hideWindow(activeWindow);}});

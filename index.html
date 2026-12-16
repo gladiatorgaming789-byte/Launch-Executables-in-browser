@@ -2087,18 +2087,16 @@ self.onmessage=async function(ev){try{
   $("#heroImport").onclick=()=>$("#filePicker").click();$("#heroLibrary").onclick=()=>openWindow("library");$("#heroWasm").onclick=()=>openWasmRunner();
   const openShortcut=e=>{
     const target=e.target instanceof Element?e.target:e.target&&e.target.parentElement;
-    const b=target&&target.closest("[data-open]");if(!b)return;
+    const b=target&&target.closest("[data-open]");if(!b||e.type!=="click")return;
     const view=b.dataset.open;if(!["console","library","compat","wasm","details","about"].includes(view))return;
+    e.preventDefault();e.stopImmediatePropagation();
     if(b.classList.contains("desk-icon")){
-      if(e.type==="click"&&e.detail===0){e.preventDefault();openWindow(view);return;}
-      if(e.type!=="pointerup")return;
-      e.preventDefault();e.stopImmediatePropagation();document.querySelectorAll(".desk-icon").forEach(x=>x.classList.toggle("sel",x===b));
-      if(e.pointerType==="touch"){openWindow(view);return;}
-      const now=Date.now(),last=Number(b.dataset.lastTap||0);b.dataset.lastTap=String(now);if(now-last<420){b.dataset.lastTap="0";openWindow(view);}return;
+      document.querySelectorAll(".desk-icon").forEach(x=>x.classList.toggle("sel",x===b));
+      if(e.detail===0||e.detail>=2||matchMedia("(pointer:coarse)").matches)openWindow(view);
+      return;
     }
-    if(e.type!=="click")return;e.preventDefault();e.stopImmediatePropagation();openWindow(view);
+    openWindow(view);
   };
-  document.addEventListener("pointerup",openShortcut,true);
   document.addEventListener("click",openShortcut,true);$("#startImport").onclick=()=>{$("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");$("#filePicker").click();};$("#startSearch").oninput=e=>{const q=e.target.value.trim().toLowerCase();const tiles=[...document.querySelectorAll("#startMenu .tile")];let shown=0;tiles.forEach(t=>{const match=t.textContent.toLowerCase().includes(q);t.style.display=match?"":"none";if(match)shown++;});$("#startNoResults").hidden=!q||shown>0;$("#startRecommended").hidden=!!q;};const toggleMax=()=>{const w=$("#appWindow"),on=w.classList.toggle("maximized");$("#maximizeWindow").innerHTML=on?"&#10064;":"&#9744;";};$("#maximizeWindow").onclick=toggleMax;$("#titlebar").addEventListener("dblclick",e=>{if(!e.target.closest("button"))toggleMax();});
   const hideAppWindow=()=>hideWindow(activeWindow);
   $("#startButton").onclick=()=>{const menu=$("#startMenu"),open=menu.classList.toggle("hidden")===false;$("#startButton").setAttribute("aria-expanded",String(open));if(open){$("#startSearch").value="";document.querySelectorAll("#startMenu .tile").forEach(t=>t.style.display="");$("#startNoResults").hidden=true;requestAnimationFrame(()=>$("#startSearch").focus());}};

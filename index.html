@@ -411,7 +411,7 @@ function mapPE32(buffer,loadBase,opts){opts=opts||{};
  if(tlsDir.rva&&tlsDir.size>=0x18){if(tlsDir.rva+0x18>image.length)throw Error("TLS directory is outside the mapped image.");const tv=new DataView(image.buffer),t=tlsDir.rva;tls={start:tv.getUint32(t,true),end:tv.getUint32(t+4,true),indexAddr:tv.getUint32(t+8,true),callbacks:tv.getUint32(t+12,true),zeroFill:tv.getUint32(t+16,true)};if(tls.end<tls.start||(tls.end>tls.start&&(tls.start<base||tls.end>base+imageSize)))throw Error("TLS template range is outside the mapped image.");}
  const stackSize=1024*1024,stackBase=0x70000000,stackTop=stackBase+stackSize;
  if(stackTop>0x80000000||base+imageSize>stackBase)throw Error("Mapped image conflicts with the reserved guest stack address range.");
- return {image,base,preferredBase:preferred,tls,exports,delayImports,delayImportCount,isDll:(coffFlags&0x2000)!==0,imports,importCount,entryPoint:(base+entry)>>>0,entryRva:entry,imageSize,headersSize:headers,sectionCount:sections.length,sections:sections.map(x=>({name:x.name,rva:x.rva,virtualSize:x.virtualSize,rawSize:x.rawSize,flags:x.flags})),relocations,stack:{base:stackBase,size:stackSize,top:stackTop},registers:{EIP:(base+entry)>>>0,ESP:stackTop>>>0}};
+ return {image,base,preferredBase:preferred,tls,exports,delayImports,delayImportCount,isDll:(coffFlags&0x2000)!==0,imports,importCount,entryPoint:(base+entry)>>>0,entryRva:entry,imageSize,headersSize:headers,sectionCount:sections.length,sections:sections.map(x=>({name:x.name,rva:x.rva,virtualSize:x.virtualSize,rawSize:x.rawSize,rawOffset:x.rawOffset,flags:x.flags})),relocations,stack:{base:stackBase,size:stackSize,top:stackTop},registers:{EIP:(base+entry)>>>0,ESP:stackTop>>>0}};
 }
 function makePEFixture(){
  const b=new Uint8Array(0x600),v=new DataView(b.buffer);
@@ -2292,7 +2292,7 @@ self.onmessage=async function(ev){try{
     // still display progress in Command Prompt from the catch handler.
     let progressBytes=0,totalProgressBytes=Number.isFinite(file.size)?Math.max(0,file.size):0;
     const formatProgress=n=>n>=1048576?(n/1048576).toFixed(1)+" MB":n>=1024?(n/1024).toFixed(0)+" KB":n+" bytes";
-    const progressText=()=>"Guest files prepared: "+formatProgress(Math.min(progressBytes,totalProgressBytes))+" / "+formatProgress(totalProgressBytes);
+    const progressText=()=>"Executable code reached: "+formatProgress(Math.min(progressBytes,totalProgressBytes))+" / "+formatProgress(totalProgressBytes);
     const cleanup=message=>{if(finished)return;finished=true;clearTimeout(state.x86Timer);if(worker)worker.terminate();if(state.x86Worker===worker)state.x86Worker=null;if(url)try{URL.revokeObjectURL(url)}catch(_){}if(state.x86WorkerUrl===url)state.x86WorkerUrl=null;button.disabled=false;if(message)summary.textContent=message;};
     try{
       const MAX_FILE=64*1024*1024,MAX_TOTAL=256*1024*1024;

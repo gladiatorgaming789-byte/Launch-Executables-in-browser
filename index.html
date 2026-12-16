@@ -1576,12 +1576,12 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       try{record.id=await tx("files","readwrite",s=>s.add(record));state.files.push(record);added++;}
       catch(e){failed++;if(e&&(/quota/i.test(e.name+" "+e.message))){toast("Browser storage is full. Remove some library files and try again.");break;}state.memoryOnly=true;state.files.push(record);added++;toast("Storage failed; switched to temporary in-memory library.");}
     }
-    render();toast(added?("Imported "+added+" file"+(added===1?"":"s")+(failed?" · "+failed+" failed":"")+"."):failed?"Some files could not be imported.":"Those files are already in your library.");
+    refreshDataWindows();toast(added?("Imported "+added+" file"+(added===1?"":"s")+(failed?" · "+failed+" failed":"")+"."):failed?"Some files could not be imported.":"Those files are already in your library.");
   }
   async function removeFile(id){
     const item=state.files.find(x=>String(x.id)===String(id));if(!item)return;
     if(!state.memoryOnly && typeof id==="number"){try{await tx("files","readwrite",s=>s.delete(id));}catch(e){toast("Could not remove file from browser storage.");return;}}
-    state.files=state.files.filter(x=>String(x.id)!==String(id));if(String(state.selected)===String(id))state.selected=null;render();
+    state.files=state.files.filter(x=>String(x.id)!==String(id));if(String(state.selected)===String(id))state.selected=null;refreshDataWindows();
   }
   function setView(view, selected=null){
     const previous=activeWindow?.dataset.view||state.view;
@@ -1595,6 +1595,17 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
   function render(){
     if(!activeWindow)return;
     if(state.view==="library")renderLibrary();else if(state.view==="compat")renderCompat();else if(state.view==="wasm")renderWasm();else if(state.view==="details")renderDetails();else if(state.view==="console")renderConsole();else renderAbout();
+  }
+  function refreshDataWindows(){
+    const previousWindow=activeWindow,previousView=state.view,previousSelected=state.selected;
+    for(const w of appWindows.values()){
+      if(!["library","details","compat"].includes(w.dataset.view))continue;
+      activeWindow=w;state.view=w.dataset.view;state.selected=w.dataset.selected||null;
+      render();
+    }
+    activeWindow=previousWindow;
+    state.view=previousWindow?.dataset.view||previousView;
+    state.selected=previousWindow?.dataset.selected||previousSelected;
   }
   function renderLibrary(){
     const rows=state.files.map(f=>`<div class="file-row"><div class="file-icon">${f.info.icon}</div><div class="file-main"><strong title="${esc(f.name)}">${esc(f.name)}</strong><small>${esc(f.info.format)} · ${fmtSize(f.size)} · ${esc(f.info.platform)}</small></div><span class="pill ${f.info.status==="inspectable"||(f.info.peDetails&&f.info.peDetails.loaderReady)?"good":"warn"}">${f.info.status==="inspectable"?"Browser format":(f.info.peDetails&&f.info.peDetails.loaderReady)?"Windows PE32 · experimental":"Native / unsupported"}</span><button data-details="${esc(f.id)}">Details</button>${f.info.format==="WebAssembly module"?'<button class="primary" data-run-wasm="'+esc(f.id)+'">Run</button>':''}${f.info.peDetails&&f.info.peDetails.loaderReady?'<button class="primary" data-run-pe="'+esc(f.id)+'">▶ Run</button>':''}<button class="danger quiet" data-remove="${esc(f.id)}" title="Remove file">✕</button></div>`).join("");

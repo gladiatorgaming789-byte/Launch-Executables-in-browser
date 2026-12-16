@@ -1367,7 +1367,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     const template=document.getElementById("appWindow");
     if(!template.dataset.initialized){w=template;template.dataset.initialized="true";}
     else{w=template.cloneNode(true);w.dataset.initialized="true";desktop0.appendChild(w);}
-    w.dataset.appKey=key;w.dataset.view=view;w.dataset.selected="";w.classList.remove("hidden","maximized");w.style.zIndex=String(++nextWindowZ);
+    w.dataset.appKey=key;w.dataset.view="";w.dataset.selected="";w.classList.remove("hidden","maximized");w.style.zIndex=String(++nextWindowZ);
     const offset=(appWindows.size%6)*28;w.style.left="calc(50% - 390px + "+offset+"px)";w.style.top="calc(50% - 270px + "+offset+"px)";w.style.transform="none";
     appWindows.set(key,w);attachWindow(w);return w;
   }
@@ -2080,7 +2080,7 @@ self.onmessage=async function(ev){try{
   function renderAbout(){
     $("#windowBody").innerHTML=`<div class="card"><h2 style="margin-top:0">LaunchBox</h2><p class="muted">A self-contained local browser desktop for organizing executable files and exploring what can realistically run inside a browser.</p><p>Open <code>index.html</code> directly. No local server, extension, companion executable, or account is required.</p></div><div class="section-title">Privacy and safety</div><div class="card"><ul style="margin:0;padding-left:19px;color:#b6c5da"><li>Files are read locally by the browser.</li><li>Imported file data is stored in this browser profile using IndexedDB when available.</li><li>No network requests or external libraries are used.</li><li>Native executable files are never launched by this page.</li><li>Removing a library item deletes its stored copy from this browser database.</li></ul></div><div class="section-title">Current limitations</div><div class="card"><p style="margin:0">This is a browser desktop with a limited WASI Preview 1 runner. It is not a Windows virtual machine, Wine replacement, or universal executable emulator. Native Windows, Linux, macOS, and DOS binaries are not launched by this page.</p></div>`;
   }
-  function openWindow(view,selected=null){const w=getOrCreateWindow(view);activeWindow=w;activateWindow(w);if(w.dataset.view!==view||selected!==null)setView(view,selected);else{w.classList.remove("hidden");render();}$("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");syncTaskbar();}
+  function openWindow(view,selected=null){const w=getOrCreateWindow(view);w.classList.remove("hidden");activeWindow=w;activateWindow(w);if(w.dataset.view!==view||selected!==null)setView(view,selected);else render();$("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");syncTaskbar();}
   $("#filePicker").addEventListener("change",async e=>{await importFiles(e.target.files);e.target.value="";});
   $("#wasmPicker").addEventListener("change",e=>{const file=e.target.files&&e.target.files[0];if(file){stopWasmRunner("Ready.");state.wasmFile={name:file.name,blob:file};setView("wasm");toast("Loaded "+file.name+" into the WebAssembly runtime.");}e.target.value="";});
   $("#wasiFilePicker").addEventListener("change",async e=>{await importWasiFiles(e.target.files);e.target.value="";});

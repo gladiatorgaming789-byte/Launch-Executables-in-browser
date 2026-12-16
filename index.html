@@ -171,6 +171,28 @@ html{height:100%;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 @media(max-width:700px){.window,.window.maximized{left:0!important;top:0!important;transform:none!important;width:100vw;min-width:0;height:calc(100dvh - 54px - env(safe-area-inset-bottom));border-radius:0}.window:not(.focused){display:none}.desk-icon{width:68px;min-height:68px}}
 @media(prefers-reduced-motion:reduce){.window{animation:none}}
 
+
+/* Keep taskbar app glyphs on the same optical center as the Start button. */
+.taskbar > .task-start,
+.taskbar > .task-app{
+  box-sizing:border-box;
+  display:grid;
+  place-items:center;
+  padding:0;
+  line-height:1;
+  flex-shrink:0;
+}
+.taskbar > .task-start{min-width:40px;min-height:40px}
+.taskbar > .task-app{min-width:40px;min-height:40px}
+@media(max-width:700px){
+  .taskbar > .task-start,
+  .taskbar > .task-app{min-width:42px;min-height:42px}
+}
+@media(max-width:380px){
+  .taskbar > .task-start,
+  .taskbar > .task-app{min-width:38px;min-height:40px}
+}
+
 </style>
 </head>
 <body>

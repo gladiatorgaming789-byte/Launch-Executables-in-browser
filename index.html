@@ -1271,7 +1271,7 @@ function bootPEGuest(bytes,o={}){
  const mapped=mapPE32(bytes,o.loadBase),memory=preparePEGuest(mapped),process=new GuestProcessContext(memory,{programName:o.programName||"program.exe",currentDirectory:o.currentDirectory,args:o.args,env:o.env});
  process.filesystem=new GuestVirtualFileSystem(o.fsSnapshot||[]);
  if(o.programImagePath&&o.programImageBytes)process.filesystem.mountReadOnlyFile(o.programImagePath,o.programImageBytes);
- process.moduleBase=mapped.base;process.initializeLoaderEnvironment(memory,mapped);
+ process.moduleBase=mapped.base;process.imageSize=mapped.imageSize;process.initializeLoaderEnvironment(memory,mapped);
  const loaded=loadGuestModules(mapped,memory,o.dlls),all=[];for(const m of [mapped,...loaded.mods])for(const it of m.imports)all.push({...it,modBase:m.base});
  const resolver=item=>{const mod=loaded.find(item.dll);if(!mod)return 0;const rva=item.kind==="ordinal"?mod.exports.byOrdinal.get(item.ordinal):mod.exports.byName.get(item.name);return rva?(mod.base+rva)>>>0:0;};
  const imports=installPEImports({...mapped,imports:all,resolver},memory),heap=installPEHeap(memory),params=initializeProcessParameters(process,memory,mapped,heap),tls=installPETLS(mapped,memory,process);

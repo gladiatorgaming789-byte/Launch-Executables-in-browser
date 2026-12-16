@@ -927,7 +927,24 @@ function installPETLS(mapped,memory,process){
  if(t.indexAddr){try{memory.loaderWrite32(t.indexAddr,0);}catch(e){}}
  return {present:true,block:(base+16)>>>0,size:total,callbacks:t.callbacks};
 }
-function mapSections(memory,m,label){if(m.headersSize)memory.map(m.base,m.image.slice(0,m.headersSize),"r",label+" headers");for(const sec of m.sections){const span=Math.max(sec.virtualSize,sec.rawSize);if(!span)continue;const perms=(sec.flags&0x40000000?"r":"")+(sec.flags&0x80000000?"w":"")+(sec.flags&0x20000000?"x":"");if(perms)memory.map((m.base+sec.rva)>>>0,m.image.slice(sec.rva,sec.rva+span),perms,label+" "+sec.name);}}
+function mapPESections(memory,m,label){
+ const pageSize=4096,roundPage=n=>Math.ceil(n/pageSize)*pageSize;
+ if(m.headersSize){
+  const size=roundPage(m.headersSize),bytes=new Uint8Array(size);
+  bytes.set(m.image.subarray(0,m.headersSize));
+  memory.map(m.base,bytes,"r",label+" headers");
+ }
+ for(const sec of m.sections){
+  const span=Math.max(sec.virtualSize,sec.rawSize);if(!span)continue;
+  const perms=(sec.flags&0x40000000?"r":"")+(sec.flags&0x80000000?"w":"")+(sec.flags&0x20000000?"x":"");
+  if(!perms)continue;
+  const mappedSize=roundPage(span);
+  if(sec.rva+mappedSize>m.image.length)throw Error("PE section "+sec.name+" exceeds the page-rounded image bounds.");
+  const bytes=new Uint8Array(mappedSize);bytes.set(m.image.subarray(sec.rva,sec.rva+span));
+  memory.map((m.base+sec.rva)>>>0,bytes,perms,label+" "+sec.name);
+ }
+}
+function mapSections(memory,m,label){mapPESections(memory,m,label);}
 function loadGuestModules(mapped,memory,dlls){
  const lib=new Map(),mods=[],byName=new Map(),loading=new Set(),reserved=[[0x50000000,0x51000000],[0x58000000,0x5a000000],[0x60000000,0x60100000],[0x68000000,0x80000000]];let nextBase=0x10000000;
  for(const d of dlls||[]){const n=String(d.name).toLowerCase();lib.set(n,d);lib.set(n.replace(/\.dll$/,""),d);}
@@ -959,7 +976,7 @@ function makePETLSFixture(code){const b=makePEFixture(),v=new DataView(b.buffer)
 function runPEFixtureGuest(code){const g=bootPEGuest(makePETLSFixture(Uint8Array.from(code)),{programName:"t.exe",instructionLimit:1000}),cb=g.tls.present&&g.tls.callbacks?g.cpu.runTLSCallbacks(g.tls.callbacks,g.mapped.base):0;return {g,cb,result:g.cpu.run()};}
 function makePECPUFixture(code){const memory=new GuestMemory(),mapped={base:0x1000,entryPoint:0x1000,stack:{base:0x70000000,size:0x10000,top:0x70010000}};memory.map(0x1000,Uint8Array.from(code),"rx","SSE test code");memory.map(mapped.stack.base,new Uint8Array(mapped.stack.size),"rw","SSE test stack");return {memory,cpu:new PEGuestCPU(memory,mapped,100)};}
 function decodeGuestOutput(bytes){if(typeof TextDecoder==="function")return new TextDecoder("utf-8",{fatal:false}).decode(bytes);{let out="";for(let i=0;i<bytes.length;i+=8192)out+=String.fromCharCode(...bytes.subarray(i,i+8192));return out;}}
-function preparePEGuest(mapped){const memory=new GuestMemory();if(mapped.headersSize)memory.map(mapped.base,mapped.image.slice(0,mapped.headersSize),"r","PE headers");for(const sec of mapped.sections){const span=Math.max(sec.virtualSize,sec.rawSize);if(!span)continue;const perms=(sec.flags&0x40000000?"r":"")+(sec.flags&0x80000000?"w":"")+(sec.flags&0x20000000?"x":"");if(perms)memory.map((mapped.base+sec.rva)>>>0,mapped.image.slice(sec.rva,sec.rva+span),perms,"PE section "+sec.name);}memory.map(mapped.stack.base,new Uint8Array(mapped.stack.size),"rw","guest stack");return memory;}
+function preparePEGuest(mapped){const memory=new GuestMemory();mapPESections(memory,mapped,"PE");memory.map(mapped.stack.base,new Uint8Array(mapped.stack.size),"rw","guest stack");return memory;}
 function executePEFixture(){const b=makePEFixture();b.set([0xb8,42,0,0,0,0xc3],0x200);const mapped=mapPE32(b,null),memory=preparePEGuest(mapped),cpu=new PEGuestCPU(memory,mapped,100);return cpu.run();}
 
 
@@ -1009,6 +1026,14 @@ function makePEHeapAPIFixture(){
 }
 function runTests(){
  const results=[];
+ results.push(test("PE image sections are mapped to Windows page boundaries",()=>{
+  const mapped=mapPE32(makePEFixture(),null),memory=preparePEGuest(mapped);
+  const page=memory.region(mapped.base+0x1fff,1,"x");
+  if(page.region.base!==mapped.base+0x1000||page.region.end!==mapped.base+0x2000)throw Error("Executable section was not padded to its 4 KiB page.");
+  const old=memory.protectRange(mapped.base+0x1000,0x80,2);
+  if(old!==0x20)throw Error("VirtualProtect could not change protection on a page-rounded PE section.");
+  return "Section padding and page-granular protection succeeded.";
+ }));
  results.push(test("Win32 critical sections track ownership and recursion",()=>{const mem=new GuestMemory();mem.map(0x50000000,new Uint8Array(4096),"rw","critical-section test");const c={mem,process:{threadId:0x1234},apiState:{lastError:0}},p=0x50000100;criticalSectionInitialize(c,p,4000);if((mem.read32(p+4)|0)!==-1)throw Error("Initial lock count is not -1.");if(!criticalSectionEnter(c,p)||mem.read32(p+12)!==0x1234||mem.read32(p+8)!==1||(mem.read32(p+4)|0)!==0)throw Error("First acquisition did not establish ownership.");criticalSectionEnter(c,p);if(mem.read32(p+8)!==2||(mem.read32(p+4)|0)!==1)throw Error("Recursive acquisition was not tracked.");criticalSectionLeave(c,p);if(mem.read32(p+12)!==0x1234||mem.read32(p+8)!==1||(mem.read32(p+4)|0)!==0)throw Error("Recursive release cleared ownership too early.");criticalSectionLeave(c,p);if(mem.read32(p+12)!==0||mem.read32(p+8)!==0||(mem.read32(p+4)|0)!==-1)throw Error("Final release did not restore the unlocked state.");return "Lock count, owner thread, and recursive depth transition correctly."; }));
  results.push(test("Win32 critical-section try-enter respects foreign ownership",()=>{const mem=new GuestMemory();mem.map(0x50000000,new Uint8Array(4096),"rw","critical-section contention test");const c={mem,process:{threadId:0x1234},apiState:{lastError:0}},p=0x50000100;criticalSectionInitialize(c,p);mem.write32(p+4,0);mem.write32(p+8,1);mem.write32(p+12,0x5678);if(criticalSectionEnter(c,p,true)!==0||mem.read32(p+12)!==0x5678||mem.read32(p+8)!==1)throw Error("Try-enter modified a lock owned by another thread.");return "Try-enter fails without corrupting another thread's ownership."; }));
 

@@ -678,6 +678,7 @@ const HOST_API={
 
  // Synchronization primitives are cooperative: the guest currently runs one
  // x86 thread, so waits complete immediately when their predicate is already true.
+ SetDefaultDllDirectories:{argc:1,fn:(c,a)=>{const flags=a[0]>>>0,valid=0x00001000|0x00000400|0x00000800|0x00000200|0x00000100;if(flags&~valid){c.apiState.lastError=87;return 0;}c.apiState.defaultDllDirectories=flags;c.apiState.lastError=0;return 1;}},
  SetThreadErrorMode:{argc:2,fn:(c,a)=>{const old=c.apiState.threadErrorMode||0;if(a[1])c.mem.write32(a[1],old);c.apiState.threadErrorMode=a[0]>>>0;c.apiState.lastError=0;return 1;}},
  SwitchToThread:{argc:0,fn:()=>0},
  WakeConditionVariable:{argc:1,fn:(c,a)=>{c.apiState.wokenConditions=c.apiState.wokenConditions||new Set();c.apiState.wokenConditions.add(a[0]>>>0);return 0;}},
@@ -1345,6 +1346,8 @@ function runTests(){
   if(old!==0x20)throw Error("VirtualProtect could not change protection on a page-rounded PE section.");
   return "Section padding and page-granular protection succeeded.";
  }));
+ results.push(test("kernel32: SetDefaultDllDirectories accepts documented search flags",()=>{const c={apiState:{lastError:0}};for(const flags of [0x1000,0x400,0x800,0x200,0x100,0x1000|0x800]){if(HOST_API.SetDefaultDllDirectories.fn(c,[flags])!==1||c.apiState.lastError!==0||c.apiState.defaultDllDirectories!==flags)throw Error("Valid DLL directory flags were not stored.");}return "Accepted supported LOAD_LIBRARY_SEARCH flag combinations and retained the process setting."; }));
+ results.push(test("kernel32: SetDefaultDllDirectories rejects unsupported flags",()=>{const c={apiState:{lastError:0}};if(HOST_API.SetDefaultDllDirectories.fn(c,[0x80000000])!==0||c.apiState.lastError!==87)throw Error("Invalid flags did not return ERROR_INVALID_PARAMETER.");return "Invalid flag bits return FALSE and ERROR_INVALID_PARAMETER."; }));
  results.push(test("Win32 SLIST APIs initialize, push, pop, flush and report depth",()=>{
   const mem=new GuestMemory();mem.map(0x50000000,new Uint8Array(4096),"rw","slist test");
   const c={mem,process:{threadId:0x1234},apiState:{lastError:0}},head=0x50000100,e1=0x50000200,e2=0x50000210,e3=0x50000220;

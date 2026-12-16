@@ -432,7 +432,42 @@ function criticalSectionLeave(c,p){
  if(nextDepth===0)c.mem.write32(owner,0);
  c.apiState.lastError=0;return 1;
 }
+function slistReadHead(c,p){
+ p=p>>>0;const word=c.mem.read32(p)>>>0;
+ return {depth:word&0xffff,sequence:word>>>16,next:c.mem.read32((p+4)>>>0)>>>0};
+}
+function slistWriteHead(c,p,depth,sequence,next){
+ c.mem.write32(p,(((sequence&0xffff)<<16)|(depth&0xffff))>>>0);
+ c.mem.write32((p+4)>>>0,next>>>0);
+}
+function slistInitialize(c,p){slistWriteHead(c,p,0,0,0);}
+function slistPush(c,p,entry){
+ p=p>>>0;entry=entry>>>0;if(!p||!entry)throw Error("Invalid SLIST pointer.");
+ const h=slistReadHead(c,p);c.mem.write32(entry,h.next);slistWriteHead(c,p,Math.min(0xffff,h.depth+1),(h.sequence+1)&0xffff,entry);return h.next;
+}
+function slistPop(c,p){
+ p=p>>>0;if(!p)throw Error("Invalid SLIST header.");
+ const h=slistReadHead(c,p);if(!h.next)return 0;
+ const next=c.mem.read32(h.next)>>>0;slistWriteHead(c,p,Math.max(0,h.depth-1),(h.sequence+1)&0xffff,next);return h.next;
+}
+function slistFlush(c,p){
+ p=p>>>0;if(!p)throw Error("Invalid SLIST header.");
+ const h=slistReadHead(c,p);slistWriteHead(c,p,0,(h.sequence+1)&0xffff,0);return h.next;
+}
+function slistPushList(c,p,first,last,count){
+ p=p>>>0;first=first>>>0;last=last>>>0;count=count>>>0;
+ if(!p||!first||!last||!count)throw Error("Invalid SLIST list.");
+ const h=slistReadHead(c,p);c.mem.write32(last,h.next);
+ slistWriteHead(c,p,Math.min(0xffff,h.depth+count),(h.sequence+1)&0xffff,first);return h.next;
+}
 const HOST_API={
+ InitializeSListHead:{argc:1,fn:(c,a)=>{slistInitialize(c,a[0]);c.apiState.lastError=0;return 0;}},
+ InterlockedPushEntrySList:{argc:2,fn:(c,a)=>{try{const r=slistPush(c,a[0],a[1]);c.apiState.lastError=0;return r;}catch(e){c.apiState.lastError=87;return 0;}}},
+ InterlockedPopEntrySList:{argc:1,fn:(c,a)=>{try{const r=slistPop(c,a[0]);c.apiState.lastError=0;return r;}catch(e){c.apiState.lastError=87;return 0;}}},
+ InterlockedFlushSList:{argc:1,fn:(c,a)=>{try{const r=slistFlush(c,a[0]);c.apiState.lastError=0;return r;}catch(e){c.apiState.lastError=87;return 0;}}},
+ QueryDepthSList:{argc:1,fn:(c,a)=>{try{const r=slistReadHead(c,a[0]).depth;c.apiState.lastError=0;return r;}catch(e){c.apiState.lastError=87;return 0;}}},
+ InterlockedPushListSList:{argc:4,fn:(c,a)=>{try{const r=slistPushList(c,a[0],a[1],a[2],a[3]);c.apiState.lastError=0;return r;}catch(e){c.apiState.lastError=87;return 0;}}},
+
  CreateFileA:{argc:7,fn:(c,a)=>{try{const path=c.process.readA(c.mem,a[0]),handle=c.process.filesystem.create(path,a[1]>>>0,a[4]>>>0,c.process.currentDirectory);c.apiState.lastError=0;return handle;}catch(e){c.apiState.lastError=/already exists/i.test(e.message)?80:/not found|does not exist/i.test(e.message)?3:5;return 0xffffffff;}}},
  CreateFileW:{argc:7,fn:(c,a)=>{try{const path=c.process.readW(c.mem,a[0]),handle=c.process.filesystem.create(path,a[1]>>>0,a[4]>>>0,c.process.currentDirectory);c.apiState.lastError=0;return handle;}catch(e){c.apiState.lastError=/already exists/i.test(e.message)?80:/not found|does not exist/i.test(e.message)?3:5;return 0xffffffff;}}},
  SetFilePointerEx:{argc:4,fn:(c,a)=>{try{const lo=c.mem.read32(a[1]),hi=c.mem.read32((a[1]+4)>>>0),signed=(BigInt(hi)<<32n)|BigInt(lo),distance=Number(BigInt.asIntN(64,signed)),result=c.process.filesystem.seek(a[0],distance,a[2]);c.mem.write32(a[3],result>>>0);c.mem.write32((a[3]+4)>>>0,Math.floor(result/0x100000000));c.apiState.lastError=0;return 1;}catch(e){c.apiState.lastError=87;return 0;}}},
@@ -1056,6 +1091,20 @@ function runTests(){
   const old=memory.protectRange(mapped.base+0x1000,0x80,2);
   if(old!==0x20)throw Error("VirtualProtect could not change protection on a page-rounded PE section.");
   return "Section padding and page-granular protection succeeded.";
+ }));
+ results.push(test("Win32 SLIST APIs initialize, push, pop, flush and report depth",()=>{
+  const mem=new GuestMemory();mem.map(0x50000000,new Uint8Array(4096),"rw","slist test");
+  const c={mem,process:{threadId:0x1234},apiState:{lastError:0}},head=0x50000100,e1=0x50000200,e2=0x50000210,e3=0x50000220;
+  HOST_API.InitializeSListHead.fn(c,[head]);
+  if(mem.read32(head)!==0||mem.read32(head+4)!==0)throw Error("SLIST header was not zero initialized.");
+  if(HOST_API.InterlockedPushEntrySList.fn(c,[head,e1])!==0)throw Error("First push did not return the old head.");
+  if(HOST_API.InterlockedPushEntrySList.fn(c,[head,e2])!==e1)throw Error("Second push did not return the previous first entry.");
+  if(HOST_API.QueryDepthSList.fn(c,[head])!==2)throw Error("Depth did not increase after pushes.");
+  if(HOST_API.InterlockedPopEntrySList.fn(c,[head])!==e2||HOST_API.QueryDepthSList.fn(c,[head])!==1)throw Error("Pop order or depth is incorrect.");
+  if(HOST_API.InterlockedFlushSList.fn(c,[head])!==e1||HOST_API.QueryDepthSList.fn(c,[head])!==0)throw Error("Flush did not return and clear the remaining list.");
+  mem.write32(e3,0);if(HOST_API.InterlockedPushListSList.fn(c,[head,e2,e3,2])!==0||HOST_API.QueryDepthSList.fn(c,[head])!==2)throw Error("Push-list operation failed.");
+  if(HOST_API.InterlockedPopEntrySList.fn(c,[head])!==e2||HOST_API.InterlockedPopEntrySList.fn(c,[head])!==e3)throw Error("Pushed list linkage is incorrect.");
+  return "SLIST header, links, depth, sequence updates and LIFO behavior passed.";
  }));
  results.push(test("Win32 critical sections track ownership and recursion",()=>{const mem=new GuestMemory();mem.map(0x50000000,new Uint8Array(4096),"rw","critical-section test");const c={mem,process:{threadId:0x1234},apiState:{lastError:0}},p=0x50000100;criticalSectionInitialize(c,p,4000);if((mem.read32(p+4)|0)!==-1)throw Error("Initial lock count is not -1.");if(!criticalSectionEnter(c,p)||mem.read32(p+12)!==0x1234||mem.read32(p+8)!==1||(mem.read32(p+4)|0)!==0)throw Error("First acquisition did not establish ownership.");criticalSectionEnter(c,p);if(mem.read32(p+8)!==2||(mem.read32(p+4)|0)!==1)throw Error("Recursive acquisition was not tracked.");criticalSectionLeave(c,p);if(mem.read32(p+12)!==0x1234||mem.read32(p+8)!==1||(mem.read32(p+4)|0)!==0)throw Error("Recursive release cleared ownership too early.");criticalSectionLeave(c,p);if(mem.read32(p+12)!==0||mem.read32(p+8)!==0||(mem.read32(p+4)|0)!==-1)throw Error("Final release did not restore the unlocked state.");return "Lock count, owner thread, and recursive depth transition correctly."; }));
  results.push(test("Win32 critical-section try-enter respects foreign ownership",()=>{const mem=new GuestMemory();mem.map(0x50000000,new Uint8Array(4096),"rw","critical-section contention test");const c={mem,process:{threadId:0x1234},apiState:{lastError:0}},p=0x50000100;criticalSectionInitialize(c,p);mem.write32(p+4,0);mem.write32(p+8,1);mem.write32(p+12,0x5678);if(criticalSectionEnter(c,p,true)!==0||mem.read32(p+12)!==0x5678||mem.read32(p+8)!==1)throw Error("Try-enter modified a lock owned by another thread.");return "Try-enter fails without corrupting another thread's ownership."; }));

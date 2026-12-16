@@ -1605,8 +1605,8 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       delete w.dataset.dirty;render();
     }
     activeWindow=previousWindow;
-    state.view=previousWindow?.dataset.view||previousView;
-    state.selected=previousWindow?.dataset.selected||previousSelected;
+    state.view=previousWindow?previousWindow.dataset.view||previousView:previousView;
+    state.selected=previousWindow?(previousWindow.dataset.selected||null):previousSelected;
   }
   function renderLibrary(){
     const rows=state.files.map(f=>`<div class="file-row"><div class="file-icon">${f.info.icon}</div><div class="file-main"><strong title="${esc(f.name)}">${esc(f.name)}</strong><small>${esc(f.info.format)} · ${fmtSize(f.size)} · ${esc(f.info.platform)}</small></div><span class="pill ${f.info.status==="inspectable"||(f.info.peDetails&&f.info.peDetails.loaderReady)?"good":"warn"}">${f.info.status==="inspectable"?"Browser format":(f.info.peDetails&&f.info.peDetails.loaderReady)?"Windows PE32 · experimental":"Native / unsupported"}</span><button data-details="${esc(f.id)}">Details</button>${f.info.format==="WebAssembly module"?'<button class="primary" data-run-wasm="'+esc(f.id)+'">Run</button>':''}${f.info.peDetails&&f.info.peDetails.loaderReady?'<button class="primary" data-run-pe="'+esc(f.id)+'">▶ Run</button>':''}<button class="danger quiet" data-remove="${esc(f.id)}" title="Remove file">✕</button></div>`).join("");

@@ -106,7 +106,72 @@ html{height:100%;-webkit-text-size-adjust:100%;text-size-adjust:100%}
   button{min-height:42px}
   .desk-icon{touch-action:manipulation}
   .titlebar{user-select:none;-webkit-user-select:none}
-}</style>
+}
+/* ===== Start menu and taskbar polish ===== */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.start-menu{width:560px;bottom:58px;padding:0;max-height:min(690px,calc(100vh - 76px));overflow:auto;overscroll-behavior:contain;background:rgba(32,32,32,.94);border:1px solid #555;border-radius:10px;box-shadow:0 18px 55px #0009;animation:startReveal .16s ease-out}
+@keyframes startReveal{from{opacity:0;transform:translate(-50%,8px) scale(.985)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
+.start-top{display:flex;align-items:center;justify-content:space-between;padding:19px 24px 4px}
+.start-top>div{display:grid;gap:2px}.start-top strong{font-size:17px;font-weight:650;letter-spacing:.1px}.start-top small{font-size:11px;color:#aaa}
+.start-local{display:inline-flex;align-items:center;gap:7px;color:#c9c9c9;font-size:11px}.start-local i{width:7px;height:7px;border-radius:50%;background:#75d69a;box-shadow:0 0 0 3px #75d69a20}
+.start-menu .search{display:block;margin:15px 24px 18px;width:calc(100% - 48px);height:40px;background:#292929;border:1px solid #555;border-bottom:2px solid #60cdff;border-radius:5px;padding:8px 14px;color:#fff;outline-offset:2px}
+.start-menu .search::placeholder{color:#aaa}
+.start-heading{display:flex;align-items:center;justify-content:space-between;padding:0 27px 8px}
+.start-heading h4{margin:0;font-size:13px;font-weight:650}.start-heading>span{font-size:11px;color:#aaa}
+.tiles{grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;padding:0 20px}
+.start-menu .tile{min-height:88px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;margin:0;padding:9px 5px;font-size:11px;color:#f3f3f3;border:1px solid transparent;border-radius:5px;background:transparent}
+.start-menu .tile:hover,.start-menu .tile:focus-visible{background:#ffffff12;border-color:#ffffff14}
+.start-menu .tile-icon{width:34px;height:34px;display:grid;place-items:center;font-size:25px}
+.start-recommended{margin-top:14px;padding:13px 0 7px;border-top:1px solid #ffffff12}
+.start-recommended .start-heading{padding-bottom:5px}
+.recommended-item{width:calc(100% - 40px);margin:0 20px;display:flex;align-items:center;gap:12px;padding:9px 10px;text-align:left;background:transparent;border-color:transparent;border-radius:5px}
+.recommended-item:hover{background:#ffffff12;border-color:transparent}
+.recommended-icon{width:36px;height:36px;display:grid;place-items:center;background:#ffffff0d;border-radius:5px;font-size:21px}
+.recommended-item>span:nth-child(2){display:grid;gap:2px;min-width:0;flex:1}.recommended-item strong{font-size:12px;font-weight:600}.recommended-item small{font-size:11px;color:#aaa}.recommended-arrow{font-size:22px;color:#aaa}
+.start-no-results{margin:8px 27px 12px;color:#aaa;font-size:12px}
+.start-foot{margin-top:10px;padding:12px 22px;background:#191919;border-top:1px solid #ffffff12;display:flex;align-items:center;gap:10px}
+.profile-avatar{width:30px;height:30px;display:grid;place-items:center;border-radius:50%;background:linear-gradient(145deg,#4e9fe8,#6757b9);font-weight:700;color:white}
+.profile-name{display:grid;gap:1px;font-size:12px;font-weight:600}.profile-name small{font-size:10px;color:#aaa;font-weight:400}.profile-lock{margin-left:auto;color:#75d69a;font-size:10px}
+.taskbar{height:52px;background:rgba(30,30,30,.88);border-top:1px solid #ffffff1c;box-shadow:0 -5px 24px #0002}
+.task-start{transition:background .12s ease,transform .12s ease}.task-start[aria-expanded="true"]{background:#ffffff20}.task-start:active{transform:scale(.94)}
+.task-app{transition:background .12s ease}.task-app:focus-visible{outline-offset:-2px}
+.window{border-color:#555;box-shadow:0 18px 60px #000b}
+.titlebar{height:36px;min-height:36px}
+.win-actions button{height:36px}
+@media(max-width:700px){
+ .start-menu{bottom:calc(62px + env(safe-area-inset-bottom));max-height:calc(100dvh - 84px - env(safe-area-inset-top))}
+ .start-top{padding:15px 16px 4px}.start-menu .search{margin:12px 12px 14px;width:calc(100% - 24px)}
+ .start-heading{padding-left:16px;padding-right:16px}.tiles{padding:0 10px;grid-template-columns:repeat(3,minmax(0,1fr))}
+ .start-menu .tile{min-height:78px}.recommended-item{width:calc(100% - 20px);margin:0 10px}.start-foot{padding:10px 16px}
+ .taskbar{height:calc(54px + env(safe-area-inset-bottom));overflow-x:auto;scrollbar-width:none;padding-right:112px}.taskbar::-webkit-scrollbar{display:none}
+}
+@media(max-width:380px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(prefers-reduced-motion:reduce){.start-menu{animation:none}.task-start,.task-app{transition:none}}
+
+
+/* Windows desktop polish and multi-window support */
+.desktop{background:radial-gradient(ellipse 44% 62% at 68% 52%,#5aa9f5 0%,#276bd2 24%,transparent 67%),radial-gradient(ellipse 48% 45% at 34% 58%,#8059d8bb 0%,transparent 67%),radial-gradient(ellipse 55% 48% at 78% 93%,#153e9a 0%,transparent 72%),linear-gradient(135deg,#07152e,#102c62 48%,#07152d)}
+.desktop:before{content:"";display:block;position:absolute;inset:0;pointer-events:none;opacity:.34;background:radial-gradient(ellipse 35% 24% at 53% 43%,#ffffff45,transparent 78%),radial-gradient(ellipse 25% 45% at 68% 50%,#a9d8ff55,transparent 75%);filter:blur(38px)}
+.desktop-icons{z-index:1}.desk-icon{display:flex;flex-direction:column;align-items:center;gap:5px;padding:7px 5px;color:#fff;text-shadow:0 1px 3px #000b;outline:1px solid transparent;transition:background .12s ease}
+.desk-icon .glyph{width:42px;height:42px;display:grid;place-items:center;font-size:32px;filter:drop-shadow(0 2px 2px #0006)}
+.desk-icon span:last-child{max-width:100%;line-height:1.25;text-align:center}
+.desk-icon.sel{outline:1px solid #9bcfff77;background:#60aaff35}
+.window{z-index:30;min-width:min(320px,calc(100vw - 16px));animation:windowOpen .13s ease-out}
+.window.hidden{display:none}.window.focused{box-shadow:0 20px 65px #000c,0 0 0 1px #ffffff16}.window:not(.focused){filter:saturate(.88)}
+.window.maximized{z-index:80!important}
+@keyframes windowOpen{from{opacity:0;transform:translateY(8px) scale(.99)}to{opacity:1;transform:translateY(0) scale(1)}}
+.task-app.running:after{content:"";position:absolute;bottom:2px;left:50%;width:5px;height:3px;border-radius:3px;background:#aaa;transform:translateX(-50%)}
+.task-app.active.running:after{width:14px;background:#60cdff}
+.desktop-context{position:absolute;z-index:120;min-width:205px;padding:5px;background:#242424f5;border:1px solid #555;border-radius:7px;box-shadow:0 12px 35px #0009;backdrop-filter:blur(24px)}
+.desktop-context.hidden,.desktop-selection.hidden{display:none}
+.desktop-context button{display:flex;align-items:center;gap:11px;width:100%;min-height:32px;padding:5px 10px;text-align:left;background:transparent;border:0;border-radius:4px;color:#f3f3f3;font-size:12px}
+.desktop-context button:hover{background:#ffffff18}.desktop-context button>span{flex:1}
+.context-separator{height:1px;margin:4px 5px;background:#ffffff20}
+.desktop-selection{position:absolute;z-index:2;border:1px solid #83caff;background:#60aaff25;pointer-events:none}
+@media(max-width:700px){.window,.window.maximized{left:0!important;top:0!important;transform:none!important;width:100vw;min-width:0;height:calc(100dvh - 54px - env(safe-area-inset-bottom));border-radius:0}.window:not(.focused){display:none}.desk-icon{width:68px;min-height:68px}}
+@media(prefers-reduced-motion:reduce){.window{animation:none}}
+
+</style>
 </head>
 <body>
 <div class="desktop" id="desktop">
@@ -118,12 +183,27 @@ html{height:100%;-webkit-text-size-adjust:100%;text-size-adjust:100%}
     <button class="desk-icon" data-open="about"><span class="glyph">ℹ️</span><span>About</span></button>
   </nav>
   <main class="hero"><div class="eyebrow">A desktop that lives in your browser</div><h2>Bring your programs.<br>Know what can run.</h2><p>Import executable files, keep a local library, and inspect their platform and architecture. LaunchBox runs as a single local website—no server or companion app.</p><div class="hero-actions"><button class="primary" id="heroImport">＋ Import files</button><button id="heroLibrary">Open library</button><button id="heroWasm">Run WebAssembly</button></div><div class="notice">Important: a browser page cannot directly launch native Windows, Linux, or macOS executables. LaunchBox identifies compatibility and provides a foundation for browser-based runtimes; it does not pretend native files are running.</div></main>
-  <div class="taskbar"><button class="task-start" id="startButton" aria-label="Open Start menu"><span class="winlogo"><i></i><i></i><i></i><i></i></span></button><button class="task-app active" data-open="library" title="Library">🗂️</button><button class="task-app" data-open="compat" title="Compatibility">🧪</button><button class="task-app" data-open="wasm" title="WebAssembly runtime">🌐</button><div class="tray"><span><i class="status-dot"></i>Local only</span><span id="clock"></span></div></div>
-  <div class="start-menu hidden" id="startMenu"><input class="search" id="startSearch" placeholder="Search for apps and files" aria-label="Search"><h4>Pinned</h4><div class="tiles"><button class="tile" data-open="library"><span>🗂️</span>File Explorer</button><button class="tile" data-open="compat"><span>🧪</span>Compatibility</button><button class="tile" data-open="wasm"><span>🌐</span>WASM Runtime</button><button class="tile" id="startImport"><span>＋</span>Import files</button><button class="tile" data-open="about"><span>ℹ️</span>About</button></div><div class="start-foot"><span style="font-size:20px">👤</span><strong style="font-weight:600">LaunchBox user</strong></div></div>
+  <div class="taskbar"><button class="task-start" id="startButton" aria-label="Open Start menu" aria-controls="startMenu" aria-expanded="false"><span class="winlogo"><i></i><i></i><i></i><i></i></span></button><button class="task-app" data-open="library" title="Library">🗂️</button><button class="task-app" data-open="compat" title="Compatibility">🧪</button><button class="task-app" data-open="wasm" title="WebAssembly runtime">🌐</button><button class="task-app" data-open="about" title="About LaunchBox">ℹ️</button><button class="task-app" data-open="console" title="Command Prompt">⌨️</button><div class="tray"><span><i class="status-dot"></i>Local only</span><span id="clock"></span></div></div>
+  <section class="start-menu hidden" id="startMenu" role="dialog" aria-label="Start menu">
+    <div class="start-top"><div><strong>LaunchBox</strong><small>Find apps, files, and tools</small></div><span class="start-local"><i></i> Local session</span></div>
+    <label class="sr-only" for="startSearch">Search apps and files</label><input class="search" id="startSearch" placeholder="Search apps and tools" autocomplete="off">
+    <div class="start-heading"><h4>Pinned</h4><span>Quick access</span></div>
+    <div class="tiles">
+      <button class="tile" data-open="library"><span class="tile-icon">🗂️</span><span>My Library</span></button>
+      <button class="tile" data-open="compat"><span class="tile-icon">🧪</span><span>Compatibility</span></button>
+      <button class="tile" data-open="wasm"><span class="tile-icon">🌐</span><span>WASM Runtime</span></button>
+      <button class="tile" id="startImport"><span class="tile-icon">＋</span><span>Import files</span></button>
+      <button class="tile" data-open="about"><span class="tile-icon">ℹ️</span><span>About LaunchBox</span></button>
+    </div>
+    <div class="start-recommended" id="startRecommended"><div class="start-heading"><h4>Recommended</h4><span>Get started</span></div><button class="recommended-item" data-open="library"><span class="recommended-icon">📁</span><span><strong>Open your library</strong><small>Browse imported programs and file details</small></span><span class="recommended-arrow">›</span></button></div><p id="startNoResults" class="start-no-results" hidden>No matching apps. Try another search.</p>
+    <div class="start-foot"><span class="profile-avatar">L</span><span class="profile-name">Local profile<small>Files stay on this device</small></span><span class="profile-lock" aria-hidden="true">●</span></div>
+  </section>
   <section class="window hidden" id="appWindow" role="dialog" aria-modal="false" aria-labelledby="windowTitle">
     <div class="titlebar" id="titlebar"><span id="windowGlyph">🗂️</span><strong id="windowTitle">My Library</strong><div class="win-actions"><button id="minimizeWindow" aria-label="Minimize">&#8211;</button><button id="maximizeWindow" aria-label="Maximize">&#9744;</button><button id="closeWindow" aria-label="Close">&#10005;</button></div></div>
     <div class="win-body" id="windowBody"></div><div class="window-footer" id="windowFooter">Files stay in this browser profile on this device.</div>
   </section>
+  <div class="desktop-context hidden" id="desktopContext" role="menu" aria-label="Desktop actions"><button role="menuitem" data-context="refresh">↻ <span>Refresh</span></button><button role="menuitem" data-context="import">＋ <span>Import files</span></button><div class="context-separator"></div><button role="menuitem" data-context="about">ⓘ <span>About LaunchBox</span></button></div>
+  <div class="desktop-selection hidden" id="desktopSelection" aria-hidden="true"></div>
   <div class="toast hidden" id="toast" role="status"></div>
   <input id="filePicker" type="file" multiple hidden>
   <input id="wasmPicker" type="file" accept=".wasm,application/wasm" hidden>
@@ -1254,8 +1334,43 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
 `;
 
 (() => {
-  const $ = (s, root=document) => root.querySelector(s);
+  let activeWindow=null;
+  const $ = (s, root=document) => {
+    if(root===document&&activeWindow){
+      if(s==="#appWindow")return activeWindow;
+      const scoped=activeWindow.querySelector(s);
+      if(scoped)return scoped;
+    }
+    return root.querySelector(s);
+  };
   const desktop0=document.getElementById("desktop");
+  const appWindows=new Map();let nextWindowZ=30;
+  const windowNames={console:["⌨️","Command Prompt"],library:["🗂️","My Library"],compat:["🧪","Compatibility Center"],wasm:["🌐","WebAssembly Runtime"],details:["📦","File Details"],about:["ℹ️","About LaunchBox"]};
+  const appKeyFor=view=>view==="details"?"library":view;
+  function syncTaskbar(){document.querySelectorAll(".task-app").forEach(b=>{const w=appWindows.get(b.dataset.open);b.classList.toggle("active",!!w&&!w.classList.contains("hidden"));b.classList.toggle("running",!!w);b.setAttribute("aria-pressed",String(!!w&&!w.classList.contains("hidden")));});}
+  function activateWindow(w){if(!w||w.classList.contains("hidden"))return;activeWindow=w;state.view=w.dataset.view||"library";state.selected=w.dataset.selected||null;w.style.zIndex=String(++nextWindowZ);document.querySelectorAll(".window").forEach(x=>x.classList.toggle("focused",x===w));syncTaskbar();}
+  function topVisible(except){return [...document.querySelectorAll(".window")].filter(w=>w!==except&&!w.classList.contains("hidden")).sort((a,b)=>(Number(b.style.zIndex)||0)-(Number(a.style.zIndex)||0))[0]||null;}
+  function hideWindow(w,close=false){if(!w)return;const view=w.dataset.view,key=w.dataset.appKey;if(close){if(view==="wasm")stopWasmRunner("Runtime window closed.");if(view==="compat"||view==="details")stopX86Runner("CPU tests window closed.");if(appWindows.get(key)===w)appWindows.delete(key);}w.classList.add("hidden");if(close&&w!==document.getElementById("appWindow"))w.remove();if(activeWindow===w){activeWindow=null;const next=topVisible(w);if(next)activateWindow(next);}syncTaskbar();}
+  function attachWindow(w){
+    w.addEventListener("pointerdown",()=>activateWindow(w));
+    w.querySelector("#minimizeWindow").onclick=()=>hideWindow(w);
+    w.querySelector("#closeWindow").onclick=()=>hideWindow(w,true);
+    w.querySelector("#maximizeWindow").onclick=()=>{activateWindow(w);const on=w.classList.toggle("maximized");w.querySelector("#maximizeWindow").innerHTML=on?"&#10064;":"&#9744;";w.querySelector("#maximizeWindow").setAttribute("aria-label",on?"Restore":"Maximize");};
+    const bar=w.querySelector("#titlebar");bar.addEventListener("dblclick",e=>{if(!e.target.closest("button"))w.querySelector("#maximizeWindow").click();});
+    let drag=null;
+    bar.addEventListener("pointerdown",e=>{if(e.pointerType==="touch"||e.target.closest("button")||w.classList.contains("maximized")||matchMedia("(max-width:700px)").matches)return;activateWindow(w);const r=w.getBoundingClientRect();drag={x:e.clientX,y:e.clientY,left:r.left,top:r.top};bar.setPointerCapture(e.pointerId);});
+    bar.addEventListener("pointermove",e=>{if(!drag)return;const x=Math.max(8,Math.min(innerWidth-w.offsetWidth-8,drag.left+e.clientX-drag.x)),y=Math.max(8,Math.min(innerHeight-90,drag.top+e.clientY-drag.y));w.style.left=x+"px";w.style.top=y+"px";w.style.transform="none";});
+    const end=()=>drag=null;bar.addEventListener("pointerup",end);bar.addEventListener("pointercancel",end);
+  }
+  function getOrCreateWindow(view){
+    const key=appKeyFor(view);let w=appWindows.get(key);if(w)return w;
+    const template=document.getElementById("appWindow");
+    if(!template.dataset.initialized){w=template;template.dataset.initialized="true";}
+    else{w=template.cloneNode(true);w.removeAttribute("id");w.removeAttribute("aria-labelledby");w.dataset.initialized="true";desktop0.appendChild(w);}
+    w.dataset.appKey=key;w.dataset.view="";w.dataset.selected="";w.classList.remove("hidden","maximized");w.style.zIndex=String(++nextWindowZ);
+    const offset=(appWindows.size%6)*28;w.style.left="calc(50% - 390px + "+offset+"px)";w.style.top="calc(50% - 270px + "+offset+"px)";w.style.transform="none";
+    appWindows.set(key,w);attachWindow(w);return w;
+  }
   const state = { view:"library", files:[], wasiFiles:[], guestFiles:[], wasmArgs:[], wasmEnv:[], selected:null, db:null, memoryOnly:false, toastTimer:0, dragDepth:0, wasmFile:null, wasmWorker:null, wasmWorkerUrl:null, wasmTimer:0, wasmTimeoutMs:30000, x86Worker:null, x86WorkerUrl:null, x86Timer:0 };
   const dbName = "launchbox-local-library";
   const fmtSize = n => n < 1024 ? n+" B" : n < 1048576 ? (n/1024).toFixed(1)+" KB" : n < 1073741824 ? (n/1048576).toFixed(2)+" MB" : (n/1073741824).toFixed(2)+" GB";
@@ -1461,28 +1576,43 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       try{record.id=await tx("files","readwrite",s=>s.add(record));state.files.push(record);added++;}
       catch(e){failed++;if(e&&(/quota/i.test(e.name+" "+e.message))){toast("Browser storage is full. Remove some library files and try again.");break;}state.memoryOnly=true;state.files.push(record);added++;toast("Storage failed; switched to temporary in-memory library.");}
     }
-    render();toast(added?("Imported "+added+" file"+(added===1?"":"s")+(failed?" · "+failed+" failed":"")+"."):failed?"Some files could not be imported.":"Those files are already in your library.");
+    refreshDataWindows();toast(added?("Imported "+added+" file"+(added===1?"":"s")+(failed?" · "+failed+" failed":"")+"."):failed?"Some files could not be imported.":"Those files are already in your library.");
   }
   async function removeFile(id){
     const item=state.files.find(x=>String(x.id)===String(id));if(!item)return;
     if(!state.memoryOnly && typeof id==="number"){try{await tx("files","readwrite",s=>s.delete(id));}catch(e){toast("Could not remove file from browser storage.");return;}}
-    state.files=state.files.filter(x=>String(x.id)!==String(id));if(String(state.selected)===String(id))state.selected=null;render();
+    state.files=state.files.filter(x=>String(x.id)!==String(id));if(String(state.selected)===String(id))state.selected=null;refreshDataWindows();
   }
   function setView(view, selected=null){
-    if(state.view==="wasm"&&view!=="wasm")stopWasmRunner("Runtime closed.");
-    if(view!=="compat")stopX86Runner("CPU tests closed.");
-    state.view=view;state.selected=selected;$("#startMenu").classList.add("hidden");$("#appWindow").classList.remove("hidden");
-    const names={console:["⌨️","Command Prompt"],library:["🗂️","My Library"],compat:["🧪","Compatibility Center"],wasm:["🌐","WebAssembly Runtime"],details:["📦","File Details"],about:["ℹ️","About LaunchBox"]};
-    $("#windowGlyph").textContent=names[view][0];$("#windowTitle").textContent=names[view][1];render();
+    const previous=activeWindow?.dataset.view||state.view;
+    if(previous==="wasm"&&view!=="wasm")stopWasmRunner("Runtime view changed.");
+    if(previous==="compat"&&view!=="compat")stopX86Runner("CPU tests closed.");
+    if(!activeWindow)activeWindow=getOrCreateWindow(view);
+    state.view=view;state.selected=selected;activeWindow.dataset.view=view;activeWindow.dataset.selected=selected===null?"":String(selected);
+    activeWindow.classList.remove("hidden");activeWindow.querySelector("#windowGlyph").textContent=windowNames[view][0];activeWindow.querySelector("#windowTitle").textContent=windowNames[view][1];activeWindow.setAttribute("aria-label",windowNames[view][1]);
+    $("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");activateWindow(activeWindow);render();
   }
   function render(){
+    if(!activeWindow)return;
     if(state.view==="library")renderLibrary();else if(state.view==="compat")renderCompat();else if(state.view==="wasm")renderWasm();else if(state.view==="details")renderDetails();else if(state.view==="console")renderConsole();else renderAbout();
+  }
+  function refreshDataWindows(){
+    const previousWindow=activeWindow,previousView=state.view,previousSelected=state.selected;
+    for(const w of appWindows.values()){
+      if(!["library","details","compat"].includes(w.dataset.view))continue;
+      if(w.classList.contains("hidden")){w.dataset.dirty="true";continue;}
+      activeWindow=w;state.view=w.dataset.view;state.selected=w.dataset.selected||null;
+      delete w.dataset.dirty;render();
+    }
+    activeWindow=previousWindow;
+    state.view=previousWindow?previousWindow.dataset.view||previousView:previousView;
+    state.selected=previousWindow?(previousWindow.dataset.selected||null):previousSelected;
   }
   function renderLibrary(){
     const rows=state.files.map(f=>`<div class="file-row"><div class="file-icon">${f.info.icon}</div><div class="file-main"><strong title="${esc(f.name)}">${esc(f.name)}</strong><small>${esc(f.info.format)} · ${fmtSize(f.size)} · ${esc(f.info.platform)}</small></div><span class="pill ${f.info.status==="inspectable"||(f.info.peDetails&&f.info.peDetails.loaderReady)?"good":"warn"}">${f.info.status==="inspectable"?"Browser format":(f.info.peDetails&&f.info.peDetails.loaderReady)?"Windows PE32 · experimental":"Native / unsupported"}</span><button data-details="${esc(f.id)}">Details</button>${f.info.format==="WebAssembly module"?'<button class="primary" data-run-wasm="'+esc(f.id)+'">Run</button>':''}${f.info.peDetails&&f.info.peDetails.loaderReady?'<button class="primary" data-run-pe="'+esc(f.id)+'">▶ Run</button>':''}<button class="danger quiet" data-remove="${esc(f.id)}" title="Remove file">✕</button></div>`).join("");
     $("#windowBody").innerHTML=`<div class="toolbar"><button class="primary" id="importButton">＋ Import files</button><button id="compatButton">Compatibility report</button><span class="spacer"></span><span class="muted tiny">${state.files.length} item${state.files.length===1?"":"s"}</span></div><div class="dropzone" id="dropzone"><div style="font-size:26px">📥</div><strong>Drop executable files here</strong><p>Files are inspected and saved locally in this browser profile.</p><button id="dropBrowse">Browse files</button></div>${rows?'<div class="file-list">'+rows+'</div>':'<div class="empty"><div class="glyph">🗃️</div><strong>Your library is empty</strong>Import an executable or WebAssembly module to get started.</div>'}`;
     $("#windowFooter").textContent=state.memoryOnly?"Temporary session library · storage persistence unavailable":"Local browser storage · no files are uploaded";
-    $("#importButton").onclick=()=>$("#filePicker").click();$("#dropBrowse").onclick=()=>$("#filePicker").click();$("#compatButton").onclick=()=>setView("compat");
+    $("#importButton").onclick=()=>$("#filePicker").click();$("#dropBrowse").onclick=()=>$("#filePicker").click();$("#compatButton").onclick=()=>openWindow("compat");
     $("#windowBody").querySelectorAll("[data-details]").forEach(b=>b.onclick=()=>setView("details",b.dataset.details));
     $("#windowBody").querySelectorAll("[data-remove]").forEach(b=>b.onclick=()=>removeFile(b.dataset.remove));
     $("#windowBody").querySelectorAll("[data-run-wasm]").forEach(b=>b.onclick=()=>openWasmRunner(b.dataset.runWasm));$("#windowBody").querySelectorAll("[data-run-pe]").forEach(b=>b.onclick=()=>{setView("details",b.dataset.runPe);setTimeout(()=>{const x=$("#peExecuteTest");if(x)x.click();},0);});
@@ -1491,7 +1621,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
   function renderCompat(){
     const counts={wasm:state.files.filter(f=>f.info.status==="inspectable").length,windows:state.files.filter(f=>/Windows/.test(f.info.platform)).length,linux:state.files.filter(f=>/Linux/.test(f.info.platform)).length,mac:state.files.filter(f=>/macOS/.test(f.info.platform)).length};
     $("#windowBody").innerHTML=`<div class="card"><h3>What can this website run?</h3><p class="muted" style="margin:0">A website opened from disk runs inside a browser sandbox. It cannot ask the operating system to execute arbitrary local programs. This is a browser security boundary, not a LaunchBox limitation.</p></div><div class="section-title">Detected in your library</div><div class="grid2"><div class="card"><h3>🌐 WebAssembly</h3><div style="font-size:25px">${counts.wasm}</div><p class="muted tiny">Potentially browser-runnable modules. Each module still needs a compatible runtime and interface.</p></div><div class="card"><h3>🪟 Windows</h3><div style="font-size:25px">${counts.windows}</div><p class="muted tiny">PE / MZ executables cannot run natively in browser, Linux, or macOS.</p></div><div class="card"><h3>🐧 Linux</h3><div style="font-size:25px">${counts.linux}</div><p class="muted tiny">ELF binaries require a Linux environment or a compatible emulator.</p></div><div class="card"><h3>🍎 macOS</h3><div style="font-size:25px">${counts.mac}</div><p class="muted tiny">Mach-O binaries require macOS or a compatible emulation environment.</p></div></div><div class="section-title">Runtime roadmap</div><div class="file-list"><div class="file-row"><span class="file-icon">🌐</span><div class="file-main"><strong>WebAssembly / WASI Preview 1</strong><small>Command-line modules with console, clock, random, and restricted virtual /work file access.</small></div><span class="pill good">Browser capable</span></div><div class="file-row"><span class="file-icon">🕹️</span><div class="file-main"><strong>DOS programs</strong><small>DOSBox WebAssembly runtimes require worker and binary loading that mainstream browsers block from file:// pages. Supporting DOS requires relaxing the no-server constraint or a specially embedded runtime.</small></div><span class="pill warn">Planned</span></div><div class="file-row"><span class="file-icon">🪟</span><div class="file-main"><strong>Modern Windows programs</strong><small>Would require a substantial browser-based OS/CPU compatibility layer; not universal.</small></div><span class="pill warn">Research</span></div></div><div class="section-title">x86 interpreter development</div><div class="card"><h3>🧠 32-bit x86 CPU foundation</h3><p class="muted tiny">The x86 interpreter and PE32 image-mapping foundation run inside a disposable Web Worker. Checks use synthetic fixtures; they do not execute imported Windows EXE files.</p><div class="toolbar"><button class="primary" id="x86TestRun">🧪 Run x86 CPU self-tests</button><span class="pill warn">Development harness</span></div><div id="x86TestSummary" class="terminal-status">Not tested in this session.</div><div class="terminal" style="margin-top:10px"><div class="terminal-head">x86 interpreter test output</div><pre id="x86TestOutput">Run the self-tests to check registers, arithmetic, flags, stack operations, branches, calls, returns, PE headers/sections, base relocations, and guest stack layout.</pre></div></div><div class="section-title">Your files</div><button id="backLibrary">Open library (${state.files.length})</button>`;
-    $("#backLibrary").onclick=()=>setView("library");
+    $("#backLibrary").onclick=()=>openWindow("library");
     $("#x86TestRun").onclick=runX86SelfTests;
   }
   function renderDetails(){
@@ -1528,7 +1658,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     stopWasmRunner("Ready.");state.wasmFile=null;
     const record=id===null?null:state.files.find(f=>String(f.id)===String(id));
     if(record)state.wasmFile={name:record.name,blob:record.blob};
-    setView("wasm",id);
+    openWindow("wasm",id);render();
   }
   function renderWasm() {
     const f=state.wasmFile;
@@ -1539,7 +1669,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       <div class="terminal"><div class="terminal-head"><span class="terminal-lights"><i></i><i></i><i></i></span><span>WASM CONSOLE</span></div><pre id="wasmOutput" aria-live="polite">Output from the selected module will appear here.</pre></div>
       <div class="runtime-warning" style="margin-top:13px">This runtime supports a restricted WASI Preview 1 command-line environment and a sandboxed virtual /work disk. It does not expose your real filesystem, network, graphics, audio, sockets, or arbitrary operating-system calls. Unsupported imports are reported.</div>`;
     $("#windowFooter").textContent="WebAssembly runs inside the browser sandbox · no network requests";
-    $("#wasmBack").onclick=()=>setView("library");$("#wasmChoose").onclick=()=>$("#wasmPicker").click();$("#wasmDemo").onclick=runWasmDemo;
+    $("#wasmBack").onclick=()=>openWindow("library");$("#wasmChoose").onclick=()=>$("#wasmPicker").click();$("#wasmDemo").onclick=runWasmDemo;
     $("#wasiImport").onclick=()=>$("#wasiFilePicker").click();$("#wasiTestRun").onclick=runWasiFilesystemTests;$("#wasiClear").onclick=async()=>{if(!state.wasiFiles.length)return;try{await persistWasiFiles([]);renderWasmFiles();toast("Virtual /work disk cleared.");}catch(e){toast("Could not clear virtual disk.");}};renderWasmFiles();
     $("#wasmRun").onclick=runWasmModule;$("#wasmStop").onclick=()=>stopWasmRunner("Stopped by user.");
     $("#wasmClear").onclick=()=>{$("#wasmOutput").textContent="";};
@@ -1957,38 +2087,45 @@ self.onmessage=async function(ev){try{
     }catch(e){output.textContent="[FAIL] "+(e&&e.message?e.message:String(e));cleanup("Could not start x86 CPU tests.");}
   }
 
-  function showConsole(file,args,x,err){state.consoleText="Microsoft Windows [Version 10.0.19045.5000]\n(c) Microsoft Corporation. All rights reserved.\n\nC:\\LaunchBox>"+[file.name,...args].join(" ")+"\n"+(x?(x.output||"")+(x.output&&!/\n$/.test(x.output)?"\n":"")+"\n[Process exited with code "+(x.exitCode===null||x.exitCode===undefined?"0 (entry point returned)":x.exitCode)+" after "+x.steps.toLocaleString()+" instructions"+(x.modules&&x.modules.length?" · DLLs: "+x.modules.join(", "):"")+"]\n":"\n[Process stopped: "+err+"]\n")+"\nC:\\LaunchBox>";setView("console");}
+  function showConsole(file,args,x,err){state.consoleText="Microsoft Windows [Version 10.0.19045.5000]\n(c) Microsoft Corporation. All rights reserved.\n\nC:\\LaunchBox>"+[file.name,...args].join(" ")+"\n"+(x?(x.output||"")+(x.output&&!/\n$/.test(x.output)?"\n":"")+"\n[Process exited with code "+(x.exitCode===null||x.exitCode===undefined?"0 (entry point returned)":x.exitCode)+" after "+x.steps.toLocaleString()+" instructions"+(x.modules&&x.modules.length?" · DLLs: "+x.modules.join(", "):"")+"]\n":"\n[Process stopped: "+err+"]\n")+"\nC:\\LaunchBox>";openWindow("console");render();}
   function renderConsole(){const raw=state.consoleText||"C:\\LaunchBox>";const html=raw.split("\n").map(line=>{const safe=esc(line);if(line.startsWith("[Process stopped:"))return '<span class="log-error">'+safe+"</span>";if(line.startsWith("[Process exited"))return '<span class="log-success">'+safe+"</span>";if(line.startsWith("[Diagnostics]"))return '<span class="log-heading">'+safe+"</span>";if(/^(Registers:|Next bytes:|Flags:|XMM:|Recent instructions:|Loaded modules:)/.test(line))return '<span class="log-label">'+safe+"</span>";if(line.startsWith("C:\\LaunchBox>"))return '<span class="log-prompt">'+safe+"</span>";return safe;}).join("\n");$("#windowBody").innerHTML='<pre class="console" style="margin:-12px;min-height:calc(100% + 24px)">'+html+"</pre>";$("#windowFooter").textContent="Command Prompt · color-coded output and detailed execution diagnostics";}
   function renderAbout(){
     $("#windowBody").innerHTML=`<div class="card"><h2 style="margin-top:0">LaunchBox</h2><p class="muted">A self-contained local browser desktop for organizing executable files and exploring what can realistically run inside a browser.</p><p>Open <code>index.html</code> directly. No local server, extension, companion executable, or account is required.</p></div><div class="section-title">Privacy and safety</div><div class="card"><ul style="margin:0;padding-left:19px;color:#b6c5da"><li>Files are read locally by the browser.</li><li>Imported file data is stored in this browser profile using IndexedDB when available.</li><li>No network requests or external libraries are used.</li><li>Native executable files are never launched by this page.</li><li>Removing a library item deletes its stored copy from this browser database.</li></ul></div><div class="section-title">Current limitations</div><div class="card"><p style="margin:0">This is a browser desktop with a limited WASI Preview 1 runner. It is not a Windows virtual machine, Wine replacement, or universal executable emulator. Native Windows, Linux, macOS, and DOS binaries are not launched by this page.</p></div>`;
   }
-  function openWindow(view){setView(view);$("#appWindow").classList.remove("hidden")}
+  function openWindow(view,selected=null,preserveView=false){const w=getOrCreateWindow(view);w.classList.remove("hidden");activeWindow=w;activateWindow(w);if(selected!==null||(!preserveView&&w.dataset.view!==view))setView(view,selected);else if(w.dataset.dirty==="true"){delete w.dataset.dirty;render();}$("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");syncTaskbar();}
   $("#filePicker").addEventListener("change",async e=>{await importFiles(e.target.files);e.target.value="";});
-  $("#wasmPicker").addEventListener("change",e=>{const file=e.target.files&&e.target.files[0];if(file){stopWasmRunner("Ready.");state.wasmFile={name:file.name,blob:file};setView("wasm");toast("Loaded "+file.name+" into the WebAssembly runtime.");}e.target.value="";});
+  $("#wasmPicker").addEventListener("change",e=>{const file=e.target.files&&e.target.files[0];if(file){stopWasmRunner("Ready.");state.wasmFile={name:file.name,blob:file};openWindow("wasm");render();toast("Loaded "+file.name+" into the WebAssembly runtime.");}e.target.value="";});
   $("#wasiFilePicker").addEventListener("change",async e=>{await importWasiFiles(e.target.files);e.target.value="";});
   $("#heroImport").onclick=()=>$("#filePicker").click();$("#heroLibrary").onclick=()=>openWindow("library");$("#heroWasm").onclick=()=>openWasmRunner();
   const openShortcut=e=>{
     const target=e.target instanceof Element?e.target:e.target&&e.target.parentElement;
-    const b=target&&target.closest("[data-open]");if(!b)return;
+    const b=target&&target.closest("[data-open]");if(!b||e.type!=="click")return;
     const view=b.dataset.open;if(!["console","library","compat","wasm","details","about"].includes(view))return;
-    if(e.type==="click"&&e.detail!==0)return;
     e.preventDefault();e.stopImmediatePropagation();
-    document.querySelectorAll(".desk-icon").forEach(x=>x.classList.toggle("sel",x===b));
-    openWindow(view);
+    if(b.classList.contains("desk-icon")){
+      document.querySelectorAll(".desk-icon").forEach(x=>x.classList.toggle("sel",x===b));
+      if(e.detail===0||e.detail>=2||matchMedia("(pointer:coarse)").matches)openWindow(view);
+      return;
+    }
+    if(b.classList.contains("task-app"))openWindow(view,null,true);else openWindow(view);
   };
-  document.addEventListener("pointerup",openShortcut,true);
-  document.addEventListener("click",openShortcut,true);$("#startImport").onclick=()=>{$("#startMenu").classList.add("hidden");$("#filePicker").click();};$("#startSearch").oninput=e=>{const q=e.target.value.toLowerCase();document.querySelectorAll("#startMenu .tile").forEach(t=>t.style.display=t.textContent.toLowerCase().includes(q)?"":"none");};const toggleMax=()=>{const w=$("#appWindow"),on=w.classList.toggle("maximized");$("#maximizeWindow").innerHTML=on?"&#10064;":"&#9744;";};$("#maximizeWindow").onclick=toggleMax;$("#titlebar").addEventListener("dblclick",e=>{if(!e.target.closest("button"))toggleMax();});
-  $("#closeWindow").onclick=()=>{$("#appWindow").classList.add("hidden");stopWasmRunner("Window closed.");stopX86Runner("CPU tests closed.");};$("#minimizeWindow").onclick=()=>$("#appWindow").classList.add("hidden");
-  $("#startButton").onclick=()=>$("#startMenu").classList.toggle("hidden");
-  document.addEventListener("click",e=>{if(!e.target.closest("#startMenu")&&!e.target.closest("#startButton"))$("#startMenu").classList.add("hidden")});
-  document.addEventListener("keydown",e=>{if(e.key==="Escape"){$("#appWindow").classList.add("hidden");$("#startMenu").classList.add("hidden");stopWasmRunner("Window closed.");stopX86Runner("CPU tests closed.");}});
+  document.addEventListener("click",openShortcut,true);$("#startImport").onclick=()=>{$("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");$("#filePicker").click();};$("#startSearch").oninput=e=>{const q=e.target.value.trim().toLowerCase();const tiles=[...document.querySelectorAll("#startMenu .tile")];let shown=0;tiles.forEach(t=>{const match=t.textContent.toLowerCase().includes(q);t.style.display=match?"":"none";if(match)shown++;});$("#startNoResults").hidden=!q||shown>0;$("#startRecommended").hidden=!!q;};
+  $("#startButton").onclick=()=>{const menu=$("#startMenu"),open=menu.classList.toggle("hidden")===false;$("#startButton").setAttribute("aria-expanded",String(open));if(open){$("#startSearch").value="";document.querySelectorAll("#startMenu .tile").forEach(t=>t.style.display="");$("#startNoResults").hidden=true;requestAnimationFrame(()=>$("#startSearch").focus());}};
+  document.addEventListener("click",e=>{if(!e.target.closest("#startMenu")&&!e.target.closest("#startButton")){$("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");}});
+  document.addEventListener("keydown",e=>{if(e.key==="Escape"){$("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");if(activeWindow)hideWindow(activeWindow);}});
   const desktop=$("#desktop");desktop.addEventListener("dragover",e=>{e.preventDefault()});desktop.addEventListener("drop",e=>{if(e.dataTransfer.files.length){e.preventDefault();importFiles(e.dataTransfer.files)}});
-  // Lightweight draggable window; keep its title bar reachable on small screens.
-  let drag=null;$("#titlebar").addEventListener("pointerdown",e=>{if(e.pointerType==="touch"||e.target.closest("button")||$("#appWindow").classList.contains("maximized")||matchMedia("(max-width: 700px)").matches)return;const w=$("#appWindow"),r=w.getBoundingClientRect();drag={x:e.clientX,y:e.clientY,left:r.left,top:r.top};$("#titlebar").setPointerCapture(e.pointerId)});
-  $("#titlebar").addEventListener("pointermove",e=>{if(!drag)return;const w=$("#appWindow"),x=Math.max(8,Math.min(innerWidth-w.offsetWidth-8,drag.left+e.clientX-drag.x)),y=Math.max(8,Math.min(innerHeight-100,drag.top+e.clientY-drag.y));w.style.left=x+"px";w.style.top=y+"px";w.style.transform="none"});
-  $("#titlebar").addEventListener("pointerup",()=>drag=null);$("#titlebar").addEventListener("pointercancel",()=>drag=null);
+  const contextMenu=$("#desktopContext"),selectionBox=$("#desktopSelection");
+  const hideContext=()=>contextMenu.classList.add("hidden");
+  desktop0.addEventListener("contextmenu",e=>{if(e.target.closest(".window,.taskbar,.start-menu,.desktop-context"))return;e.preventDefault();const icon=e.target.closest(".desk-icon");if(icon)document.querySelectorAll(".desk-icon").forEach(x=>x.classList.toggle("sel",x===icon));contextMenu.style.left=Math.max(6,Math.min(e.clientX,innerWidth-220))+"px";contextMenu.style.top=Math.max(6,Math.min(e.clientY,innerHeight-150))+"px";contextMenu.classList.remove("hidden");});
+  document.addEventListener("pointerdown",e=>{if(!e.target.closest("#desktopContext"))hideContext();});
+  contextMenu.addEventListener("click",e=>{const action=e.target.closest("[data-context]")?.dataset.context;if(!action)return;hideContext();if(action==="import")$("#filePicker").click();else if(action==="about")openWindow("about");else{document.querySelectorAll(".desk-icon").forEach(x=>x.classList.remove("sel"));toast("Desktop refreshed.");}});
+  let selecting=null;
+  desktop0.addEventListener("pointerdown",e=>{if(e.button!==0||e.target.closest(".desk-icon,.window,.taskbar,.start-menu,.desktop-context"))return;selecting={x:e.clientX,y:e.clientY};selectionBox.classList.remove("hidden");Object.assign(selectionBox.style,{left:e.clientX+"px",top:e.clientY+"px",width:"0",height:"0"});document.querySelectorAll(".desk-icon").forEach(x=>x.classList.remove("sel"));});
+  document.addEventListener("pointermove",e=>{if(!selecting)return;const x=Math.min(selecting.x,e.clientX),y=Math.min(selecting.y,e.clientY),w=Math.abs(e.clientX-selecting.x),hh=Math.abs(e.clientY-selecting.y);Object.assign(selectionBox.style,{left:x+"px",top:y+"px",width:w+"px",height:hh+"px"});const box={left:x,top:y,right:x+w,bottom:y+hh};document.querySelectorAll(".desk-icon").forEach(icon=>{const r=icon.getBoundingClientRect();icon.classList.toggle("sel",r.right>box.left&&r.left<box.right&&r.bottom>box.top&&r.top<box.bottom);});});
+  document.addEventListener("pointerup",()=>{if(selecting){selecting=null;selectionBox.classList.add("hidden");}});
+  // Window interaction handlers are attached to each independently managed window.
   function clock(){const d=new Date();$("#clock").innerHTML=d.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})+"<br>"+d.toLocaleDateString()}clock();setInterval(clock,30000);
-  (async()=>{try{state.db=await openDB();await loadFiles()}catch(e){state.memoryOnly=true;toast("Browser storage unavailable; files will only stay for this tab.")}render()})();
+  (async()=>{try{state.db=await openDB();await loadFiles()}catch(e){state.memoryOnly=true;toast("Browser storage unavailable; files will only stay for this tab.")}openWindow("library")})();
 })();
 </script>
 </body>

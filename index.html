@@ -694,7 +694,7 @@ const HOST_API={
  SleepConditionVariableSRW:{argc:4,fn:(c,a)=>{c.apiState.wokenConditions=c.apiState.wokenConditions||new Set();if(c.apiState.wokenConditions.has(a[0]>>>0)){c.apiState.wokenConditions.delete(a[0]>>>0);c.apiState.srwLocks?.delete(a[1]>>>0);return 1;}c.apiState.lastError= a[2]===0xffffffff?0:1460;return 0;}},
  InitOnceBeginInitialize:{argc:4,fn:(c,a)=>{const p=a[0]>>>0,flags=a[1]>>>0,pending=a[2]>>>0,contextOut=a[3]>>>0;if(!p||!pending||(flags&~3)!==0||(flags&3)===3){c.apiState.lastError=87;return 0;}const state=c.apiState.initOnce||(c.apiState.initOnce=new Map()),entry=state.get(p)||{status:0,context:0};if(entry.status===1){c.mem.write32(pending,0);if(contextOut)c.mem.write32(contextOut,entry.context>>>0);c.apiState.lastError=0;return 1;}if(flags&1){c.apiState.lastError=31;return 0;}if(entry.status===2){c.apiState.lastError=0;c.mem.write32(pending,0);if(contextOut)c.mem.write32(contextOut,0);return 1;}state.set(p,{status:2,context:0});c.mem.write32(pending,1);if(contextOut)c.mem.write32(contextOut,0);c.apiState.lastError=0;return 1;}},
  InitOnceComplete:{argc:3,fn:(c,a)=>{const p=a[0]>>>0,flags=a[1]>>>0,context=a[2]>>>0;if(!p||(flags&~4)!==0){c.apiState.lastError=87;return 0;}const state=c.apiState.initOnce||(c.apiState.initOnce=new Map()),entry=state.get(p);if(!entry||entry.status!==2){c.apiState.lastError=87;return 0;}if(flags&4)state.set(p,{status:0,context:0});else state.set(p,{status:1,context});c.apiState.lastError=0;return 1;}},
- WaitForSingleObject:{argc:2,fn:(c,a)=>{const h=a[0]>>>0,timeout=a[1]>>>0,rec=c.process?.guestThreads?.get(h);if(rec){if(rec.state==="ready"&&!rec.suspendCount)runGuestThread(c,rec);if(rec.state==="completed")return 0;if(timeout===0)return 258;return 258;}c.apiState.lastError=6;return 0xffffffff;}},
+ WaitForSingleObject:{argc:2,fn:(c,a)=>{const h=a[0]>>>0,timeout=a[1]>>>0,rec=c.process?.guestThreads?.get(h);if(rec){if(rec.state==="ready"&&!rec.suspendCount)runGuestThread(c,rec);if(rec.state==="completed"||rec.state==="faulted")return 0;if(timeout===0)return 258;return 258;}c.apiState.lastError=6;return 0xffffffff;}},
  WaitForSingleObjectEx:{argc:3,fn:(c,a)=>HOST_API.WaitForSingleObject.fn(c,a)},
  ReleaseMutex:{argc:1,fn:(c,a)=>{const m=c.apiState.mutexes?.get(a[0]>>>0);if(!m){c.apiState.lastError=6;return 0;}m.owned=false;return 1;}},
  CreateMutexA:{argc:3,fn:(c,a)=>{const id=c.apiState.nextSyncHandle=(c.apiState.nextSyncHandle||0x71000000)+4;c.apiState.mutexes=c.apiState.mutexes||new Map();c.apiState.mutexes.set(id,{owned:!!a[0],name:a[2]?c.process.readA(c.mem,a[2]):""});c.apiState.lastError=0;return id;}},
@@ -1296,7 +1296,12 @@ function runGuestThread(parent,t){
  child.apiThunks=parent.apiThunks;child.userModules=parent.userModules;child.moduleNames=parent.moduleNames;child.threadId=t.threadId;child.teb=t.teb;child.fsBase=t.teb;child.gsBase=parent.gsBase;
  child.r[4]=(stack.top-8)&~3;child.mem.write32(child.r[4],child.exitSentinel);child.mem.write32(child.r[4]+4,t.parameter);
  try{child.run();t.exitCode=child.apiState.exitCode===null?child.r[0]>>>0:child.apiState.exitCode>>>0;t.state="completed";t.cpu=child;return t.exitCode;}
- catch(e){t.state="faulted";t.error=e;throw Error("Guest thread "+t.threadId+" failed: "+(e?.message||String(e)));}
+ catch(e){
+  // A guest thread fault terminates that thread; it must not unwind its parent.
+  // Preserve the exception for diagnostics and expose the thread as signaled.
+  t.state="completed";t.exitCode=0xc0000005;t.error=e;t.cpu=child;
+  return t.exitCode;
+ }
 }
 function bootPEGuest(bytes,o={}){
  const mapped=mapPE32(bytes,o.loadBase),memory=preparePEGuest(mapped),process=new GuestProcessContext(memory,{programName:o.programName||"program.exe",currentDirectory:o.currentDirectory,args:o.args,env:o.env});

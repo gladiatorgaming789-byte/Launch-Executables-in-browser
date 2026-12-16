@@ -2375,7 +2375,7 @@ self.onmessage=async function(ev){try{
       if(e.detail===0||e.detail>=2||matchMedia("(pointer:coarse)").matches)openWindow(view);
       return;
     }
-    if(b.classList.contains("task-app"))openWindow(view,null,true);else openWindow(view);
+    openWindow(view);
   };
   document.addEventListener("click",openShortcut,true);$("#startImport").onclick=()=>{$("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");$("#filePicker").click();};$("#startSearch").oninput=e=>{const q=e.target.value.trim().toLowerCase();const tiles=[...document.querySelectorAll("#startMenu .tile")];let shown=0;tiles.forEach(t=>{const match=t.textContent.toLowerCase().includes(q);t.style.display=match?"":"none";if(match)shown++;});$("#startNoResults").hidden=!q||shown>0;$("#startRecommended").hidden=!!q;};
   $("#startButton").onclick=()=>{const menu=$("#startMenu"),open=menu.classList.toggle("hidden")===false;$("#startButton").setAttribute("aria-expanded",String(open));if(open){$("#startSearch").value="";document.querySelectorAll("#startMenu .tile").forEach(t=>t.style.display="");$("#startNoResults").hidden=true;requestAnimationFrame(()=>$("#startSearch").focus());}};

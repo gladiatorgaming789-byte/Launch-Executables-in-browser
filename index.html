@@ -704,7 +704,7 @@ const HOST_API={
  try{const p=c.process;if(!p)throw Error("No guest process.");if(tidOut)c.mem.region(tidOut,4,"w");
   const size=Math.ceil(Math.max(stackSize||1024*1024,64*1024)/4096)*4096,base=p.allocateGuestStack(c.mem,size),stack={base,size,top:(base+size)>>>0};c.mem.map(base,new Uint8Array(size),"rw","guest thread stack");
   const tid=p.nextThreadId++,handle=p.nextThreadHandle;p.nextThreadHandle=(handle+4)>>>0;const teb=p.alloc(new Uint8Array(0x1000),16);
-  c.mem.write32(teb+4,stack.top);c.mem.write32(teb+8,base);c.mem.write32(teb+0x20,p.processId);c.mem.write32(teb+0x24,tid);
+  c.mem.write32(teb,0xffffffff);c.mem.write32(teb+4,stack.top);c.mem.write32(teb+8,base);c.mem.write32(teb+0x20,p.processId);c.mem.write32(teb+0x24,tid);
   try{const tls=c.mem.read32(p.teb+0x2c);if(tls)c.mem.write32(teb+0x2c,tls);}catch(_){}
   const rec={handle,threadId:tid,teb,stack,entry:start,parameter:param,suspendCount:(flags&SUSPENDED)?1:0,state:(flags&SUSPENDED)?"suspended":"ready",exitCode:259,cpu:null,error:null};
   p.guestThreads.set(handle,rec);p.guestThreadsById.set(tid,rec);if(tidOut)c.mem.write32(tidOut,tid);
@@ -1124,7 +1124,7 @@ class GuestProcessContext {
   memory.write16(entry+0x2c,base.length);memory.write16(entry+0x2e,base.length+2);memory.write32(entry+0x30,base.buffer);
   memory.write32(ldr,0x30);memory.write32(ldr+4,1);
   memory.write32(peb+8,mapped.base);memory.write32(peb+0x0c,ldr);
-  memory.write32(teb+0x18,teb);memory.write32(teb+0x30,peb);
+  memory.write32(teb,0xffffffff);memory.write32(teb+0x18,teb);memory.write32(teb+0x30,peb);
   this.peb=peb;this.teb=teb;this.ldr=ldr;this.ldrEntry=entry;
   return {peb,teb,ldr,entry};
  }
@@ -1151,6 +1151,48 @@ class PEGuestCPU {
  add(a,b){a>>>=0;b>>>=0;const wide=a+b,res=wide>>>0;this.flags=(this.flags&~(1|64|128|2048))|2|(wide>0xffffffff?1:0)|(res===0?64:0)|(res&0x80000000?128:0)|((~(a^b)&(a^res)&0x80000000)?2048:0);return res;}
  sub(a,b){a>>>=0;b>>>=0;const res=(a-b)>>>0;this.flags=(this.flags&~(1|64|128|2048))|2|(a<b?1:0)|(res===0?64:0)|(res&0x80000000?128:0)|(((a^b)&(a^res)&0x80000000)?2048:0);return res;}
  decodeRM(){const m=this.fetch8(),mod=m>>>6,reg=(m>>>3)&7,rm=m&7;if(mod===3)return {reg,rm,read:()=>this.r[rm]>>>0,write:v=>{this.r[rm]=v>>>0;},read8:()=>this.get8(rm),write8:v=>this.set8(rm,v),read16:()=>this.r[rm]&0xffff,write16:v=>{this.r[rm]=((this.r[rm]&0xffff0000)|(v&0xffff))>>>0;}};let base=0,index=0,scale=1;if(rm===4){const sib=this.fetch8(),ss=sib>>>6,ix=(sib>>>3)&7,b=sib&7;scale=1<<ss;if(ix!==4)index=this.r[ix]>>>0;if(mod===0&&b===5)base=this.fetch32();else base=this.r[b]>>>0;}else if(mod===0&&rm===5)base=this.fetch32();else base=this.r[rm]>>>0;let disp=0;if(mod===1)disp=this.signed8();else if(mod===2)disp=this.signed32();const address=(base+Math.imul(index,scale)+disp+this.segBase)>>>0;return {reg,address,read:()=>this.mem.read32(address),write:v=>this.mem.write32(address,v),read8:()=>this.mem.read8(address),write8:v=>this.mem.write8(address,v),read16:()=>this.mem.read16(address),write16:v=>this.mem.write16(address,v)};}
+ raiseGuestException(code,exceptionFlags,parameters,parameterCount){
+  code>>>=0;exceptionFlags>>>=0;parameterCount>>>=0;
+  if(parameterCount>15||!Array.isArray(parameters)||parameters.length<parameterCount)throw Error("RaiseException received an invalid parameter count.");
+  if(!this.process||!this.teb)throw Error("RaiseException cannot dispatch without a guest TEB.");
+  const allocate=size=>this.process.alloc(new Uint8Array(size),4),record=allocate(0x50),context=allocate(0x2cc),dispatcher=allocate(0x20);
+  const callerIp=this.mem.read32(this.r[4]>>>0),put=(base,offset,value)=>this.mem.write32((base+offset)>>>0,value>>>0);
+  put(record,0,code);put(record,4,exceptionFlags);put(record,8,0);put(record,12,callerIp);put(record,16,parameterCount);
+  for(let i=0;i<parameterCount;i++)put(record,0x14+i*4,parameters[i]);
+  put(context,0,0x00010007);put(context,0x8c,this.segmentRegs[5]||0);put(context,0x90,this.segmentRegs[4]||0);
+  put(context,0x94,this.segmentRegs[0]||0);put(context,0x98,this.segmentRegs[3]||0);
+  put(context,0x9c,this.r[7]);put(context,0xa0,this.r[6]);put(context,0xa4,this.r[3]);put(context,0xa8,this.r[2]);
+  put(context,0xac,this.r[1]);put(context,0xb0,this.r[0]);put(context,0xb4,this.r[5]);put(context,0xb8,callerIp);
+  put(context,0xbc,this.segmentRegs[1]||0x1b);put(context,0xc0,this.flags|2);put(context,0xc4,this.r[4]);put(context,0xc8,this.segmentRegs[2]||0x23);
+  put(dispatcher,0,callerIp);put(dispatcher,4,this.process.moduleBase||0);put(dispatcher,8,0);put(dispatcher,12,0);put(dispatcher,16,context);
+  let frame=this.mem.read32(this.teb),visited=new Set(),walked=0;
+  while(frame!==0xffffffff){
+   if(!frame||visited.has(frame)||++walked>64)throw Error("RaiseException encountered a corrupt or cyclic x86 SEH registration chain.");
+   visited.add(frame);
+   if(frame<this.stack.base||frame+8>this.stack.top)throw Error("RaiseException encountered an SEH record outside the active guest stack at 0x"+frame.toString(16)+".");
+   const next=this.mem.read32(frame),handler=this.mem.read32((frame+4)>>>0);
+   if(!handler)throw Error("RaiseException encountered a null SEH handler at 0x"+frame.toString(16)+".");
+   put(dispatcher,12,frame);
+   const saved={r:new Uint32Array(this.r),flags:this.flags,eip:this.eip,sp:this.r[4],fsBase:this.fsBase,gsBase:this.gsBase,segments:new Uint16Array(this.segmentRegs)};
+   let disposition;
+   try{this.callGuest(handler,[record,frame,context,dispatcher]);disposition=this.r[0]>>>0;}
+   catch(e){this.r.set(saved.r);this.flags=saved.flags;this.eip=saved.eip;this.r[4]=saved.sp;this.fsBase=saved.fsBase;this.gsBase=saved.gsBase;this.segmentRegs.set(saved.segments);throw e;}
+   this.r.set(saved.r);this.flags=saved.flags;this.eip=saved.eip;this.r[4]=saved.sp;this.fsBase=saved.fsBase;this.gsBase=saved.gsBase;this.segmentRegs.set(saved.segments);
+   if(disposition===0){
+    if(exceptionFlags&1)throw Error("A guest SEH handler attempted to continue a noncontinuable exception 0x"+code.toString(16)+".");
+    this.r[7]=this.mem.read32(context+0x9c);this.r[6]=this.mem.read32(context+0xa0);this.r[3]=this.mem.read32(context+0xa4);
+    this.r[2]=this.mem.read32(context+0xa8);this.r[1]=this.mem.read32(context+0xac);this.r[0]=this.mem.read32(context+0xb0);
+    this.r[5]=this.mem.read32(context+0xb4);this.eip=this.mem.read32(context+0xb8);this.flags=(this.mem.read32(context+0xc0)|2)>>>0;this.r[4]=this.mem.read32(context+0xc4);
+    this.segmentRegs[5]=this.mem.read16(context+0x8c);this.segmentRegs[4]=this.mem.read16(context+0x90);
+    this.segmentRegs[0]=this.mem.read16(context+0x94);this.segmentRegs[3]=this.mem.read16(context+0x98);
+    this.segmentRegs[1]=this.mem.read16(context+0xbc);this.segmentRegs[2]=this.mem.read16(context+0xc8);this.fsBase=this.segmentRegs[4]===0x3b?this.teb:0;
+    return {handled:true,handler,frame,walked};
+   }
+   if(disposition!==1)throw Error("Guest SEH handler at 0x"+handler.toString(16)+" returned unsupported disposition "+disposition+".");
+   frame=next;
+  }
+  throw Error("Unhandled guest exception 0x"+code.toString(16)+" (SEH handlers searched: "+walked+").");
+ }
  dispatchAPI(api){const sp=this.r[4]>>>0,readArg=i=>this.mem.read32((sp+4+i*4)>>>0),finish=(argc,value)=>{const ret=this.pop();this.r[4]=(this.r[4]+argc*4)>>>0;this.r[0]=value>>>0;this.eip=ret;if(this.apiHistory){this.apiHistory.push({name:this.lastApi?.name||"unknown",dll:this.lastApi?.dll||"dynamic",address:this.lastApi?.address||"",args:this.lastApi?.args||[],result:"0x"+(value>>>0).toString(16).padStart(8,"0"),lastError:this.apiState.lastError>>>0,steps:this.steps});if(this.apiHistory.length>96)this.apiHistory.shift();}};const apiName=api.name||api.api||("#"+api.ordinal);let apiArgs=[];try{for(let i=0;i<Math.min(api.argc??(HOST_API[api.api]?.argc??({GetProcessHeap:0,HeapAlloc:3,HeapFree:3,HeapReAlloc:4,HeapSize:3,TlsAlloc:0,TlsFree:1,TlsSetValue:2,TlsGetValue:1,FlsAlloc:1,FlsFree:1,FlsSetValue:2,FlsGetValue:1,FlsGetValue2:1}[api.api]??0)),9);i++)apiArgs.push("0x"+readArg(i).toString(16).padStart(8,"0"));}catch(_){}this.lastApi={name:apiName,dll:api.dll||"dynamic",address:"0x"+(this.eip>>>0).toString(16),args:apiArgs,steps:this.steps};if(!api.supported)throw Error("Unsupported Win32 import: "+(api.dll||"unknown.dll")+"!"+apiName+" (thunk 0x"+(this.eip>>>0).toString(16)+", args "+(apiArgs.join(", ")||"unavailable")+").");switch(api.api){case "ExitProcess":this.apiState.exitCode=readArg(0);this.apiState.halted=true;return;case "GetProcAddress":{const mod=readArg(0)>>>0,ptr=readArg(1)>>>0,dll=this.moduleNames.get(mod),um=this.userModules.get(mod);if(um&&this.process){const rva=ptr<0x10000?um.exports.byOrdinal.get(ptr):um.exports.byName.get(this.process.readA(this.mem,ptr));this.apiState.lastError=rva?0:127;finish(2,rva?(um.base+rva)>>>0:0);return;}if(!dll||ptr<0x10000||!this.process){this.apiState.lastError=dll?87:126;finish(2,0);return;}const name=this.process.readA(this.mem,ptr);let rec=null;for(const x of this.apiThunks.values())if(x.name===name&&String(x.dll).toLowerCase()===dll)rec=x;if(!rec){const t=this.importTable;if(!t||t.next>=t.limit){this.apiState.lastError=8;finish(2,0);return;}const ok=(WIN32_API_NAMES.has(name)&&(WIN32_API_DISPATCHED_NAMES.has(name)||!!HOST_API[name]))&&(dll==="kernel32.dll"||dll==="kernelbase.dll"||dll==="advapi32.dll"||dll==="user32.dll"||dll==="shell32.dll"||dll==="ole32.dll"||dll==="gdi32.dll"||dll==="comctl32.dll"||dll==="version.dll"||dll==="shlwapi.dll"||dll==="msvcrt.dll"||dll==="ws2_32.dll");rec={kind:"name",name,dll,address:t.next,supported:ok,api:ok?name:null};t.next=(t.next+16)>>>0;this.apiThunks.set(rec.address,rec);}this.apiState.lastError=0;finish(2,rec.address);return;}
 case "LoadLibraryA":case "LoadLibraryW":{const p=readArg(0),w=api.api.endsWith("W"),n=(p&&this.process?(w?this.process.readW(this.mem,p):this.process.readA(this.mem,p)):"").toLowerCase().split(/[\\/]/).pop(),full=/\.[a-z]+$/.test(n)?n:n+".dll";let h=0;for(const [k,v] of this.moduleNames)if(v===full)h=k;this.apiState.lastError=h?0:126;finish(1,h);return;}
 case "LoadLibraryExW":{const p=readArg(0),file=readArg(1),flags=readArg(2),safeSearchFlags=0x1f00;if(file!==0||(flags&~safeSearchFlags)!==0){this.apiState.lastError=87;finish(3,0);return;}const raw=p&&this.process?this.process.readW(this.mem,p):"",name=raw.toLowerCase().split(/[\\/]/).pop(),full=/\.[a-z0-9]+$/.test(name)?name:name+".dll";let handle=0;for(const [k,v] of this.moduleNames)if(v===full){handle=k;break;}this.apiState.lastError=handle?0:126;finish(3,handle);return;}
@@ -1164,7 +1206,7 @@ case "AreFileApisANSI":finish(0,1);return;
 case "GetFileType":{const h=readArg(0);finish(1,this.process&&this.process.filesystem.handles.has(h)?1:((h===0xfffffff5||h===0xfffffff4)?2:0));return;}
 case "CloseHandle":{const h=readArg(0)>>>0;if(this.process&&this.process.filesystem.close(h)){this.apiState.lastError=0;finish(1,1);return;}let closed=false;const thread=this.process?.guestThreads?.get(h);if(thread){thread.handleClosed=true;this.process.guestThreads.delete(h);closed=true;}if(this.apiState.fileMappings?.items.has(h)){this.apiState.fileMappings.items.delete(h);closed=true;}if(this.apiState.waitableTimers?.items.has(h)){this.apiState.waitableTimers.items.delete(h);closed=true;}if(this.apiState.mutexes?.has(h)){this.apiState.mutexes.delete(h);closed=true;}if(this.apiState.gdi?.objects.has(h)){this.apiState.gdi.objects.delete(h);closed=true;}this.apiState.lastError=closed?0:6;finish(1,closed?1:0);return;}
 case "IsDebuggerPresent":finish(0,0);return;
-case "SetUnhandledExceptionFilter":{const previous=this.apiState.unhandledExceptionFilter||0;this.apiState.unhandledExceptionFilter=readArg(0)>>>0;finish(1,previous);return;}
+case "RaiseException":{const code=readArg(0),flags=readArg(1),count=readArg(2),ptr=readArg(3),params=[];if(count>15)throw Error("RaiseException parameter count exceeds the x86 Windows limit of 15.");for(let i=0;i<count;i++)params.push(this.mem.read32((ptr+i*4)>>>0));this.raiseGuestException(code,flags,params,count);return;}case "SetUnhandledExceptionFilter":{const previous=this.apiState.unhandledExceptionFilter||0;this.apiState.unhandledExceptionFilter=readArg(0)>>>0;finish(1,previous);return;}
 case "UnhandledExceptionFilter":{this.apiState.lastError=0;finish(1,0);return;}
 case "OutputDebugStringA":case "OutputDebugStringW":{const p=readArg(0);if(p&&this.process){if(api.api.endsWith("W"))this.process.readW(this.mem,p);else this.process.readA(this.mem,p);}finish(1,0);return;}
 case "ReadFile":{try{const handle=readArg(0),buffer=readArg(1),length=readArg(2),readPtr=readArg(3),overlapped=readArg(4);if(overlapped!==0||!readPtr||length>16*1024*1024){this.apiState.lastError=87;finish(5,0);return;}const bytes=this.process.filesystem.read(handle,length);for(let i=0;i<bytes.length;i++)this.mem.write8((buffer+i)>>>0,bytes[i]);this.mem.write32(readPtr,bytes.length);this.apiState.lastError=0;finish(5,1);return;}catch(e){this.apiState.lastError=6;finish(5,0);return;}}
@@ -1789,6 +1831,29 @@ results.push(test("GetStringTypeW classifies Unicode characters into CTYPE1 flag
   cpu.push(0x72000004);cpu.push(0x7fff0010);cpu.dispatchAPI({api:"CloseHandle",name:"CloseHandle",dll:"kernel32.dll",argc:1,supported:true});
   if(cpu.r[0]!==0||cpu.apiState.lastError!==6)throw Error("CloseHandle accepted an unknown handle.");
   return "Thread handles close successfully; unknown handles still return ERROR_INVALID_HANDLE.";
+ }));
+
+ results.push(test("Guest TEB starts with the Windows x86 SEH chain sentinel",()=>{
+  const memory=new GuestMemory(),process=new GuestProcessContext(memory);process.initializeLoaderEnvironment(memory,{base:0x1000,entryPoint:0x1000,imageSize:0x1000,sections:[]});
+  if(memory.read32(process.teb)!==0xffffffff)throw Error("Initial FS:[0] must be EXCEPTION_CHAIN_END.");
+  return "Main-thread TEB ExceptionList is initialized to 0xFFFFFFFF.";
+ }));
+ results.push(test("RaiseException dispatches through a guest SEH registration",()=>{
+  const {memory,cpu}=makePECPUFixture([0xb8,0,0,0,0,0xc3,0xc3]),process=new GuestProcessContext(memory);
+  process.initializeLoaderEnvironment(memory,{base:0x1000,entryPoint:0x1000,imageSize:0x1000,sections:[]});
+  cpu.process=process;cpu.teb=process.teb;cpu.fsBase=process.teb;cpu.r[4]=0x7000fff0;memory.write32(cpu.r[4],0x1005);
+  memory.write32(0x70000020,0xffffffff);memory.write32(0x70000024,0x1000);memory.write32(process.teb,0x70000020);
+  const outcome=cpu.raiseGuestException(0xe06d7363,0,[0x19930520,0x1234,0x5678],3);
+  if(!outcome.handled||outcome.handler!==0x1000||cpu.eip!==0x1005)throw Error("ContinueExecution did not restore the guest CONTEXT.");
+  return "A registered handler ran and its CONTEXT EIP was restored.";
+ }));
+ results.push(test("RaiseException rejects cyclic SEH chains",()=>{
+  const {memory,cpu}=makePECPUFixture([0xb8,1,0,0,0,0xc3]),process=new GuestProcessContext(memory);
+  process.initializeLoaderEnvironment(memory,{base:0x1000,entryPoint:0x1000,imageSize:0x1000,sections:[]});cpu.process=process;cpu.teb=process.teb;
+  memory.write32(process.teb,0x70000020);memory.write32(0x70000020,0x70000020);memory.write32(0x70000024,0x1000);
+  let ok=false;try{cpu.raiseGuestException(0xe06d7363,0,[],0);}catch(e){ok=/cyclic/.test(e.message);}
+  if(!ok)throw Error("A cyclic registration chain was not rejected.");
+  return "Cyclic SEH records fail deterministically.";
  }));
  return results;
 }

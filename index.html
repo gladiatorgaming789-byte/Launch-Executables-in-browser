@@ -1952,7 +1952,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       if(!ad||!Number.isSafeInteger(ad.part)||!Number.isSafeInteger(ad.block)||ad.part>=this.maps.length)throw Error("UDF ICB references an invalid partition map or address.");
       const key=ad.part+":"+ad.block;if(visited.has(key))throw Error("UDF indirect ICB chain contains a cycle at partition "+ad.part+", block "+ad.block+".");if(visited.size>=32)throw Error("UDF indirect ICB chain exceeds 32 descriptors.");
       visited.add(key);
-      const abs=this.partitionBlock(ad.part,ad.block),b=await this.block(abs),id=this.u16(b,0);if(id===259){this.tag(b,259,abs);const next=this.longAd(b,20);return this.readEntry(next,visited);}if(id!==261&&id!==266)throw Error("Unsupported UDF ICB descriptor tag "+id+" at partition "+ad.part+", block "+ad.block+".");this.tag(b,id,abs);
+      const abs=this.partitionBlock(ad.part,ad.block),b=await this.block(abs),id=this.u16(b,0);if(id===259){this.tag(b,259,abs);const next=this.longAd(b,36);return this.readEntry(next,visited);}if(id!==261&&id!==266)throw Error("Unsupported UDF ICB descriptor tag "+id+" at partition "+ad.part+", block "+ad.block+".");this.tag(b,id,abs);
       const fileType=b[27],flags=this.u16(b,34)&7,base=id===261?176:216,ea=id===261?this.u32(b,168):this.u32(b,208),adLen=id===261?this.u32(b,172):this.u32(b,212),info=this.u64(b,56),start=base+ea;
       if(start+adLen>b.length)throw Error("UDF allocation descriptors exceed the file-entry block.");
       const entry={name:"",directory:fileType===4,fileType,size:info,adType:flags,adBytes:b.slice(start,start+adLen),partition:ad.part,embedded:null,extents:[]};

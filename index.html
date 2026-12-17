@@ -1970,7 +1970,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       if(record.length<34||record[0]!==record.length)throw new Error("Invalid ISO directory record length.");
       const idLength=record[32],minimum=33+idLength+(idLength%2===0?1:0);
       if(idLength===0||minimum>record.length)throw new Error("Invalid ISO directory identifier length.");
-      const extent=this.both32(record,2,"extent"),size=this.both32(record,10,"file size"),flags=record[25],extAttr=record[1];
+      const extent=this.both32(record,2,"extent"),size=this.both32(record,10,"file size"),flags=record[25],extAttr=record[1];if(record[26]!==0||record[27]!==0)throw new Error("Interleaved ISO files are not supported yet.");
       const rawId=record.subarray(33,33+idLength);
       let name;
       if(idLength===1&&rawId[0]===0)name=".";

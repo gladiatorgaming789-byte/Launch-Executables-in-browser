@@ -1917,6 +1917,55 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
 
 
 (() => {
+  class WindowsUdfReader {
+    constructor(file,options={}){this.file=file;this.blockSize=2048;this.maxDirectoryBytes=options.maxDirectoryBytes||32*1024*1024;this.maxEntries=options.maxEntries||50000;this.partitions=new Map();this.maps=[];this.root=null;this.volumeId="UDF volume";}
+    u16(b,o){return b[o]|b[o+1]<<8;} u32(b,o){return (b[o]|b[o+1]<<8|b[o+2]<<16|b[o+3]<<24)>>>0;} u64(b,o){const n=this.u32(b,o)+this.u32(b,o+4)*4294967296;if(!Number.isSafeInteger(n))throw Error("UDF integer exceeds safe browser range.");return n;}
+    async readAt(offset,length){if(!Number.isSafeInteger(offset)||!Number.isSafeInteger(length)||offset<0||length<0||offset+length>this.file.size||length>64*1024*1024)throw Error("UDF read is outside image bounds or exceeds 64 MiB.");return new Uint8Array(await this.file.slice(offset,offset+length).arrayBuffer());}
+    async block(n,count=1){if(!Number.isSafeInteger(n)||!Number.isSafeInteger(count)||n<0||count<1)throw Error("Invalid UDF block range.");return this.readAt(n*this.blockSize,count*this.blockSize);}
+    tag(b,expected,where){if(b.length<16||this.u16(b,0)!==expected)throw Error("Invalid UDF descriptor "+expected+" at "+where+".");let sum=0;for(let i=0;i<16;i++)if(i!==4)sum=(sum+b[i])&255;if(sum!==b[4])throw Error("UDF descriptor tag checksum failed at "+where+".");const n=this.u16(b,10);if(n>b.length-16)throw Error("UDF descriptor CRC length is invalid.");let crc=0;for(let i=0;i<n;i++){crc^=b[16+i]<<8;for(let k=0;k<8;k++)crc=crc&0x8000?((crc<<1)^0x1021)&65535:(crc<<1)&65535;}if(crc!==this.u16(b,8))throw Error("UDF descriptor CRC failed at "+where+".");}
+    extent(b,o){return {length:this.u32(b,o)&0x3fffffff,location:this.u32(b,o+4)};}
+    longAd(b,o){return {length:this.u32(b,o)&0x3fffffff,rawLength:this.u32(b,o),block:this.u32(b,o+4),part:this.u16(b,o+8)};}
+    async open(){
+      const total=Math.floor(this.file.size/2048);let anchors=[256,total-256,total-1].filter((x,i,a)=>x>=0&&a.indexOf(x)===i),vds=null;
+      for(const n of anchors){try{const b=await this.block(n);this.tag(b,2,n);vds=this.extent(b,16);if(vds.length&&vds.location<total)break;vds=null;}catch(_){}}
+      if(!vds)throw Error("UDF was detected, but no valid Anchor Volume Descriptor Pointer was found.");
+      const vdsBlocks=Math.min(4096,Math.ceil(vds.length/2048));if(vds.length>8*1024*1024)throw Error("UDF volume descriptor sequence exceeds the 8 MiB safety limit.");
+      let lvd=null,partDescriptors=[];
+      for(let i=0;i<vdsBlocks;i++){const n=vds.location+i,b=await this.block(n),id=this.u16(b,0);if(id===8)break;if(id===5){this.tag(b,5,n);partDescriptors.push({number:this.u16(b,22),start:this.u32(b,188),length:this.u32(b,192)});}else if(id===6){this.tag(b,6,n);lvd=b;}}
+      if(!lvd)throw Error("UDF volume descriptor sequence has no Logical Volume Descriptor.");
+      this.blockSize=this.u32(lvd,212);if(this.blockSize!==2048)throw Error("Unsupported UDF logical block size: "+this.blockSize+". Only 2048-byte Windows optical media is supported.");
+      for(const p of partDescriptors){if(p.start+p.length>total)throw Error("UDF partition extends beyond the image.");this.partitions.set(p.number,p);}
+      const mapLength=this.u32(lvd,264),mapCount=this.u32(lvd,268);if(mapLength>65536||mapCount>256)throw Error("UDF partition map table exceeds safety limits.");
+      let p=440,end=p+mapLength;for(let i=0;i<mapCount;i++){if(p+2>end)throw Error("Truncated UDF partition map.");const type=lvd[p],len=lvd[p+1];if(len<2||p+len>end)throw Error("Invalid UDF partition map length.");if(type===1&&len===6)this.maps.push({type:1,partition:this.u16(lvd,p+4)});else throw Error("Unsupported UDF partition map type "+type+" (metadata, virtual, and sparable maps are not supported yet).");p+=len;}
+      if(!this.maps.length)throw Error("UDF volume has no supported physical partition map.");
+      const fs=this.longAd(lvd,248);if(fs.part>=this.maps.length)throw Error("UDF file-set descriptor references an invalid partition map.");
+      const fsPart=this.maps[fs.part].partition,fsBase=this.partitions.get(fsPart);if(!fsBase)throw Error("UDF file-set descriptor references a missing partition.");
+      const fsBlock=fsBase.start+fs.block,fsd=await this.block(fsBlock);this.tag(fsd,256,fsBlock);
+      this.root=this.longAd(fsd,400);this.volumeId=this.decodeDstring(lvd.subarray(84,212))||"UDF volume";
+      const root=await this.readEntry(this.root);if(!root.directory)throw Error("UDF root ICB is not a directory.");
+      return {volumeId:this.volumeId,joliet:false,udfDetected:true,size:this.file.size,root};
+    }
+    decodeDstring(b){const n=b[b.length-1];if(!n||n>b.length-1)return "";return this.decodeCs0(b.subarray(0,n));}
+    decodeCs0(b){if(!b.length)return "";const id=b[0];if(id===8)return Array.from(b.subarray(1),x=>String.fromCharCode(x)).join("");if(id===16){let out="";for(let i=1;i+1<b.length;i+=2)out+=String.fromCharCode((b[i]<<8)|b[i+1]);return out;}return "Unsupported-name";}
+    partitionBlock(part,block){const map=this.maps[part];if(!map)throw Error("UDF address references an unsupported partition map.");const p=this.partitions.get(map.partition);if(!p||block>=p.length)throw Error("UDF logical block is outside its partition.");return p.start+block;}
+    async readEntry(ad){
+      if(ad.part>=this.maps.length)throw Error("UDF ICB references an invalid partition map.");
+      const abs=this.partitionBlock(ad.part,ad.block),b=await this.block(abs),id=this.u16(b,0);if(id===259){this.tag(b,259,abs);const next=this.longAd(b,36);return this.readEntry(next);}if(id!==261&&id!==266)throw Error("Unsupported UDF ICB descriptor tag "+id+".");this.tag(b,id,abs);
+      const fileType=b[27],flags=this.u16(b,34)&7,base=id===261?176:216,ea=id===261?this.u32(b,168):this.u32(b,208),adLen=id===261?this.u32(b,172):this.u32(b,212),info=this.u64(b,56),start=base+ea;
+      if(start+adLen>b.length)throw Error("UDF allocation descriptors exceed the file-entry block.");
+      const entry={name:"",directory:fileType===4,size:info,adType:flags,adBytes:b.slice(start,start+adLen),partition:ad.part,embedded:null,extents:[]};
+      if(flags===3){entry.embedded=b.slice(start,start+Math.min(info,adLen));if(entry.embedded.length<info)throw Error("UDF embedded file data is truncated.");}
+      else if(flags===0||flags===1){const unit=flags===0?8:16;if(adLen%unit)throw Error("UDF allocation descriptor table is misaligned.");for(let o=0;o<adLen;o+=unit){const len=this.u32(entry.adBytes,o)&0x3fffffff,block=this.u32(entry.adBytes,o+(flags===0?4:4)),part=flags===0?ad.part:this.u16(entry.adBytes,o+8);if(!len)continue;const mapPart=flags===0?ad.part:part;if(mapPart>=this.maps.length)throw Error("UDF extent references invalid partition.");entry.extents.push({offset:this.partitionBlock(mapPart,block)*this.blockSize,length:len});}}
+      else throw Error("Unsupported UDF allocation descriptor form "+flags+".");
+      return entry;
+    }
+    async data(entry,limit=32*1024*1024){if(entry.size>limit)throw Error("UDF file exceeds the in-memory read limit; use readRange().");if(entry.embedded)return entry.embedded.slice(0,entry.size);const out=new Uint8Array(entry.size);let at=0;for(const ex of entry.extents){const n=Math.min(ex.length,entry.size-at);if(n<=0)break;out.set(await this.readAt(ex.offset,n),at);at+=n;}if(at<entry.size)throw Error("UDF file allocation descriptors do not cover its declared size.");return out;}
+    async readFile(entry,maxBytes=32*1024*1024){if(!entry||entry.directory)throw Error("Cannot read a UDF directory as a file.");return this.data(entry,maxBytes);}
+    async readRange(entry,offset,length){if(!entry||entry.directory||!Number.isSafeInteger(offset)||!Number.isSafeInteger(length)||offset<0||length<0||offset+length>entry.size)throw Error("Requested UDF file range is invalid.");if(entry.embedded)return entry.embedded.slice(offset,offset+length);const out=new Uint8Array(length);let skip=offset,at=0;for(const ex of entry.extents){if(skip>=ex.length){skip-=ex.length;continue;}const n=Math.min(length-at,ex.length-skip);out.set(await this.readAt(ex.offset+skip,n),at);at+=n;skip=0;if(at===length)break;}if(at<length)throw Error("UDF file allocation descriptors do not cover requested range.");return out;}
+    async listDirectory(entry){if(!entry||!entry.directory)throw Error("The requested UDF path is not a directory.");if(entry.size>this.maxDirectoryBytes)throw Error("UDF directory exceeds the 32 MiB safety limit.");const b=await this.data(entry,this.maxDirectoryBytes),items=[];let o=0;while(o+38<=b.length){const id=this.u16(b,o);if(id!==257)throw Error("Invalid UDF File Identifier Descriptor at directory offset "+o+".");const lfi=b[o+19],liu=this.u16(b,o+36),total=38+liu+lfi,padded=(total+3)&~3;if(o+total>b.length)throw Error("Truncated UDF directory entry.");this.tag(b.subarray(o,o+total),257,"directory offset "+o);const characteristics=b[o+18],name=this.decodeCs0(b.subarray(o+38+liu,o+total)),icb=this.longAd(b,o+20);o+=padded;if(characteristics&8||!name)continue;const child=await this.readEntry(icb);child.name=name;child.hidden=!!(characteristics&1);items.push(child);if(items.length>this.maxEntries)throw Error("UDF directory exceeds the entry-count safety limit.");}return items.sort((a,b)=>Number(b.directory)-Number(a.directory)||a.name.localeCompare(b.name,undefined,{numeric:true,sensitivity:"base"}));}
+    async resolve(path){const parts=String(path||"").replace(/\\/g,"/").split("/").filter(Boolean);let cur=this.root;for(const part of parts){const children=await this.listDirectory(cur),next=children.find(x=>x.name.toLowerCase()===part.toLowerCase());if(!next)throw Error("UDF path not found: "+path);cur=next;}return cur;}
+    async list(path=""){return this.listDirectory(await this.resolve(path));}
+  }
   class WindowsIso9660Reader {
     constructor(file, options={}) {
       if(!file || typeof file.slice!=="function" || !Number.isSafeInteger(file.size) || file.size<17*2048) throw new Error("The selected file is too small to be a valid ISO image.");
@@ -1949,7 +1998,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
         }
         const structureId=String.fromCharCode(...sector.subarray(1,6));if(structureId==="NSR02"||structureId==="NSR03")this.udfDetected=true;
       }
-      if(this.udfDetected)throw new Error("This Windows image contains a UDF filesystem. The current reader only understands its small ISO 9660 bridge (which may show README.txt only); full UDF directory support is the next implementation step.");
+      if(this.udfDetected){this.udfReader=new WindowsUdfReader(this.file);const info=await this.udfReader.open();this.root=info.root;this.volumeId=info.volumeId;this.joliet=false;return info;}
       const descriptor=joliet||primary;
       if(!descriptor)throw new Error("No valid ISO 9660 primary or Joliet volume descriptor was found.");
       this.joliet=!!joliet;
@@ -1979,6 +2028,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       return {name,extent:adjustedExtent,size,flags,directory:!!(flags&2),multiExtent:!!(flags&0x80),hidden:!!(flags&1),associated:!!(flags&4)};
     }
     async listDirectory(entry=this.root){
+      if(this.udfReader)return this.udfReader.listDirectory(entry);
       if(!entry||!entry.directory)throw new Error("The requested ISO path is not a directory.");
       if(entry.size>this.maxDirectoryBytes)throw new Error("ISO directory exceeds the 32 MiB safety limit.");
       const bytes=await this.readAt(entry.extent*this.sectorSize,entry.size),items=[];
@@ -2008,11 +2058,13 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     }
     async list(path=""){return this.listDirectory(await this.resolve(path));}
     async readFile(entry,maxBytes=32*1024*1024){
+      if(this.udfReader)return this.udfReader.readFile(entry,maxBytes);
       if(!entry||entry.directory)throw new Error("Cannot read an ISO directory as a file.");
       if(entry.size>maxBytes)throw new Error("File is "+entry.size+" bytes; the requested in-memory read limit is "+maxBytes+" bytes. Use readRange() for large files such as install.wim.");
       return this.readAt(entry.extent*this.sectorSize,entry.size);
     }
     async readRange(entry,offset,length){
+      if(this.udfReader)return this.udfReader.readRange(entry,offset,length);
       if(!entry||entry.directory||!Number.isSafeInteger(offset)||!Number.isSafeInteger(length)||offset<0||length<0||offset+length>entry.size)throw new Error("Requested file range is invalid.");
       return this.readAt(entry.extent*this.sectorSize+offset,length);
     }

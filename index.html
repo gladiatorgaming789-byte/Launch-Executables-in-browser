@@ -1941,8 +1941,11 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       const fs=this.longAd(lvd,248);if(fs.part>=this.maps.length)throw Error("UDF file-set descriptor references an invalid partition map.");
       const fsPart=this.maps[fs.part].partition,fsBase=this.partitions.get(fsPart);if(!fsBase)throw Error("UDF file-set descriptor references a missing partition.");
       const fsBlock=fsBase.start+fs.block,fsd=await this.block(fsBlock);this.tag(fsd,256,fsBlock);
-      this.root=this.longAd(fsd,400);this.volumeId=this.decodeDstring(lvd.subarray(84,212))||"UDF volume";
-      const root=await this.readEntry(this.root);if(!root.directory)throw Error("UDF root ICB at partition "+this.root.part+", block "+this.root.block+" resolved to file type "+root.fileType+" (expected directory type 4).");
+      const rootIcb=this.longAd(fsd,400);this.volumeId=this.decodeDstring(lvd.subarray(84,212))||"UDF volume";
+      const root=await this.readEntry(rootIcb);if(!root.directory)throw Error("UDF root ICB at partition "+rootIcb.part+", block "+rootIcb.block+" resolved to file type "+root.fileType+" (expected directory type 4).");
+      // Keep the parsed File Entry, not its raw long_ad address: resolve("") and
+      // list("") operate on directory metadata (directory flag, size, extents).
+      this.root=root;
       return {volumeId:this.volumeId,joliet:false,udfDetected:true,size:this.file.size,root};
     }
     decodeDstring(b){const n=b[b.length-1];if(!n||n>b.length-1)return "";return this.decodeCs0(b.subarray(0,n));}

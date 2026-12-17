@@ -1165,12 +1165,12 @@ class PEGuestCPU {
   put(context,0xac,this.r[1]);put(context,0xb0,this.r[0]);put(context,0xb4,this.r[5]);put(context,0xb8,callerIp);
   put(context,0xbc,this.segmentRegs[1]||0x1b);put(context,0xc0,this.flags|2);put(context,0xc4,this.r[4]);put(context,0xc8,this.segmentRegs[2]||0x23);
   put(dispatcher,0,callerIp);put(dispatcher,4,this.process.moduleBase||0);put(dispatcher,8,0);put(dispatcher,12,0);put(dispatcher,16,context);
-  let frame=this.mem.read32(this.teb),visited=new Set(),walked=0;
+  let frame=this.mem.read32(this.teb),visited=new Set(),walked=0,lastFrame=0,lastHandler=0,lastDisposition=null;
   while(frame!==0xffffffff){
    if(!frame||visited.has(frame)||++walked>64)throw Error("RaiseException encountered a corrupt or cyclic x86 SEH registration chain.");
    visited.add(frame);
    if(frame<this.stack.base||frame+8>this.stack.top)throw Error("RaiseException encountered an SEH record outside the active guest stack at 0x"+frame.toString(16)+".");
-   const next=this.mem.read32(frame),handler=this.mem.read32((frame+4)>>>0);
+   const next=this.mem.read32(frame),handler=this.mem.read32((frame+4)>>>0);lastFrame=frame;lastHandler=handler;
    if(!handler)throw Error("RaiseException encountered a null SEH handler at 0x"+frame.toString(16)+".");
    put(dispatcher,12,frame);
    const saved={r:new Uint32Array(this.r),flags:this.flags,eip:this.eip,sp:this.r[4],fsBase:this.fsBase,gsBase:this.gsBase,segments:new Uint16Array(this.segmentRegs)};
@@ -1188,10 +1188,10 @@ class PEGuestCPU {
     this.segmentRegs[1]=this.mem.read16(context+0xbc);this.segmentRegs[2]=this.mem.read16(context+0xc8);this.fsBase=this.segmentRegs[4]===0x3b?this.teb:0;
     return {handled:true,handler,frame,walked};
    }
-   if(disposition!==1)throw Error("Guest SEH handler at 0x"+handler.toString(16)+" returned unsupported disposition "+disposition+".");
+   lastDisposition=disposition;if(disposition!==1)throw Error("Guest SEH handler at 0x"+handler.toString(16)+" returned unsupported disposition "+disposition+".");
    frame=next;
   }
-  throw Error("Unhandled guest exception 0x"+code.toString(16)+" (SEH handlers searched: "+walked+").");
+  throw Error("Unhandled guest exception 0x"+code.toString(16)+" (SEH handlers searched: "+walked+"; last frame=0x"+lastFrame.toString(16)+", handler=0x"+lastHandler.toString(16)+", disposition="+lastDisposition+", flags=0x"+exceptionFlags.toString(16)+", parameters=["+parameters.slice(0,parameterCount).map(x=>"0x"+(x>>>0).toString(16)).join(",")+"]).");
  }
  unwindGuestException(targetFrame,targetIp,exceptionRecord,returnValue){
   targetFrame>>>=0;targetIp>>>=0;exceptionRecord>>>=0;returnValue>>>=0;
@@ -1534,16 +1534,33 @@ function runGuestThread(parent,t){
 function bootPEGuest(bytes,o={}){
  const mapped=mapPE32(bytes,o.loadBase),memory=preparePEGuest(mapped),process=new GuestProcessContext(memory,{programName:o.programName||"program.exe",currentDirectory:o.currentDirectory,args:o.args,env:o.env});
  const codeProgressBits=new Uint8Array(Math.ceil(bytes.byteLength/8));
+ const codeProgress={bits:codeProgressBits,count:0};
+ const markReachedCode=address=>{
+  address=address>>>0;if(address<mapped.base)return;
+  const rva=(address-mapped.base)>>>0;let offset=-1;
+  if(rva<mapped.headersSize&&rva<bytes.byteLength)offset=rva;
+  else for(const section of mapped.sections){const delta=rva-section.rva;if(delta>=0&&delta<section.rawSize){offset=section.rawOffset+delta;break;}}
+  if(offset<0||offset>=bytes.byteLength)return;
+  const byte=offset>>>3,mask=1<<(offset&7);
+  if(!(codeProgressBits[byte]&mask)){codeProgressBits[byte]|=mask;codeProgress.count++;}
+ };
  process.filesystem=new GuestVirtualFileSystem(o.fsSnapshot||[]);
  if(o.programImagePath&&o.programImageBytes)process.filesystem.mountReadOnlyFile(o.programImagePath,o.programImageBytes);
  process.moduleBase=mapped.base;process.imageSize=mapped.imageSize;process.initializeLoaderEnvironment(memory,mapped);
  const loaded=loadGuestModules(mapped,memory,o.dlls),all=[];for(const m of [mapped,...loaded.mods])for(const it of m.imports)all.push({...it,modBase:m.base});
  const resolver=item=>{const mod=loaded.find(item.dll);if(!mod)return 0;const rva=item.kind==="ordinal"?mod.exports.byOrdinal.get(item.ordinal):mod.exports.byName.get(item.name);return rva?(mod.base+rva)>>>0:0;};
  const imports=installPEImports({...mapped,imports:all,resolver},memory),heap=installPEHeap(memory),params=initializeProcessParameters(process,memory,mapped,heap),tls=installPETLS(mapped,memory,process);
- const cpu=new PEGuestCPU(memory,mapped,o.instructionLimit||200000,imports,heap,process,o.onCodeByte);cpu.fsBase=process.teb>>>0;
+ const cpu=new PEGuestCPU(memory,mapped,o.instructionLimit||200000,imports,heap,process,markReachedCode);cpu.fsBase=process.teb>>>0;
  for(const m of loaded.mods){cpu.moduleNames.set(m.base,m.name.toLowerCase());cpu.userModules.set(m.base,m);}
  for(const m of loaded.mods){if(m.entryRva){cpu.callGuest(m.entryPoint,[m.base,1,0]);if((cpu.r[0]>>>0)===0)throw Error(m.name+" DllMain(DLL_PROCESS_ATTACH) returned FALSE.");}}
- return {mapped,memory,process,imports,heap,params,tls,cpu,modules:loaded.mods,codeProgressBits,codeProgressCount:0,codeProgressReported:0};
+ return {mapped,memory,process,imports,heap,params,tls,cpu,modules:loaded.mods,codeProgressBits,codeProgressCount:codeProgress.count,codeProgressReported:0,codeProgress};
+}
+function testPECodeProgress(){
+ const bytes=makePEFixture(),mapped=mapPE32(bytes,null),bits=new Uint8Array(Math.ceil(bytes.length/8));let count=0;
+ const mark=address=>{address>>>=0;if(address<mapped.base)return;const rva=(address-mapped.base)>>>0;let offset=-1;if(rva<mapped.headersSize&&rva<bytes.length)offset=rva;else for(const sec of mapped.sections){const delta=rva-sec.rva;if(delta>=0&&delta<sec.rawSize){offset=sec.rawOffset+delta;break;}}if(offset<0||offset>=bytes.length)return;const b=offset>>>3,m=1<<(offset&7);if(!(bits[b]&m)){bits[b]|=m;count++;}};
+ mark(mapped.base+0x1000);mark(mapped.base+0x1000);mark(mapped.base+mapped.sections[0].rva+mapped.sections[0].rawSize+8);
+ if(count!==1)throw Error("Expected one unique file-backed byte, got "+count+".");
+ return "Unique file-backed instruction bytes are counted once; virtual padding is ignored.";
 }
 function makePETLSFixture(code){const b=makePEFixture(),v=new DataView(b.buffer),w=(o,n)=>v.setUint32(o,n>>>0,true);b.set(code,0x200);w(0x140,0x1200);w(0x144,0x18);w(0x400,0x401240);w(0x404,0x401248);w(0x408,0x4012a0);w(0x40c,0x401280);w(0x410,8);w(0x440,0x11223344);w(0x444,0x55667788);w(0x480,0x401300);b.set([0xc2,0x0c,0],0x500);return b;}
 function runPEFixtureGuest(code){const g=bootPEGuest(makePETLSFixture(Uint8Array.from(code)),{programName:"t.exe",instructionLimit:1000}),cb=g.tls.present&&g.tls.callbacks?g.cpu.runTLSCallbacks(g.tls.callbacks,g.mapped.base):0;return {g,cb,result:g.cpu.run()};}
@@ -1599,6 +1616,7 @@ function makePEHeapAPIFixture(){
 }
 function runTests(){
  const results=[];
+ results.push(test("PE code progress counts unique reached file bytes",testPECodeProgress));
 
  results.push(test("SSE3: PHADDD executes the three-byte 0F 38 map",()=>{const {cpu}=makePECPUFixture([0x66,0x0f,0x38,0x02,0xc1]);const a=new Int32Array(cpu.xmm[0].buffer),b=new Int32Array(cpu.xmm[1].buffer);a.set([1,2,3,4]);b.set([10,20,30,40]);cpu.step();if(!equal(Array.from(a),[3,7,30,70]))throw Error("PHADDD lane order or sums are incorrect: "+Array.from(a));return "Destination and source adjacent dwords are horizontally added."; }));
  results.push(test("SSSE3: PSHUFB honors low-nibble selection and high-bit zeroing",()=>{const {cpu}=makePECPUFixture([0x66,0x0f,0x38,0x00,0xc1]);cpu.xmm[0].set(Array.from({length:16},(_,i)=>i+1));cpu.xmm[1].set([15,0,1,2,3,4,5,6,7,8,9,10,11,12,13,0x80]);cpu.step();if(!equal(Array.from(cpu.xmm[0]),[16,1,2,3,4,5,6,7,8,9,10,11,12,13,14,0]))throw Error("PSHUFB result incorrect: "+Array.from(cpu.xmm[0]));return "Byte shuffling and zero-mask behavior passed."; }));
@@ -1871,7 +1889,7 @@ results.push(test("GetStringTypeW classifies Unicode characters into CTYPE1 flag
 }
 function makePEDllFixture(ok){const b=makePEFixture(),v=new DataView(b.buffer),w=(o,n)=>v.setUint32(o,n>>>0,true);v.setUint16(0x96,0x2102,true);b.set(ok?[0xb8,1,0,0,0,0xc2,0x0c,0]:[0x31,0xc0,0xc2,0x0c,0],0x200);b.set([0x31,0xc0,0xc3],0x210);w(0xf8,0x1200);w(0xfc,0x40);w(0x410,1);w(0x414,1);w(0x418,1);w(0x41c,0x1230);w(0x420,0x1238);w(0x424,0x123c);w(0x430,0x1010);w(0x438,0x1240);v.setUint16(0x43c,0,true);b.set([70,111,111,0],0x440);return b;}
 
-self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"){const results=runTests();self.postMessage({type:"results",results});}else if(d.type==="map-file"){const mapped=mapPE32(d.bytes,d.loadBase);self.postMessage({type:"mapped",result:{base:mapped.base,preferredBase:mapped.preferredBase,entryPoint:mapped.entryPoint,entryRva:mapped.entryRva,imageSize:mapped.imageSize,headersSize:mapped.headersSize,sectionCount:mapped.sectionCount,sections:mapped.sections.map(x=>x.name),relocations:mapped.relocations,imports:mapped.imports,importCount:mapped.importCount,stack:mapped.stack,registers:mapped.registers}});}else if(d.type==="audit-imports"){const mapped=mapPE32(d.bytes,d.loadBase),memory=new GuestMemory();memory.map(mapped.base,mapped.image,"rwx","audited PE image");const table=installPEImports(mapped,memory),rows=table.imports,groups={};for(const item of rows){const key=String(item.dll||"").toLowerCase();if(!groups[key])groups[key]={dll:item.dll,total:0,implemented:0,partial:0,recognized:[],unresolved:[]};const g=groups[key];g.total++;if(item.status==="implemented")g.implemented++;else if(item.status==="partial")g.partial++;else if(item.status==="recognized")g.recognized.push({name:item.name||("#"+item.ordinal),kind:item.kind,delayed:!!item.delayed,status:item.status});else g.unresolved.push({name:item.name||("#"+item.ordinal),kind:item.kind,delayed:!!item.delayed,status:item.status});}const implemented=rows.filter(x=>x.status==="implemented").length,partial=rows.filter(x=>x.status==="partial").length,recognized=rows.filter(x=>x.status==="recognized").length,unresolved=rows.filter(x=>x.status==="unsupported").length;self.postMessage({type:"import-audit",result:{total:rows.length,resolved:implemented+partial,implemented,partial,recognized,unresolved,regular:rows.filter(x=>!x.delayed).length,delayed:rows.filter(x=>x.delayed).length,groups:Object.values(groups)}});}else if(d.type==="execute-file"){guest=bootPEGuest(d.bytes,{loadBase:d.loadBase,programName:d.programName,currentDirectory:d.currentDirectory,args:d.args,env:d.env,instructionLimit:d.instructionLimit,dlls:d.dlls,fsSnapshot:d.fsSnapshot,programImagePath:d.programImagePath,programImageBytes:new Uint8Array(d.bytes),onCodeByte:null});const {mapped,process,imports,heap,tls,cpu}=guest;guest.readTotal=0;{const fs=process.filesystem,rd=fs.read.bind(fs);fs.read=(h,n)=>{const b=rd(h,n);guest.readTotal+=b.length;return b;};}cpu.progressHook=()=>({bytes:guest.readTotal});const tlsCallbacks=tls.present&&tls.callbacks?cpu.runTLSCallbacks(tls.callbacks,mapped.base):0;const result=cpu.run();if(guest.codeProgressCount>guest.codeProgressReported)self.postMessage({type:"progress",bytes:guest.codeProgressCount});self.postMessage({type:"executed",fsSnapshot:process.filesystem.exportSnapshot(),result:{...result,resolvedImports:imports.resolved,unresolvedImports:imports.unresolved,heap:heap.stats(),tls:{present:tls.present,size:tls.size,callbacks:tlsCallbacks},modules:guest.modules.map(m=>m.name+"@0x"+m.base.toString(16)),process:{commandLine:process.commandLine,environmentCount:process.env.length,moduleName:process.moduleName},base:mapped.base,entryPoint:mapped.entryPoint,imageSize:mapped.imageSize,sectionCount:mapped.sectionCount}});} }catch(err){let fsSnapshot=null,diagnostic=null;try{if(guest&&guest.process&&guest.process.filesystem)fsSnapshot=guest.process.filesystem.exportSnapshot();}catch(_){}try{if(guest&&guest.cpu)diagnostic=guest.cpu.diagnostic();if(diagnostic&&guest.modules)diagnostic.modules=guest.modules.map(m=>m.name+"@0x"+m.base.toString(16));}catch(_){}if(guest&&guest.codeProgressCount>guest.codeProgressReported)self.postMessage({type:"progress",bytes:guest.codeProgressCount});self.postMessage({type:"error",name:err&&err.name?err.name:"Error",message:err&&err.message?err.message:String(err),errorStack:err&&err.stack?String(err.stack).slice(0,12000):"",diagnostic,fsSnapshot});}};
+self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"){const results=runTests();self.postMessage({type:"results",results});}else if(d.type==="map-file"){const mapped=mapPE32(d.bytes,d.loadBase);self.postMessage({type:"mapped",result:{base:mapped.base,preferredBase:mapped.preferredBase,entryPoint:mapped.entryPoint,entryRva:mapped.entryRva,imageSize:mapped.imageSize,headersSize:mapped.headersSize,sectionCount:mapped.sectionCount,sections:mapped.sections.map(x=>x.name),relocations:mapped.relocations,imports:mapped.imports,importCount:mapped.importCount,stack:mapped.stack,registers:mapped.registers}});}else if(d.type==="audit-imports"){const mapped=mapPE32(d.bytes,d.loadBase),memory=new GuestMemory();memory.map(mapped.base,mapped.image,"rwx","audited PE image");const table=installPEImports(mapped,memory),rows=table.imports,groups={};for(const item of rows){const key=String(item.dll||"").toLowerCase();if(!groups[key])groups[key]={dll:item.dll,total:0,implemented:0,partial:0,recognized:[],unresolved:[]};const g=groups[key];g.total++;if(item.status==="implemented")g.implemented++;else if(item.status==="partial")g.partial++;else if(item.status==="recognized")g.recognized.push({name:item.name||("#"+item.ordinal),kind:item.kind,delayed:!!item.delayed,status:item.status});else g.unresolved.push({name:item.name||("#"+item.ordinal),kind:item.kind,delayed:!!item.delayed,status:item.status});}const implemented=rows.filter(x=>x.status==="implemented").length,partial=rows.filter(x=>x.status==="partial").length,recognized=rows.filter(x=>x.status==="recognized").length,unresolved=rows.filter(x=>x.status==="unsupported").length;self.postMessage({type:"import-audit",result:{total:rows.length,resolved:implemented+partial,implemented,partial,recognized,unresolved,regular:rows.filter(x=>!x.delayed).length,delayed:rows.filter(x=>x.delayed).length,groups:Object.values(groups)}});}else if(d.type==="execute-file"){guest=bootPEGuest(d.bytes,{loadBase:d.loadBase,programName:d.programName,currentDirectory:d.currentDirectory,args:d.args,env:d.env,instructionLimit:d.instructionLimit,dlls:d.dlls,fsSnapshot:d.fsSnapshot,programImagePath:d.programImagePath,programImageBytes:new Uint8Array(d.bytes),onCodeByte:null});const {mapped,process,imports,heap,tls,cpu}=guest;cpu.progressHook=()=>{guest.codeProgressReported=guest.codeProgress.count;return {bytes:guest.codeProgress.count};};const tlsCallbacks=tls.present&&tls.callbacks?cpu.runTLSCallbacks(tls.callbacks,mapped.base):0;const result=cpu.run();if(guest.codeProgress.count>guest.codeProgressReported)self.postMessage({type:"progress",bytes:guest.codeProgress.count});self.postMessage({type:"executed",fsSnapshot:process.filesystem.exportSnapshot(),result:{...result,resolvedImports:imports.resolved,unresolvedImports:imports.unresolved,heap:heap.stats(),tls:{present:tls.present,size:tls.size,callbacks:tlsCallbacks},modules:guest.modules.map(m=>m.name+"@0x"+m.base.toString(16)),process:{commandLine:process.commandLine,environmentCount:process.env.length,moduleName:process.moduleName},base:mapped.base,entryPoint:mapped.entryPoint,imageSize:mapped.imageSize,sectionCount:mapped.sectionCount}});} }catch(err){let fsSnapshot=null,diagnostic=null;try{if(guest&&guest.process&&guest.process.filesystem)fsSnapshot=guest.process.filesystem.exportSnapshot();}catch(_){}try{if(guest&&guest.cpu)diagnostic=guest.cpu.diagnostic();if(diagnostic&&guest.modules)diagnostic.modules=guest.modules.map(m=>m.name+"@0x"+m.base.toString(16));}catch(_){}if(guest&&guest.codeProgressCount>guest.codeProgressReported)self.postMessage({type:"progress",bytes:guest.codeProgressCount});self.postMessage({type:"error",name:err&&err.name?err.name:"Error",message:err&&err.message?err.message:String(err),errorStack:err&&err.stack?String(err.stack).slice(0,12000):"",diagnostic,fsSnapshot});}};
 `;
 
 (() => {
@@ -2582,7 +2600,7 @@ self.onmessage=async function(ev){try{
     // still display progress in Command Prompt from the catch handler.
     let progressBytes=0,totalProgressBytes=Number.isFinite(file.size)?Math.max(0,file.size):0;
     const formatProgress=n=>n>=1048576?(n/1048576).toFixed(1)+" MB":n>=1024?(n/1024).toFixed(0)+" KB":n+" bytes";
-    const progressText=()=>"Installer data read: "+formatProgress(Math.min(progressBytes,totalProgressBytes))+" / "+formatProgress(totalProgressBytes);
+    const progressText=()=>"Executable code reached: "+formatProgress(Math.min(progressBytes,totalProgressBytes))+" / "+formatProgress(totalProgressBytes);
     const cleanup=message=>{if(finished)return;finished=true;clearTimeout(state.x86Timer);if(worker)worker.terminate();if(state.x86Worker===worker)state.x86Worker=null;if(url)try{URL.revokeObjectURL(url)}catch(_){}if(state.x86WorkerUrl===url)state.x86WorkerUrl=null;button.disabled=false;if(message)summary.textContent=message;};
     try{
       const MAX_FILE=64*1024*1024,MAX_TOTAL=256*1024*1024;

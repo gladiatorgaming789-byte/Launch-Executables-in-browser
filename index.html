@@ -2215,8 +2215,8 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       const wimInfo=await new window.WindowsWimReader(fakeIso,wimEntry).inspect();
       assert(wimInfo.imageCount===1&&wimInfo.images?.[0]?.name==="Windows Test","WIM header or XML catalog parsing failed");
       checks.push("WIM header validation","bounded WIM XML image catalog");
-      let rejected=false;try{const invalid=wb.slice();invalid[0]=0;await new window.WindowsWimReader({readRange:async(e,o,n)=>invalid.slice(o,o+n)},wimEntry).inspect();}catch(_){rejected=true;}
-      assert(rejected,"invalid WIM signature was not rejected");checks.push("invalid WIM signature rejection");
+      let wimRejected=false;try{const invalid=wb.slice();invalid[0]=0;await new window.WindowsWimReader({readRange:async(e,o,n)=>invalid.slice(o,o+n)},wimEntry).inspect();}catch(_){wimRejected=true;}
+      assert(wimRejected,"invalid WIM signature was not rejected");checks.push("invalid WIM signature rejection");
       out.textContent="PASS · "+checks.length+" ISO/WIM reader checks: "+checks.join("; ");out.style.color="var(--green)";
     }catch(error){out.textContent="FAIL · "+(error.message||String(error));out.style.color="var(--red)";}
   }

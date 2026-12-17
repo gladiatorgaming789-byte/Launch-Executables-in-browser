@@ -1915,7 +1915,165 @@ function makePEDllFixture(ok){const b=makePEFixture(),v=new DataView(b.buffer),w
 self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"){const results=runTests();self.postMessage({type:"results",results});}else if(d.type==="map-file"){const mapped=mapPE32(d.bytes,d.loadBase);self.postMessage({type:"mapped",result:{base:mapped.base,preferredBase:mapped.preferredBase,entryPoint:mapped.entryPoint,entryRva:mapped.entryRva,imageSize:mapped.imageSize,headersSize:mapped.headersSize,sectionCount:mapped.sectionCount,sections:mapped.sections.map(x=>x.name),relocations:mapped.relocations,imports:mapped.imports,importCount:mapped.importCount,stack:mapped.stack,registers:mapped.registers}});}else if(d.type==="audit-imports"){const mapped=mapPE32(d.bytes,d.loadBase),memory=new GuestMemory();memory.map(mapped.base,mapped.image,"rwx","audited PE image");const table=installPEImports(mapped,memory),rows=table.imports,groups={};for(const item of rows){const key=String(item.dll||"").toLowerCase();if(!groups[key])groups[key]={dll:item.dll,total:0,implemented:0,partial:0,recognized:[],unresolved:[]};const g=groups[key];g.total++;if(item.status==="implemented")g.implemented++;else if(item.status==="partial")g.partial++;else if(item.status==="recognized")g.recognized.push({name:item.name||("#"+item.ordinal),kind:item.kind,delayed:!!item.delayed,status:item.status});else g.unresolved.push({name:item.name||("#"+item.ordinal),kind:item.kind,delayed:!!item.delayed,status:item.status});}const implemented=rows.filter(x=>x.status==="implemented").length,partial=rows.filter(x=>x.status==="partial").length,recognized=rows.filter(x=>x.status==="recognized").length,unresolved=rows.filter(x=>x.status==="unsupported").length;self.postMessage({type:"import-audit",result:{total:rows.length,resolved:implemented+partial,implemented,partial,recognized,unresolved,regular:rows.filter(x=>!x.delayed).length,delayed:rows.filter(x=>x.delayed).length,groups:Object.values(groups)}});}else if(d.type==="execute-file"){guest=bootPEGuest(d.bytes,{loadBase:d.loadBase,programName:d.programName,currentDirectory:d.currentDirectory,args:d.args,env:d.env,instructionLimit:d.instructionLimit,dlls:d.dlls,fsSnapshot:d.fsSnapshot,programImagePath:d.programImagePath,programImageBytes:new Uint8Array(d.bytes),onCodeByte:null});const {mapped,process,imports,heap,tls,cpu}=guest;cpu.progressHook=()=>{guest.codeProgressReported=guest.codeProgress.count;return {bytes:guest.codeProgress.count};};const tlsCallbacks=tls.present&&tls.callbacks?cpu.runTLSCallbacks(tls.callbacks,mapped.base):0;const result=cpu.run();if(guest.codeProgress.count>guest.codeProgressReported)self.postMessage({type:"progress",bytes:guest.codeProgress.count});self.postMessage({type:"executed",fsSnapshot:process.filesystem.exportSnapshot(),result:{...result,resolvedImports:imports.resolved,unresolvedImports:imports.unresolved,heap:heap.stats(),tls:{present:tls.present,size:tls.size,callbacks:tlsCallbacks},modules:guest.modules.map(m=>m.name+"@0x"+m.base.toString(16)),process:{commandLine:process.commandLine,environmentCount:process.env.length,moduleName:process.moduleName},base:mapped.base,entryPoint:mapped.entryPoint,imageSize:mapped.imageSize,sectionCount:mapped.sectionCount}});} }catch(err){let fsSnapshot=null,diagnostic=null;try{if(guest&&guest.process&&guest.process.filesystem)fsSnapshot=guest.process.filesystem.exportSnapshot();}catch(_){}try{if(guest&&guest.cpu)diagnostic=guest.cpu.diagnostic();if(diagnostic&&guest.modules)diagnostic.modules=guest.modules.map(m=>m.name+"@0x"+m.base.toString(16));}catch(_){}if(guest&&guest.codeProgress&&guest.codeProgress.count>guest.codeProgressReported){guest.codeProgressReported=guest.codeProgress.count;self.postMessage({type:"progress",bytes:guest.codeProgress.count});}self.postMessage({type:"error",name:err&&err.name?err.name:"Error",message:err&&err.message?err.message:String(err),errorStack:err&&err.stack?String(err.stack).slice(0,12000):"",diagnostic,fsSnapshot});}};
 `;
 
+
 (() => {
+  class WindowsIso9660Reader {
+    constructor(file, options={}) {
+      if(!file || typeof file.slice!=="function" || !Number.isSafeInteger(file.size) || file.size<17*2048) throw new Error("The selected file is too small to be a valid ISO image.");
+      this.file=file;this.sectorSize=2048;this.maxDirectoryBytes=options.maxDirectoryBytes||32*1024*1024;this.maxEntries=options.maxEntries||50000;this.joliet=false;this.root=null;this.volumeId="";this.udfDetected=false;
+    }
+    async readAt(offset,length) {
+      if(!Number.isSafeInteger(offset)||!Number.isSafeInteger(length)||offset<0||length<0||offset+length>this.file.size) throw new Error("ISO read is outside the image bounds.");
+      if(length>64*1024*1024) throw new Error("A single ISO read exceeds the 64 MiB safety limit.");
+      return new Uint8Array(await this.file.slice(offset,offset+length).arrayBuffer());
+    }
+    u32(v,o){return (v[o]|(v[o+1]<<8)|(v[o+2]<<16)|(v[o+3]<<24))>>>0;}
+    both32(v,o,label){
+      const le=this.u32(v,o),be=((v[o+4]*0x1000000)+(v[o+5]<<16)+(v[o+6]<<8)+v[o+7])>>>0;
+      if(le!==be)throw new Error("Malformed ISO "+label+": little-endian and big-endian values disagree.");
+      return le;
+    }
+    async open(){
+      let primary=null,joliet=null;
+      const max=Math.min(256,Math.floor(this.file.size/this.sectorSize)-16);
+      for(let n=0;n<max;n++){
+        const sector=await this.readAt((16+n)*this.sectorSize,this.sectorSize),type=sector[0];
+        if(String.fromCharCode(...sector.subarray(1,6))!=="CD001"||sector[6]!==1)continue;
+        if(type===255)break;
+        if(type===1&&!primary)primary=sector;
+        if(type===2){
+          const esc=String.fromCharCode(...sector.subarray(88,91));
+          if(esc==="%/@")joliet=sector;
+          else if(esc==="%/C"&&(!joliet||String.fromCharCode(...joliet.subarray(88,91))!=="%/E"))joliet=sector;
+          else if(esc==="%/E")joliet=sector;
+        }
+        if(type===0&&String.fromCharCode(...sector.subarray(7,12))==="BEA01")this.udfDetected=true;
+      }
+      const descriptor=joliet||primary;
+      if(!descriptor){
+        if(this.udfDetected)throw new Error("This ISO appears to use UDF without a readable ISO 9660 bridge. UDF support is not implemented yet.");
+        throw new Error("No valid ISO 9660 primary or Joliet volume descriptor was found.");
+      }
+      this.joliet=!!joliet;
+      this.volumeId=this.decodeName(descriptor.subarray(40,72)).replace(/\0/g,"").trim();
+      const rootLength=descriptor[156];
+      if(rootLength<34||156+rootLength>2048)throw new Error("The ISO root directory record is invalid.");
+      this.root=this.parseRecord(descriptor.subarray(156,156+rootLength));
+      if(!(this.root.flags&2))throw new Error("The ISO root record does not describe a directory.");
+      return {volumeId:this.volumeId,joliet:this.joliet,udfDetected:this.udfDetected,size:this.file.size,root:this.root};
+    }
+    decodeName(bytes){
+      if(this.joliet){let out="";for(let i=0;i+1<bytes.length;i+=2)out+=String.fromCharCode((bytes[i]<<8)|bytes[i+1]);return out;}
+      return new TextDecoder("ascii").decode(bytes);
+    }
+    parseRecord(record){
+      if(record.length<34||record[0]!==record.length)throw new Error("Invalid ISO directory record length.");
+      const idLength=record[32],minimum=33+idLength+(idLength%2===0?1:0);
+      if(idLength===0||minimum>record.length)throw new Error("Invalid ISO directory identifier length.");
+      const extent=this.both32(record,2,"extent"),size=this.both32(record,10,"file size"),flags=record[25],extAttr=record[1];
+      const rawId=record.subarray(33,33+idLength);
+      let name;
+      if(idLength===1&&rawId[0]===0)name=".";
+      else if(idLength===1&&rawId[0]===1)name="..";
+      else name=this.decodeName(rawId).replace(/;[0-9]+$/,"").replace(/\.$/,"");
+      const adjustedExtent=extent+extAttr;
+      if(!Number.isSafeInteger(adjustedExtent*this.sectorSize+size)||adjustedExtent*this.sectorSize+size>this.file.size)throw new Error("ISO entry points outside the image: "+name);
+      return {name,extent:adjustedExtent,size,flags,directory:!!(flags&2),multiExtent:!!(flags&0x80),hidden:!!(flags&1),associated:!!(flags&4)};
+    }
+    async listDirectory(entry=this.root){
+      if(!entry||!entry.directory)throw new Error("The requested ISO path is not a directory.");
+      if(entry.size>this.maxDirectoryBytes)throw new Error("ISO directory exceeds the 32 MiB safety limit.");
+      const bytes=await this.readAt(entry.extent*this.sectorSize,entry.size),items=[];
+      let offset=0;
+      while(offset<bytes.length){
+        const length=bytes[offset];
+        if(length===0){offset=Math.ceil((offset+1)/this.sectorSize)*this.sectorSize;continue;}
+        if(length<34||offset+length>bytes.length)throw new Error("Malformed ISO directory entry at byte "+offset+".");
+        const item=this.parseRecord(bytes.subarray(offset,offset+length));offset+=length;
+        if(item.name==="."||item.name===".."||item.associated)continue;
+        if(item.multiExtent)throw new Error("Multi-extent ISO files are not supported yet: "+item.name);
+        items.push(item);
+        if(items.length>this.maxEntries)throw new Error("ISO directory exceeds the entry-count safety limit.");
+      }
+      return items.sort((a,b)=>Number(b.directory)-Number(a.directory)||a.name.localeCompare(b.name,undefined,{numeric:true,sensitivity:"base"}));
+    }
+    async resolve(path){
+      const parts=String(path||"").replace(/\\/g,"/").split("/").filter(Boolean);
+      let current=this.root;
+      for(const part of parts){
+        if(!current.directory)throw new Error("Not a directory: "+part);
+        const items=await this.listDirectory(current),next=items.find(x=>x.name.toLowerCase()===part.toLowerCase());
+        if(!next)throw new Error("ISO path not found: "+path);
+        current=next;
+      }
+      return current;
+    }
+    async list(path=""){return this.listDirectory(await this.resolve(path));}
+    async readFile(entry,maxBytes=32*1024*1024){
+      if(!entry||entry.directory)throw new Error("Cannot read an ISO directory as a file.");
+      if(entry.size>maxBytes)throw new Error("File is "+entry.size+" bytes; the requested in-memory read limit is "+maxBytes+" bytes. Use readRange() for large files such as install.wim.");
+      return this.readAt(entry.extent*this.sectorSize,entry.size);
+    }
+    async readRange(entry,offset,length){
+      if(!entry||entry.directory||!Number.isSafeInteger(offset)||!Number.isSafeInteger(length)||offset<0||length<0||offset+length>entry.size)throw new Error("Requested file range is invalid.");
+      return this.readAt(entry.extent*this.sectorSize+offset,length);
+    }
+  }
+  window.WindowsIso9660Reader=WindowsIso9660Reader;
+})();
+
+(() => {
+
+  let windowsIsoReader=null,windowsIsoFile=null,windowsIsoPath="";
+  async function renderWindowsIsoDirectory(path=windowsIsoPath){
+    if(!windowsIsoReader)return;
+    const box=$("#windowsIsoBrowser"),list=$("#windowsIsoEntries"),pathLabel=$("#windowsIsoPath");
+    list.innerHTML='<div class="muted tiny">Reading directory…</div>';
+    try{
+      const entries=await windowsIsoReader.list(path);
+      windowsIsoPath=path;pathLabel.textContent="/"+path;
+      list.innerHTML=entries.map((entry,index)=>'<div class="file-row"><span class="file-icon">'+(entry.directory?"📁":"📄")+'</span><div class="file-main"><strong>'+esc(entry.name)+'</strong><small>'+(entry.directory?"Folder":fmtSize(entry.size))+(entry.hidden?" · Hidden":"")+'</small></div>'+(entry.directory?'<button data-iso-dir="'+index+'">Open</button>':'<span class="pill">'+(/^(install\.wim|install\.esd)$/i.test(entry.name)?"Windows image":"File")+'</span>')+'</div>').join("")||'<div class="empty">This directory is empty.</div>';
+      list.querySelectorAll("[data-iso-dir]").forEach(button=>button.addEventListener("click",()=>{const entry=entries[Number(button.dataset.isoDir)];renderWindowsIsoDirectory(path?path+"/"+entry.name:entry.name);}));
+      box.style.display="block";$("#windowsIsoUp").disabled=!path;$("#windowsIsoStatus").textContent="ISO opened";
+    }catch(error){list.innerHTML='<div class="runtime-warning">'+esc(error.message||String(error))+'</div>';$("#windowsIsoStatus").textContent="Read error";}
+  }
+  async function openWindowsIso(file){
+    windowsIsoReader=null;windowsIsoFile=null;windowsIsoPath="";
+    $("#windowsIsoBrowser").style.display="none";$("#windowsIsoStatus").textContent="Opening…";
+    try{
+      const reader=new window.WindowsIso9660Reader(file),info=await reader.open();
+      windowsIsoReader=reader;windowsIsoFile=file;$("#windowsIsoVolume").textContent=info.volumeId||file.name;
+      await renderWindowsIsoDirectory("");
+      const root=await reader.list(""),sources=root.find(x=>x.directory&&x.name.toLowerCase()==="sources");
+      if(sources){const sourceEntries=await reader.list("sources"),image=sourceEntries.find(x=>!x.directory&&/^(install\.wim|install\.esd)$/i.test(x.name));if(image)$("#windowsIsoStatus").textContent="Windows image found · "+fmtSize(image.size);}
+      toast("Opened "+file.name+" · "+(info.joliet?"Joliet":"ISO 9660")+" filesystem");
+    }catch(error){$("#windowsIsoStatus").textContent="Could not open ISO";$("#windowsIsoBrowser").style.display="block";$("#windowsIsoEntries").innerHTML='<div class="runtime-warning">'+esc(error.message||String(error))+'</div>';}
+  }
+  async function runWindowsIsoSelfTests(){
+    const out=$("#windowsIsoTestOutput");out.textContent="Running ISO reader tests…";
+    const checks=[],assert=(condition,message)=>{if(!condition)throw new Error(message);};
+    const putBoth32=(v,o,n)=>{v[o]=n&255;v[o+1]=(n>>>8)&255;v[o+2]=(n>>>16)&255;v[o+3]=(n>>>24)&255;v[o+4]=(n>>>24)&255;v[o+5]=(n>>>16)&255;v[o+6]=(n>>>8)&255;v[o+7]=n&255;};
+    const record=(extent,size,flags,id)=>{const idBytes=new TextEncoder().encode(id),length=33+idBytes.length+(idBytes.length%2===0?1:0),v=new Uint8Array(length);v[0]=length;putBoth32(v,2,extent);putBoth32(v,10,size);v[25]=flags;v[32]=idBytes.length;v.set(idBytes,33);return v;};
+    const putRecord=(target,offset,bytes)=>{target.set(bytes,offset);return offset+bytes.length;};
+    try{
+      const image=new Uint8Array(64*2048),pvd=image.subarray(16*2048,17*2048),rootRecord=record(20,2048,2,String.fromCharCode(0));
+      pvd[0]=1;pvd.set(new TextEncoder().encode("CD001"),1);pvd[6]=1;pvd.set(new TextEncoder().encode("LAUNCHBOX TEST"),40);pvd[156]=rootRecord.length;pvd.set(rootRecord,156);
+      const term=image.subarray(17*2048,18*2048);term[0]=255;term.set(new TextEncoder().encode("CD001"),1);term[6]=1;
+      let at=20*2048;at=putRecord(image,at,record(20,2048,2,String.fromCharCode(0)));at=putRecord(image,at,record(20,2048,2,String.fromCharCode(1)));at=putRecord(image,at,record(21,2048,2,"SOURCES"));
+      at=21*2048;at=putRecord(image,at,record(21,2048,2,String.fromCharCode(0)));at=putRecord(image,at,record(20,2048,2,String.fromCharCode(1)));at=putRecord(image,at,record(22,4,0,"INSTALL.WIM;1"));image.set([1,2,3,4],22*2048);
+      const reader=new window.WindowsIso9660Reader(new Blob([image])),info=await reader.open();
+      assert(info.volumeId==="LAUNCHBOX TEST","volume label was not decoded");
+      const root=await reader.list("");assert(root.some(x=>x.name==="SOURCES"&&x.directory),"root directory listing failed");
+      const files=await reader.list("sources"),wim=files.find(x=>x.name==="INSTALL.WIM");
+      assert(!!wim&&wim.size===4,"nested WIM file was not found");
+      const bytes=await reader.readFile(wim);assert(bytes.join(",")==="1,2,3,4","bounded file read returned incorrect bytes");
+      const range=await reader.readRange(wim,1,2);assert(range.join(",")==="2,3","range read returned incorrect bytes");
+      checks.push("volume descriptor and label","nested directory traversal","version suffix normalization","bounded and range reads");
+      let rejected=false;try{await reader.readRange(wim,3,2);}catch(_){rejected=true;}assert(rejected,"out-of-range read was not rejected");checks.push("out-of-bounds range rejection");
+      out.textContent="PASS · "+checks.length+" ISO reader checks: "+checks.join("; ");out.style.color="var(--green)";
+    }catch(error){out.textContent="FAIL · "+(error.message||String(error));out.style.color="var(--red)";}
+  }
+
   let activeWindow=null;
   const $ = (s, root=document) => {
     if(root===document&&activeWindow){
@@ -2202,9 +2360,13 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
   }
   function renderCompat(){
     const counts={wasm:state.files.filter(f=>f.info.status==="inspectable").length,windows:state.files.filter(f=>/Windows/.test(f.info.platform)).length,linux:state.files.filter(f=>/Linux/.test(f.info.platform)).length,mac:state.files.filter(f=>/macOS/.test(f.info.platform)).length};
-    $("#windowBody").innerHTML=`<div class="card"><h3>What can this website run?</h3><p class="muted" style="margin:0">A website opened from disk runs inside a browser sandbox. It cannot ask the operating system to execute arbitrary local programs. This is a browser security boundary, not a LaunchBox limitation.</p></div><div class="section-title">Detected in your library</div><div class="grid2"><div class="card"><h3>🌐 WebAssembly</h3><div style="font-size:25px">${counts.wasm}</div><p class="muted tiny">Potentially browser-runnable modules. Each module still needs a compatible runtime and interface.</p></div><div class="card"><h3>🪟 Windows</h3><div style="font-size:25px">${counts.windows}</div><p class="muted tiny">PE / MZ executables cannot run natively in browser, Linux, or macOS.</p></div><div class="card"><h3>🐧 Linux</h3><div style="font-size:25px">${counts.linux}</div><p class="muted tiny">ELF binaries require a Linux environment or a compatible emulator.</p></div><div class="card"><h3>🍎 macOS</h3><div style="font-size:25px">${counts.mac}</div><p class="muted tiny">Mach-O binaries require macOS or a compatible emulation environment.</p></div></div><div class="section-title">Runtime roadmap</div><div class="file-list"><div class="file-row"><span class="file-icon">🌐</span><div class="file-main"><strong>WebAssembly / WASI Preview 1</strong><small>Command-line modules with console, clock, random, and restricted virtual /work file access.</small></div><span class="pill good">Browser capable</span></div><div class="file-row"><span class="file-icon">🕹️</span><div class="file-main"><strong>DOS programs</strong><small>DOSBox WebAssembly runtimes require worker and binary loading that mainstream browsers block from file:// pages. Supporting DOS requires relaxing the no-server constraint or a specially embedded runtime.</small></div><span class="pill warn">Planned</span></div><div class="file-row"><span class="file-icon">🪟</span><div class="file-main"><strong>Modern Windows programs</strong><small>Would require a substantial browser-based OS/CPU compatibility layer; not universal.</small></div><span class="pill warn">Research</span></div></div><div class="section-title">x86 interpreter development</div><div class="card"><h3>🧠 32-bit x86 CPU foundation</h3><p class="muted tiny">The x86 interpreter and PE32 image-mapping foundation run inside a disposable Web Worker. Checks use synthetic fixtures; they do not execute imported Windows EXE files.</p><div class="toolbar"><button class="primary" id="x86TestRun">🧪 Run x86 CPU self-tests</button><span class="pill warn">Development harness</span></div><div id="x86TestSummary" class="terminal-status">Not tested in this session.</div><div class="terminal" style="margin-top:10px"><div class="terminal-head">x86 interpreter test output</div><pre id="x86TestOutput">Run the self-tests to check registers, arithmetic, flags, stack operations, branches, calls, returns, PE headers/sections, base relocations, and guest stack layout.</pre></div></div><div class="section-title">Your files</div><button id="backLibrary">Open library (${state.files.length})</button>`;
+    $("#windowBody").innerHTML=`<div class="card"><h3>What can this website run?</h3><p class="muted" style="margin:0">A website opened from disk runs inside a browser sandbox. It cannot ask the operating system to execute arbitrary local programs. This is a browser security boundary, not a LaunchBox limitation.</p></div><div class="section-title">Detected in your library</div><div class="grid2"><div class="card"><h3>🌐 WebAssembly</h3><div style="font-size:25px">${counts.wasm}</div><p class="muted tiny">Potentially browser-runnable modules. Each module still needs a compatible runtime and interface.</p></div><div class="card"><h3>🪟 Windows</h3><div style="font-size:25px">${counts.windows}</div><p class="muted tiny">PE / MZ executables cannot run natively in browser, Linux, or macOS.</p></div><div class="card"><h3>🐧 Linux</h3><div style="font-size:25px">${counts.linux}</div><p class="muted tiny">ELF binaries require a Linux environment or a compatible emulator.</p></div><div class="card"><h3>🍎 macOS</h3><div style="font-size:25px">${counts.mac}</div><p class="muted tiny">Mach-O binaries require macOS or a compatible emulation environment.</p></div></div><div class="section-title">Runtime roadmap</div><div class="file-list"><div class="file-row"><span class="file-icon">🌐</span><div class="file-main"><strong>WebAssembly / WASI Preview 1</strong><small>Command-line modules with console, clock, random, and restricted virtual /work file access.</small></div><span class="pill good">Browser capable</span></div><div class="file-row"><span class="file-icon">🕹️</span><div class="file-main"><strong>DOS programs</strong><small>DOSBox WebAssembly runtimes require worker and binary loading that mainstream browsers block from file:// pages. Supporting DOS requires relaxing the no-server constraint or a specially embedded runtime.</small></div><span class="pill warn">Planned</span></div><div class="file-row"><span class="file-icon">🪟</span><div class="file-main"><strong>Modern Windows programs</strong><small>Would require a substantial browser-based OS/CPU compatibility layer; not universal.</small></div><span class="pill warn">Research</span></div></div><div class="section-title">Windows installation media</div><div class="card"><h3>💿 ISO-backed Windows files</h3><p class="muted tiny">Open a Windows ISO locally. LaunchBox reads its ISO 9660/Joliet directory directly from the selected file without extracting the image. Large files such as install.wim are kept as range-readable data; WIM/ESD extraction and UDF-only images are not supported in this first stage.</p><div class="toolbar"><button class="primary" id="windowsIsoChoose">Open Windows ISO</button><button id="windowsIsoTests">Run ISO reader tests</button><span class="pill warn" id="windowsIsoStatus">No image loaded</span></div><input id="windowsIsoPicker" type="file" accept=".iso,application/x-iso9660-image" hidden><div id="windowsIsoBrowser" class="card" style="display:none;margin-top:10px"><div class="toolbar"><button id="windowsIsoUp">↑ Up</button><strong id="windowsIsoPath" style="min-width:0;overflow-wrap:anywhere">/</strong><span class="spacer"></span><span class="muted tiny" id="windowsIsoVolume"></span></div><div id="windowsIsoEntries" class="file-list"></div></div><div id="windowsIsoTestOutput" class="terminal-status" style="margin-top:8px" aria-live="polite">ISO reader tests have not run.</div></div><div class="section-title">x86 interpreter development</div><div class="card"><h3>🧠 32-bit x86 CPU foundation</h3><p class="muted tiny">The x86 interpreter and PE32 image-mapping foundation run inside a disposable Web Worker. Checks use synthetic fixtures; they do not execute imported Windows EXE files.</p><div class="toolbar"><button class="primary" id="x86TestRun">🧪 Run x86 CPU self-tests</button><span class="pill warn">Development harness</span></div><div id="x86TestSummary" class="terminal-status">Not tested in this session.</div><div class="terminal" style="margin-top:10px"><div class="terminal-head">x86 interpreter test output</div><pre id="x86TestOutput">Run the self-tests to check registers, arithmetic, flags, stack operations, branches, calls, returns, PE headers/sections, base relocations, and guest stack layout.</pre></div></div><div class="section-title">Your files</div><button id="backLibrary">Open library (${state.files.length})</button>`;
     $("#backLibrary").onclick=()=>openWindow("library");
     $("#x86TestRun").onclick=runX86SelfTests;
+    $("#windowsIsoChoose").onclick=()=>$("#windowsIsoPicker").click();
+    $("#windowsIsoPicker").onchange=async e=>{const file=e.target.files&&e.target.files[0];if(file)await openWindowsIso(file);e.target.value="";};
+    $("#windowsIsoUp").onclick=()=>{const parts=windowsIsoPath.split("/").filter(Boolean);parts.pop();renderWindowsIsoDirectory(parts.join("/"));};
+    $("#windowsIsoTests").onclick=runWindowsIsoSelfTests;
   }
   function renderDetails(){
     const f=state.files.find(x=>String(x.id)===String(state.selected));if(!f){setView("library");return;}

@@ -1155,7 +1155,7 @@ class PEGuestCPU {
   code>>>=0;exceptionFlags>>>=0;parameterCount>>>=0;
   if(parameterCount>15||!Array.isArray(parameters)||parameters.length<parameterCount)throw Error("RaiseException received an invalid parameter count.");
   if(!this.process||!this.teb)throw Error("RaiseException cannot dispatch without a guest TEB.");
-  const allocate=size=>this.process.alloc(new Uint8Array(size),4),record=allocate(0x50),context=allocate(0x2cc),dispatcher=allocate(0x20);
+  const allocate=size=>this.process.alloc(new Uint8Array(size),4),record=allocate(0x50),context=allocate(0x2cc),dispatcher=allocate(0x28);
   const callerIp=this.mem.read32(this.r[4]>>>0),put=(base,offset,value)=>this.mem.write32((base+offset)>>>0,value>>>0);
   put(record,0,code);put(record,4,exceptionFlags);put(record,8,0);put(record,12,callerIp);put(record,16,parameterCount);
   for(let i=0;i<parameterCount;i++)put(record,0x14+i*4,parameters[i]);
@@ -1164,7 +1164,7 @@ class PEGuestCPU {
   put(context,0x9c,this.r[7]);put(context,0xa0,this.r[6]);put(context,0xa4,this.r[3]);put(context,0xa8,this.r[2]);
   put(context,0xac,this.r[1]);put(context,0xb0,this.r[0]);put(context,0xb4,this.r[5]);put(context,0xb8,callerIp);
   put(context,0xbc,this.segmentRegs[1]||0x1b);put(context,0xc0,this.flags|2);put(context,0xc4,this.r[4]);put(context,0xc8,this.segmentRegs[2]||0x23);
-  put(dispatcher,0,callerIp);put(dispatcher,4,this.process.moduleBase||0);put(dispatcher,8,0);put(dispatcher,12,0);put(dispatcher,16,context);
+  put(dispatcher,0,callerIp);put(dispatcher,4,this.process.moduleBase||0);put(dispatcher,8,0);put(dispatcher,12,0);put(dispatcher,16,0);put(dispatcher,20,context);put(dispatcher,24,0);put(dispatcher,28,0);put(dispatcher,32,0);put(dispatcher,36,0);
   let frame=this.mem.read32(this.teb),visited=new Set(),walked=0,lastFrame=0,lastHandler=0,lastDisposition=null;
   while(frame!==0xffffffff){
    if(!frame||visited.has(frame)||++walked>64)throw Error("RaiseException encountered a corrupt or cyclic x86 SEH registration chain.");
@@ -1172,7 +1172,7 @@ class PEGuestCPU {
    if(frame<this.stack.base||frame+8>this.stack.top)throw Error("RaiseException encountered an SEH record outside the active guest stack at 0x"+frame.toString(16)+".");
    const next=this.mem.read32(frame),handler=this.mem.read32((frame+4)>>>0);lastFrame=frame;lastHandler=handler;
    if(!handler)throw Error("RaiseException encountered a null SEH handler at 0x"+frame.toString(16)+".");
-   put(dispatcher,12,frame);
+   put(dispatcher,12,frame);put(dispatcher,24,handler);
    const saved={r:new Uint32Array(this.r),flags:this.flags,eip:this.eip,sp:this.r[4],fsBase:this.fsBase,gsBase:this.gsBase,segments:new Uint16Array(this.segmentRegs)};
    let disposition;
    try{this.callGuest(handler,[record,frame,context,dispatcher]);disposition=this.r[0]>>>0;}
@@ -1197,11 +1197,11 @@ class PEGuestCPU {
   targetFrame>>>=0;targetIp>>>=0;exceptionRecord>>>=0;returnValue>>>=0;
   if(!this.process||!this.teb)throw Error("RtlUnwind requires a guest TEB.");
   if(targetFrame===0xffffffff||targetFrame<this.stack.base||targetFrame+8>this.stack.top)throw Error("RtlUnwind target frame is invalid or outside the active stack.");
-  const record=exceptionRecord||this.process.alloc(new Uint8Array(0x50),4),context=this.process.alloc(new Uint8Array(0x2cc),4),dispatcher=this.process.alloc(new Uint8Array(0x20),4),put=(p,o,v)=>this.mem.write32((p+o)>>>0,v>>>0);
+  const record=exceptionRecord||this.process.alloc(new Uint8Array(0x50),4),context=this.process.alloc(new Uint8Array(0x2cc),4),dispatcher=this.process.alloc(new Uint8Array(0x28),4),put=(p,o,v)=>this.mem.write32((p+o)>>>0,v>>>0);
   put(record,4,this.mem.read32(record+4)|2);put(context,0,0x10007);
-  put(context,0x9c,this.r[7]);put(context,0xa0,this.r[6]);put(context,0xa4,this.r[3]);put(context,0xa8,this.r[2]);put(context,0xac,this.r[1]);put(context,0xb0,this.r[0]);put(context,0xb4,this.r[5]);put(context,0xb8,this.eip);put(context,0xc0,this.flags|2);put(context,0xc4,this.r[4]);put(dispatcher,0,this.eip);put(dispatcher,4,this.process.moduleBase||0);put(dispatcher,16,context);
+  put(context,0x9c,this.r[7]);put(context,0xa0,this.r[6]);put(context,0xa4,this.r[3]);put(context,0xa8,this.r[2]);put(context,0xac,this.r[1]);put(context,0xb0,this.r[0]);put(context,0xb4,this.r[5]);put(context,0xb8,this.eip);put(context,0xc0,this.flags|2);put(context,0xc4,this.r[4]);put(dispatcher,0,this.eip);put(dispatcher,4,this.process.moduleBase||0);put(dispatcher,8,0);put(dispatcher,12,0);put(dispatcher,16,targetIp);put(dispatcher,20,context);put(dispatcher,24,0);put(dispatcher,28,0);put(dispatcher,32,0);put(dispatcher,36,0);
   let frame=this.mem.read32(this.teb),seen=new Set(),found=false,nextTarget=0;
-  for(let n=0;frame!==0xffffffff;n++){if(!frame||seen.has(frame)||n>=64)throw Error("RtlUnwind found a corrupt or cyclic SEH chain.");seen.add(frame);if(frame<this.stack.base||frame+8>this.stack.top)throw Error("RtlUnwind found an SEH record outside the active stack.");const next=this.mem.read32(frame),handler=this.mem.read32(frame+4),target=frame===targetFrame;if(!handler)throw Error("RtlUnwind found a null SEH handler.");put(dispatcher,12,frame);const saved={r:new Uint32Array(this.r),flags:this.flags,eip:this.eip,sp:this.r[4],fs:this.fsBase,gs:this.gsBase,seg:new Uint16Array(this.segmentRegs)};this.callGuest(handler,[record,frame,context,dispatcher]);this.r.set(saved.r);this.flags=saved.flags;this.eip=saved.eip;this.r[4]=saved.sp;this.fsBase=saved.fs;this.gsBase=saved.gs;this.segmentRegs.set(saved.seg);if(target){found=true;nextTarget=next;break;}frame=next;}
+  for(let n=0;frame!==0xffffffff;n++){if(!frame||seen.has(frame)||n>=64)throw Error("RtlUnwind found a corrupt or cyclic SEH chain.");seen.add(frame);if(frame<this.stack.base||frame+8>this.stack.top)throw Error("RtlUnwind found an SEH record outside the active stack.");const next=this.mem.read32(frame),handler=this.mem.read32(frame+4),target=frame===targetFrame;if(!handler)throw Error("RtlUnwind found a null SEH handler.");put(dispatcher,12,frame);put(dispatcher,24,handler);const saved={r:new Uint32Array(this.r),flags:this.flags,eip:this.eip,sp:this.r[4],fs:this.fsBase,gs:this.gsBase,seg:new Uint16Array(this.segmentRegs)};this.callGuest(handler,[record,frame,context,dispatcher]);this.r.set(saved.r);this.flags=saved.flags;this.eip=saved.eip;this.r[4]=saved.sp;this.fsBase=saved.fs;this.gsBase=saved.gs;this.segmentRegs.set(saved.seg);if(target){found=true;nextTarget=next;break;}frame=next;}
   if(!found)throw Error("RtlUnwind target frame was not found in the active SEH chain.");
   this.mem.write32(this.teb,nextTarget);this.r[4]=targetFrame;this.r[0]=returnValue;this.eip=targetIp;const transfer={launchBoxUnwind:true,targetFrame,targetIp,returnValue};this.unwindSignal=transfer;throw transfer;
  }
@@ -1624,6 +1624,22 @@ function makePEHeapAPIFixture(){
 function runTests(){
  const results=[];
  results.push(test("PE code progress counts unique reached file bytes",testPECodeProgress));
+ results.push(test("x86 SEH dispatcher context uses the documented field offsets",()=>{
+  const {memory,cpu}=makePECPUFixture([0xb8,1,0,0,0,0xc2,0x10,0x00]),stack=cpu.stack,frame=stack.top-0x20,teb=0x2000;
+  memory.map(teb,new Uint8Array(0x100),"rw","SEH test TEB");memory.write32(teb,frame);memory.write32(frame,0xffffffff);memory.write32(frame+4,0x1000);
+  cpu.teb=teb;cpu.r[4]=stack.top-0x100;memory.write32(cpu.r[4],0x12345678);
+  let next=0x3000;const allocations=[];
+  cpu.process={moduleBase:0x400000,alloc(bytes){const p=next;next+=Math.ceil(bytes.length/16)*16;memory.map(p,bytes,"rw","SEH test allocation");allocations.push({p,size:bytes.length});return p;}};
+  let message="";try{cpu.raiseGuestException(0xe06d7363,1,[0x19930520,0x700ff7d4,0x829cf4],3);}catch(e){message=String(e.message||e);}
+  if(!message.includes("Unhandled guest exception"))throw Error("Expected the synthetic handler to continue search; got: "+message);
+  if(allocations.length!==3||allocations[2].size!==0x28)throw Error("Dispatcher context must allocate its complete 40-byte x86 layout.");
+  const dispatcher=allocations[2].p,context=allocations[1].p;
+  if(memory.read32(dispatcher+12)!==frame)throw Error("EstablisherFrame must be at dispatcher offset 12.");
+  if(memory.read32(dispatcher+16)!==0)throw Error("TargetIp must be at dispatcher offset 16.");
+  if(memory.read32(dispatcher+20)!==context)throw Error("ContextRecord must be at dispatcher offset 20.");
+  if(memory.read32(dispatcher+24)!==0x1000)throw Error("LanguageHandler must be at dispatcher offset 24.");
+  return "The dispatcher context now places TargetIp, ContextRecord, LanguageHandler, and remaining fields at their correct offsets.";
+ }));
 
  results.push(test("SSE3: PHADDD executes the three-byte 0F 38 map",()=>{const {cpu}=makePECPUFixture([0x66,0x0f,0x38,0x02,0xc1]);const a=new Int32Array(cpu.xmm[0].buffer),b=new Int32Array(cpu.xmm[1].buffer);a.set([1,2,3,4]);b.set([10,20,30,40]);cpu.step();if(!equal(Array.from(a),[3,7,30,70]))throw Error("PHADDD lane order or sums are incorrect: "+Array.from(a));return "Destination and source adjacent dwords are horizontally added."; }));
  results.push(test("SSSE3: PSHUFB honors low-nibble selection and high-bit zeroing",()=>{const {cpu}=makePECPUFixture([0x66,0x0f,0x38,0x00,0xc1]);cpu.xmm[0].set(Array.from({length:16},(_,i)=>i+1));cpu.xmm[1].set([15,0,1,2,3,4,5,6,7,8,9,10,11,12,13,0x80]);cpu.step();if(!equal(Array.from(cpu.xmm[0]),[16,1,2,3,4,5,6,7,8,9,10,11,12,13,14,0]))throw Error("PSHUFB result incorrect: "+Array.from(cpu.xmm[0]));return "Byte shuffling and zero-mask behavior passed."; }));

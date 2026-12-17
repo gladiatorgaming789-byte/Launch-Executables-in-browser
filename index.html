@@ -2089,11 +2089,11 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     constructor(reader,entry){this.reader=reader;this.entry=entry;}
     u16(b,o){return b[o]|b[o+1]<<8;}
     u32(b,o){return (b[o]|b[o+1]<<8|b[o+2]<<16|b[o+3]<<24)>>>0;}
-    u48(b,o){let n=0;for(let i=5;i>=0;i--)n=n*256+b[o+i];if(!Number.isSafeInteger(n))throw Error("WIM resource size exceeds the safe integer range.");return n;}
+    u56(b,o){let n=0;for(let i=6;i>=0;i--)n=n*256+b[o+i];if(!Number.isSafeInteger(n))throw Error("WIM resource size exceeds the safe integer range.");return n;}
     u64(b,o){const n=this.u32(b,o)+this.u32(b,o+4)*4294967296;if(!Number.isSafeInteger(n))throw Error("WIM resource offset exceeds the safe integer range.");return n;}
     resource(b,o,label){
       if(o+24>b.length)throw Error("WIM "+label+" descriptor is truncated.");
-      const size=this.u48(b,o),flags=b[o+7],offset=this.u64(b,o+8),originalSize=this.u64(b,o+16);
+      const size=this.u56(b,o),flags=b[o+7],offset=this.u64(b,o+8),originalSize=this.u64(b,o+16);
       if(size&&(!Number.isSafeInteger(offset+size)||offset+size>this.entry.size))throw Error("WIM "+label+" resource points outside the image file.");
       if(!size&&(offset||originalSize))throw Error("WIM "+label+" descriptor is inconsistent.");
       return {size,flags,offset,originalSize,compressed:!!(flags&4),metadata:!!(flags&2),spanned:!!(flags&8),free:!!(flags&1)};

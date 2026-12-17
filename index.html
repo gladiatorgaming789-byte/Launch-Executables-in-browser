@@ -2085,6 +2085,66 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
 })();
 
 (() => {
+  class WindowsWimReader {
+    constructor(reader,entry){this.reader=reader;this.entry=entry;}
+    u16(b,o){return b[o]|b[o+1]<<8;}
+    u32(b,o){return (b[o]|b[o+1]<<8|b[o+2]<<16|b[o+3]<<24)>>>0;}
+    u48(b,o){let n=0;for(let i=5;i>=0;i--)n=n*256+b[o+i];if(!Number.isSafeInteger(n))throw Error("WIM resource size exceeds the safe integer range.");return n;}
+    u64(b,o){const n=this.u32(b,o)+this.u32(b,o+4)*4294967296;if(!Number.isSafeInteger(n))throw Error("WIM resource offset exceeds the safe integer range.");return n;}
+    resource(b,o,label){
+      if(o+24>b.length)throw Error("WIM "+label+" descriptor is truncated.");
+      const size=this.u48(b,o),flags=b[o+7],offset=this.u64(b,o+8),originalSize=this.u64(b,o+16);
+      if(size&&(!Number.isSafeInteger(offset+size)||offset+size>this.entry.size))throw Error("WIM "+label+" resource points outside the image file.");
+      if(!size&&(offset||originalSize))throw Error("WIM "+label+" descriptor is inconsistent.");
+      return {size,flags,offset,originalSize,compressed:!!(flags&4),metadata:!!(flags&2),spanned:!!(flags&8),free:!!(flags&1)};
+    }
+    async inspect(){
+      if(!this.entry||this.entry.directory||!Number.isSafeInteger(this.entry.size)||this.entry.size<208)throw Error("The selected image is too small to contain a WIM header.");
+      const h=await this.reader.readRange(this.entry,0,208);
+      if(String.fromCharCode(...h.subarray(0,8))!=="MSWIM\0\0\0")throw Error("Invalid WIM signature; expected MSWIM.");
+      const headerSize=this.u32(h,8),version=this.u32(h,12),flags=this.u32(h,16),compressionSize=this.u32(h,20);
+      if(headerSize<148||headerSize>4096||headerSize>this.entry.size)throw Error("Invalid WIM header size: "+headerSize+".");
+      const partNumber=this.u16(h,40),totalParts=this.u16(h,42),imageCount=this.u32(h,44),bootIndex=this.u32(h,120);
+      if(!imageCount||imageCount>10000)throw Error("WIM image count is invalid or exceeds the safety limit.");
+      if(totalParts&&(!partNumber||partNumber>totalParts))throw Error("WIM part numbering is inconsistent.");
+      if(bootIndex>imageCount)throw Error("WIM boot image index exceeds the image count.");
+      const lookup=this.resource(h,48,"lookup table"),xml=this.resource(h,72,"XML"),boot=this.resource(h,96,"boot metadata"),integrity=this.resource(h,124,"integrity");
+      const types=[];if(flags&2)types.push("compressed");if(flags&0x20000)types.push("XPRESS");if(flags&0x40000)types.push("LZX");if(flags&0x80000)types.push("LZMS");if(!types.length)types.push("none/unspecified");
+      const result={headerSize,version,flags,compressionSize,partNumber,totalParts,imageCount,bootIndex,lookup,xml,boot,integrity,compression:types.join(", ")};
+      if(xml.size&&xml.originalSize){
+        if(xml.spanned)result.xmlNote="XML resource spans multiple WIM parts.";
+        else if(xml.compressed)result.xmlNote="XML resource is compressed; decompression is not implemented yet.";
+        else if(xml.size>4*1024*1024||xml.originalSize>4*1024*1024)result.xmlNote="XML resource exceeds the 4 MiB inspection limit.";
+        else{
+          const bytes=await this.reader.readRange(this.entry,xml.offset,xml.size);
+          if(bytes.length!==xml.originalSize)throw Error("WIM XML resource length does not match its declared original size.");
+          let source;
+          if(bytes[0]===255&&bytes[1]===254)source=new TextDecoder("utf-16le").decode(bytes.subarray(2));
+          else if(bytes[0]===254&&bytes[1]===255)source=new TextDecoder("utf-16be").decode(bytes.subarray(2));
+          else source=new TextDecoder("utf-8").decode(bytes);
+          if(source.charCodeAt(0)===0xfeff)source=source.slice(1);
+          const doc=new DOMParser().parseFromString(source,"application/xml");
+          if(doc.querySelector("parsererror"))result.xmlNote="WIM XML resource could not be parsed.";
+          else{
+            result.images=[...doc.querySelectorAll("IMAGE")].map((node,index)=>({
+              index:Number(node.getAttribute("INDEX"))||index+1,
+              name:(node.querySelector("NAME")?.textContent||"").trim(),
+              description:(node.querySelector("DESCRIPTION")?.textContent||"").trim(),
+              flags:(node.querySelector("FLAGS")?.textContent||"").trim(),
+              edition:(node.querySelector("EDITIONID")?.textContent||"").trim(),
+              architecture:(node.querySelector("ARCH")?.textContent||"").trim()
+            }));
+            if(!result.images.length)result.xmlNote="WIM XML was readable but contained no IMAGE records.";
+          }
+        }
+      }else result.xmlNote="No XML image-information resource is present.";
+      return result;
+    }
+  }
+  window.WindowsWimReader=WindowsWimReader;
+})();
+
+(() => {
 
   let windowsIsoReader=null,windowsIsoFile=null,windowsIsoPath="";
   async function renderWindowsIsoDirectory(path=windowsIsoPath){
@@ -2094,10 +2154,25 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     try{
       const entries=await windowsIsoReader.list(path);
       windowsIsoPath=path;pathLabel.textContent="/"+path;
-      list.innerHTML=entries.map((entry,index)=>'<div class="file-row"><span class="file-icon">'+(entry.directory?"📁":"📄")+'</span><div class="file-main"><strong>'+esc(entry.name)+'</strong><small>'+(entry.directory?"Folder":fmtSize(entry.size))+(entry.hidden?" · Hidden":"")+'</small></div>'+(entry.directory?'<button data-iso-dir="'+index+'">Open</button>':'<span class="pill">'+(/^(install\.wim|install\.esd)$/i.test(entry.name)?"Windows image":"File")+'</span>')+'</div>').join("")||'<div class="empty">This directory is empty.</div>';
+      list.innerHTML=entries.map((entry,index)=>'<div class="file-row"><span class="file-icon">'+(entry.directory?"📁":"📄")+'</span><div class="file-main"><strong>'+esc(entry.name)+'</strong><small>'+(entry.directory?"Folder":fmtSize(entry.size))+(entry.hidden?" · Hidden":"")+'</small></div>'+(entry.directory?'<button data-iso-dir="'+index+'">Open</button>':(/^(install\.wim|install\.esd)$/i.test(entry.name)?'<button data-iso-wim="'+index+'">Inspect image</button>':'<span class="pill">File</span>'))+'</div>').join("")||'<div class="empty">This directory is empty.</div>';
       list.querySelectorAll("[data-iso-dir]").forEach(button=>button.addEventListener("click",()=>{const entry=entries[Number(button.dataset.isoDir)];renderWindowsIsoDirectory(path?path+"/"+entry.name:entry.name);}));
+      list.querySelectorAll("[data-iso-wim]").forEach(button=>button.addEventListener("click",()=>inspectWindowsWim(entries[Number(button.dataset.isoWim)])));
       box.style.display="block";$("#windowsIsoUp").disabled=!path;$("#windowsIsoStatus").textContent="ISO opened";
     }catch(error){list.innerHTML='<div class="runtime-warning">'+esc(error.message||String(error))+'</div>';$("#windowsIsoStatus").textContent="Read error";}
+  }
+  async function inspectWindowsWim(entry){
+    const status=$("#windowsIsoStatus"),prior=document.getElementById("windowsWimDetails");if(prior)prior.remove();
+    status.textContent="Inspecting "+entry.name+"…";
+    const panel=document.createElement("div");panel.id="windowsWimDetails";panel.className="card";panel.style.marginTop="10px";panel.textContent="Reading WIM header and image catalog…";$("#windowsIsoBrowser").append(panel);
+    try{
+      const info=await new window.WindowsWimReader(windowsIsoReader,entry).inspect();
+      const row=(label,value)=>'<div class="kv"><span>'+esc(label)+'</span><span>'+esc(String(value))+'</span></div>';
+      let html='<h3>'+esc(entry.name)+' · WIM information</h3><div class="grid2"><div class="card">'+row("File size",fmtSize(entry.size))+row("Header size",info.headerSize+" bytes")+row("Format version",info.version)+row("Images",info.imageCount)+row("Boot image",info.bootIndex||"None")+'</div><div class="card">'+row("Compression",info.compression)+row("Compression chunk size",info.compressionSize?fmtSize(info.compressionSize):"Not specified")+row("WIM part",info.partNumber+" / "+info.totalParts)+row("Lookup table",info.lookup.size?fmtSize(info.lookup.size):"Absent")+row("XML resource",info.xml.size?fmtSize(info.xml.size):"Absent")+'</div></div>';
+      if(info.images?.length)html+='<div class="section-title">Installation images</div>'+info.images.map(image=>'<div class="card" style="margin-top:7px"><strong>Image '+image.index+': '+esc(image.name||"(unnamed image)")+'</strong>'+(image.description?'<p class="muted tiny">'+esc(image.description)+'</p>':'')+(image.flags?'<div class="tiny">Flags: '+esc(image.flags)+'</div>':'')+(image.edition?'<div class="tiny">Edition: '+esc(image.edition)+'</div>':'')+(image.architecture?'<div class="tiny">Architecture: '+esc(image.architecture)+'</div>':'')+'</div>').join("");
+      if(info.xmlNote)html+='<div class="runtime-warning" style="margin-top:10px">'+esc(info.xmlNote)+'</div>';
+      if(info.version===3584)html+='<div class="runtime-warning" style="margin-top:10px">ESD-style image detected. Newer solid-resource compression is not decoded by this inspector.</div>';
+      panel.innerHTML=html;status.textContent="WIM header inspected · "+info.imageCount+" image(s)";
+    }catch(error){panel.innerHTML='<div class="runtime-warning">'+esc(error.message||String(error))+'</div>';status.textContent="WIM inspection failed";}
   }
   async function openWindowsIso(file){
     windowsIsoReader=null;windowsIsoFile=null;windowsIsoPath="";
@@ -2133,7 +2208,16 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       const range=await reader.readRange(wim,1,2);assert(range.join(",")==="2,3","range read returned incorrect bytes");
       checks.push("volume descriptor and label","nested directory traversal","version suffix normalization","bounded and range reads");
       let rejected=false;try{await reader.readRange(wim,3,2);}catch(_){rejected=true;}assert(rejected,"out-of-range read was not rejected");checks.push("out-of-bounds range rejection");
-      out.textContent="PASS · "+checks.length+" ISO reader checks: "+checks.join("; ");out.style.color="var(--green)";
+      const wb=new Uint8Array(512),wv=new DataView(wb.buffer),xml=new TextEncoder().encode('<?xml version="1.0"?><WIM><IMAGE INDEX="1"><NAME>Windows Test</NAME><DESCRIPTION>Fixture</DESCRIPTION><FLAGS>Core</FLAGS></IMAGE></WIM>');
+      wb.set(new TextEncoder().encode("MSWIM\0\0\0"),0);wv.setUint32(8,208,true);wv.setUint32(12,68864,true);wv.setUint16(40,1,true);wv.setUint16(42,1,true);wv.setUint32(44,1,true);wv.setUint32(120,1,true);
+      wb[72]=xml.length;wv.setBigUint64(80,256n,true);wv.setBigUint64(88,BigInt(xml.length),true);wb.set(xml,256);
+      const wimEntry={name:"install.wim",size:wb.length,directory:false},fakeIso={readRange:async(e,o,n)=>wb.slice(o,o+n)};
+      const wimInfo=await new window.WindowsWimReader(fakeIso,wimEntry).inspect();
+      assert(wimInfo.imageCount===1&&wimInfo.images?.[0]?.name==="Windows Test","WIM header or XML catalog parsing failed");
+      checks.push("WIM header validation","bounded WIM XML image catalog");
+      let rejected=false;try{const invalid=wb.slice();invalid[0]=0;await new window.WindowsWimReader({readRange:async(e,o,n)=>invalid.slice(o,o+n)},wimEntry).inspect();}catch(_){rejected=true;}
+      assert(rejected,"invalid WIM signature was not rejected");checks.push("invalid WIM signature rejection");
+      out.textContent="PASS · "+checks.length+" ISO/WIM reader checks: "+checks.join("; ");out.style.color="var(--green)";
     }catch(error){out.textContent="FAIL · "+(error.message||String(error));out.style.color="var(--red)";}
   }
 
@@ -2423,7 +2507,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
   }
   function renderCompat(){
     const counts={wasm:state.files.filter(f=>f.info.status==="inspectable").length,windows:state.files.filter(f=>/Windows/.test(f.info.platform)).length,linux:state.files.filter(f=>/Linux/.test(f.info.platform)).length,mac:state.files.filter(f=>/macOS/.test(f.info.platform)).length};
-    $("#windowBody").innerHTML=`<div class="card"><h3>What can this website run?</h3><p class="muted" style="margin:0">A website opened from disk runs inside a browser sandbox. It cannot ask the operating system to execute arbitrary local programs. This is a browser security boundary, not a LaunchBox limitation.</p></div><div class="section-title">Detected in your library</div><div class="grid2"><div class="card"><h3>🌐 WebAssembly</h3><div style="font-size:25px">${counts.wasm}</div><p class="muted tiny">Potentially browser-runnable modules. Each module still needs a compatible runtime and interface.</p></div><div class="card"><h3>🪟 Windows</h3><div style="font-size:25px">${counts.windows}</div><p class="muted tiny">PE / MZ executables cannot run natively in browser, Linux, or macOS.</p></div><div class="card"><h3>🐧 Linux</h3><div style="font-size:25px">${counts.linux}</div><p class="muted tiny">ELF binaries require a Linux environment or a compatible emulator.</p></div><div class="card"><h3>🍎 macOS</h3><div style="font-size:25px">${counts.mac}</div><p class="muted tiny">Mach-O binaries require macOS or a compatible emulation environment.</p></div></div><div class="section-title">Runtime roadmap</div><div class="file-list"><div class="file-row"><span class="file-icon">🌐</span><div class="file-main"><strong>WebAssembly / WASI Preview 1</strong><small>Command-line modules with console, clock, random, and restricted virtual /work file access.</small></div><span class="pill good">Browser capable</span></div><div class="file-row"><span class="file-icon">🕹️</span><div class="file-main"><strong>DOS programs</strong><small>DOSBox WebAssembly runtimes require worker and binary loading that mainstream browsers block from file:// pages. Supporting DOS requires relaxing the no-server constraint or a specially embedded runtime.</small></div><span class="pill warn">Planned</span></div><div class="file-row"><span class="file-icon">🪟</span><div class="file-main"><strong>Modern Windows programs</strong><small>Would require a substantial browser-based OS/CPU compatibility layer; not universal.</small></div><span class="pill warn">Research</span></div></div><div class="section-title">Windows installation media</div><div class="card"><h3>💿 ISO-backed Windows files</h3><p class="muted tiny">Open a Windows ISO locally. LaunchBox reads its ISO 9660/Joliet directory directly from the selected file without extracting the image. Large files such as install.wim are kept as range-readable data; WIM/ESD extraction and UDF-only images are not supported in this first stage.</p><div class="toolbar"><button class="primary" id="windowsIsoChoose">Open Windows ISO</button><button id="windowsIsoTests">Run ISO reader tests</button><span class="pill warn" id="windowsIsoStatus">No image loaded</span></div><input id="windowsIsoPicker" type="file" accept=".iso,application/x-iso9660-image" hidden><div id="windowsIsoBrowser" class="card" style="display:none;margin-top:10px"><div class="toolbar"><button id="windowsIsoUp">↑ Up</button><strong id="windowsIsoPath" style="min-width:0;overflow-wrap:anywhere">/</strong><span class="spacer"></span><span class="muted tiny" id="windowsIsoVolume"></span></div><div id="windowsIsoEntries" class="file-list"></div></div><div id="windowsIsoTestOutput" class="terminal-status" style="margin-top:8px" aria-live="polite">ISO reader tests have not run.</div></div><div class="section-title">x86 interpreter development</div><div class="card"><h3>🧠 32-bit x86 CPU foundation</h3><p class="muted tiny">The x86 interpreter and PE32 image-mapping foundation run inside a disposable Web Worker. Checks use synthetic fixtures; they do not execute imported Windows EXE files.</p><div class="toolbar"><button class="primary" id="x86TestRun">🧪 Run x86 CPU self-tests</button><span class="pill warn">Development harness</span></div><div id="x86TestSummary" class="terminal-status">Not tested in this session.</div><div class="terminal" style="margin-top:10px"><div class="terminal-head">x86 interpreter test output</div><pre id="x86TestOutput">Run the self-tests to check registers, arithmetic, flags, stack operations, branches, calls, returns, PE headers/sections, base relocations, and guest stack layout.</pre></div></div><div class="section-title">Your files</div><button id="backLibrary">Open library (${state.files.length})</button>`;
+    $("#windowBody").innerHTML=`<div class="card"><h3>What can this website run?</h3><p class="muted" style="margin:0">A website opened from disk runs inside a browser sandbox. It cannot ask the operating system to execute arbitrary local programs. This is a browser security boundary, not a LaunchBox limitation.</p></div><div class="section-title">Detected in your library</div><div class="grid2"><div class="card"><h3>🌐 WebAssembly</h3><div style="font-size:25px">${counts.wasm}</div><p class="muted tiny">Potentially browser-runnable modules. Each module still needs a compatible runtime and interface.</p></div><div class="card"><h3>🪟 Windows</h3><div style="font-size:25px">${counts.windows}</div><p class="muted tiny">PE / MZ executables cannot run natively in browser, Linux, or macOS.</p></div><div class="card"><h3>🐧 Linux</h3><div style="font-size:25px">${counts.linux}</div><p class="muted tiny">ELF binaries require a Linux environment or a compatible emulator.</p></div><div class="card"><h3>🍎 macOS</h3><div style="font-size:25px">${counts.mac}</div><p class="muted tiny">Mach-O binaries require macOS or a compatible emulation environment.</p></div></div><div class="section-title">Runtime roadmap</div><div class="file-list"><div class="file-row"><span class="file-icon">🌐</span><div class="file-main"><strong>WebAssembly / WASI Preview 1</strong><small>Command-line modules with console, clock, random, and restricted virtual /work file access.</small></div><span class="pill good">Browser capable</span></div><div class="file-row"><span class="file-icon">🕹️</span><div class="file-main"><strong>DOS programs</strong><small>DOSBox WebAssembly runtimes require worker and binary loading that mainstream browsers block from file:// pages. Supporting DOS requires relaxing the no-server constraint or a specially embedded runtime.</small></div><span class="pill warn">Planned</span></div><div class="file-row"><span class="file-icon">🪟</span><div class="file-main"><strong>Modern Windows programs</strong><small>Would require a substantial browser-based OS/CPU compatibility layer; not universal.</small></div><span class="pill warn">Research</span></div></div><div class="section-title">Windows installation media</div><div class="card"><h3>💿 ISO-backed Windows files</h3><p class="muted tiny">Open a Windows ISO locally. LaunchBox reads its ISO 9660/Joliet directory directly from the selected file without extracting the image. Large files such as install.wim are kept as range-readable data; WIM header and image-catalog inspection are supported; extraction, decompression, and ESD solid-resource decoding are not implemented yet.</p><div class="toolbar"><button class="primary" id="windowsIsoChoose">Open Windows ISO</button><button id="windowsIsoTests">Run ISO reader tests</button><span class="pill warn" id="windowsIsoStatus">No image loaded</span></div><input id="windowsIsoPicker" type="file" accept=".iso,application/x-iso9660-image" hidden><div id="windowsIsoBrowser" class="card" style="display:none;margin-top:10px"><div class="toolbar"><button id="windowsIsoUp">↑ Up</button><strong id="windowsIsoPath" style="min-width:0;overflow-wrap:anywhere">/</strong><span class="spacer"></span><span class="muted tiny" id="windowsIsoVolume"></span></div><div id="windowsIsoEntries" class="file-list"></div></div><div id="windowsIsoTestOutput" class="terminal-status" style="margin-top:8px" aria-live="polite">ISO reader tests have not run.</div></div><div class="section-title">x86 interpreter development</div><div class="card"><h3>🧠 32-bit x86 CPU foundation</h3><p class="muted tiny">The x86 interpreter and PE32 image-mapping foundation run inside a disposable Web Worker. Checks use synthetic fixtures; they do not execute imported Windows EXE files.</p><div class="toolbar"><button class="primary" id="x86TestRun">🧪 Run x86 CPU self-tests</button><span class="pill warn">Development harness</span></div><div id="x86TestSummary" class="terminal-status">Not tested in this session.</div><div class="terminal" style="margin-top:10px"><div class="terminal-head">x86 interpreter test output</div><pre id="x86TestOutput">Run the self-tests to check registers, arithmetic, flags, stack operations, branches, calls, returns, PE headers/sections, base relocations, and guest stack layout.</pre></div></div><div class="section-title">Your files</div><button id="backLibrary">Open library (${state.files.length})</button>`;
     $("#backLibrary").onclick=()=>openWindow("library");
     $("#x86TestRun").onclick=runX86SelfTests;
     $("#windowsIsoChoose").onclick=()=>$("#windowsIsoPicker").click();

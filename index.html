@@ -1947,13 +1947,11 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
           else if(esc==="%/C"&&(!joliet||String.fromCharCode(...joliet.subarray(88,91))!=="%/E"))joliet=sector;
           else if(esc==="%/E")joliet=sector;
         }
-        if(type===0&&String.fromCharCode(...sector.subarray(7,12))==="BEA01")this.udfDetected=true;
+        const structureId=String.fromCharCode(...sector.subarray(1,6));if(structureId==="NSR02"||structureId==="NSR03")this.udfDetected=true;
       }
+      if(this.udfDetected)throw new Error("This Windows image contains a UDF filesystem. The current reader only understands its small ISO 9660 bridge (which may show README.txt only); full UDF directory support is the next implementation step.");
       const descriptor=joliet||primary;
-      if(!descriptor){
-        if(this.udfDetected)throw new Error("This ISO appears to use UDF without a readable ISO 9660 bridge. UDF support is not implemented yet.");
-        throw new Error("No valid ISO 9660 primary or Joliet volume descriptor was found.");
-      }
+      if(!descriptor)throw new Error("No valid ISO 9660 primary or Joliet volume descriptor was found.");
       this.joliet=!!joliet;
       this.volumeId=this.decodeName(descriptor.subarray(40,72)).replace(/\0/g,"").trim();
       const rootLength=descriptor[156];

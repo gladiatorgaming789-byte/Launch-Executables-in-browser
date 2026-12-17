@@ -1987,7 +1987,9 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       const max=Math.min(256,Math.floor(this.file.size/this.sectorSize)-16);
       for(let n=0;n<max;n++){
         const sector=await this.readAt((16+n)*this.sectorSize,this.sectorSize),type=sector[0];
-        if(String.fromCharCode(...sector.subarray(1,6))!=="CD001"||sector[6]!==1)continue;
+        const structureId=String.fromCharCode(...sector.subarray(1,6));
+        if(sector[6]===1&&(structureId==="NSR02"||structureId==="NSR03"))this.udfDetected=true;
+        if(structureId!=="CD001"||sector[6]!==1)continue;
         if(type===255)break;
         if(type===1&&!primary)primary=sector;
         if(type===2){
@@ -1996,7 +1998,6 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
           else if(esc==="%/C"&&(!joliet||String.fromCharCode(...joliet.subarray(88,91))!=="%/E"))joliet=sector;
           else if(esc==="%/E")joliet=sector;
         }
-        const structureId=String.fromCharCode(...sector.subarray(1,6));if(structureId==="NSR02"||structureId==="NSR03")this.udfDetected=true;
       }
       if(this.udfDetected){this.udfReader=new WindowsUdfReader(this.file);const info=await this.udfReader.open();this.root=info.root;this.volumeId=info.volumeId;this.joliet=false;return info;}
       const descriptor=joliet||primary;
@@ -2046,6 +2047,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       return items.sort((a,b)=>Number(b.directory)-Number(a.directory)||a.name.localeCompare(b.name,undefined,{numeric:true,sensitivity:"base"}));
     }
     async resolve(path){
+      if(this.udfReader)return this.udfReader.resolve(path);
       const parts=String(path||"").replace(/\\/g,"/").split("/").filter(Boolean);
       let current=this.root;
       for(const part of parts){

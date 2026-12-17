@@ -79,6 +79,12 @@ Research indicates three useful reference approaches:
 
 LaunchBox's immediate step is to inspect PE files accurately before attempting execution. The File Details view now reports architecture, PE32/PE32+ format, subsystem, DLL status, entry point, image base, sections, timestamp, .NET marker, and imported DLL names where available. This metadata will guide compatibility decisions and help explain why a particular executable is not yet supported.
 
+### Experimental Windows ISO reader (separate development branch)
+
+The `feature/iso-backed-windows-runtime` branch adds an initial browser-side ISO 9660/Joliet reader in Compatibility Center. It opens a user-selected ISO locally, browses directories without extracting the image, identifies `sources/install.wim` or `sources/install.esd`, and supports bounded file reads plus byte-range reads for large files. The reader includes bounds checks, directory/entry limits, malformed-record validation, and synthetic self-tests.
+
+This is only the media/filesystem foundation. It does not yet parse UDF-only images, extract WIM/ESD archives, boot Windows, or provide a Windows kernel. A Windows ISO's system files cannot simply be loaded as ordinary DLLs: the Windows kernel and system services those DLLs depend on still need to be emulated or reimplemented. The experimental branch is intentionally isolated from the main runtime while those pieces are investigated.
+
 ### x86 CPU interpreter foundation
 
 LaunchBox now includes an early 32-bit x86 interpreter development harness, accessible from **Compatibility Center → Run x86 CPU self-tests**. It runs in a disposable Web Worker and currently exercises:

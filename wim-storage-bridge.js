@@ -51,6 +51,7 @@
       throw new RangeError("Maximum transfer size must be between 1 byte and 64 MiB.");
 
     let writable = null;
+    let outputHandle = options.outputHandle || null;
     let outputSize = 0;
     let closed = false;
     let failed = null;
@@ -79,9 +80,9 @@
     async function openOutput() {
       ensureOpen();
       if (writable) return;
-      if (!options.outputHandle || typeof options.outputHandle.createWritable !== "function")
+      if (!outputHandle || typeof outputHandle.createWritable !== "function")
         throw new TypeError("A writable FileSystemFileHandle is required for output.");
-      writable = await options.outputHandle.createWritable({ keepExistingData: false });
+      writable = await outputHandle.createWritable({ keepExistingData: false });
       if (!writable || typeof writable.write !== "function" ||
           typeof writable.close !== "function" || typeof writable.abort !== "function") {
         writable = null;
@@ -162,6 +163,13 @@
     return Object.freeze({
       sourceSize,
       maxTransfer,
+      setOutputHandle(handle) {
+        ensureOpen();
+        if (writable) throw new Error("Output handle cannot be changed after writing has started.");
+        if (!handle || typeof handle.createWritable !== "function")
+          throw new TypeError("A writable FileSystemFileHandle is required for output.");
+        outputHandle = handle;
+      },
       readSourceAt,
       writeAt,
       truncate,

@@ -18,7 +18,18 @@
     modulePromise=(async()=>{
       if(!workspaceHandle||typeof workspaceHandle.getDirectoryHandle!=="function")
         throw new Error("Connect the LaunchBox workspace folder first.");
-      const runtimeDir=await workspaceHandle.getDirectoryHandle("wimlib-runtime");
+      let runtimeDir,manifest=null;
+      try{
+        const manifestHandle=await workspaceHandle.getFileHandle("wimlib-runtime.json");
+        manifest=JSON.parse(await (await manifestHandle.getFile()).text());
+        if(!manifest||manifest.version!==1||typeof manifest.directory!=="string"||
+           !/^wimlib-runtime-[a-z0-9-]{8,80}$/.test(manifest.directory))
+          throw new Error("The installed WIM runtime manifest is invalid. Reinstall the runtime files.");
+        runtimeDir=await workspaceHandle.getDirectoryHandle(manifest.directory);
+      }catch(error){
+        if(error&&error.name==="NotFoundError")runtimeDir=await workspaceHandle.getDirectoryHandle("wimlib-runtime");
+        else throw error;
+      }
       const jsHandle=await runtimeDir.getFileHandle("wimlib-runtime.js");
       const wasmHandle=await runtimeDir.getFileHandle("wimlib-runtime.wasm");
       const jsFile=await jsHandle.getFile(),wasmFile=await wasmHandle.getFile();
@@ -28,8 +39,15 @@
         throw new Error("wimlib-runtime.wasm is empty or exceeds the 256 MiB safety limit.");
       const wasmBinary=new Uint8Array(await wasmFile.arrayBuffer());
       const source=await jsFile.text();
-      if(!source.includes("createLaunchBoxWimModule"))
-        throw new Error("The selected WIM runtime JavaScript is not the expected LaunchBox build.");
+      if(!source.includes("createLaunchBoxWimModule")||!source.includes("lb_wim_open_source")||
+         !source.includes("lb_wim_export_selected"))
+        throw new Error("The selected WIM runtime JavaScript is not the expected LaunchBox callback-API build.");
+      const wasmHeader=new Uint8Array(await wasmFile.slice(0,8).arrayBuffer());
+      if(wasmHeader.length!==8||wasmHeader[0]!==0||wasmHeader[1]!==97||
+         wasmHeader[2]!==115||wasmHeader[3]!==109)
+        throw new Error("The selected WIM runtime WebAssembly file has an invalid header.");
+      if(manifest&&(manifest.jsSize!==jsFile.size||manifest.wasmSize!==wasmFile.size))
+        throw new Error("The installed WIM runtime files do not match their manifest. Reinstall both files.");
       if(typeof root.createLaunchBoxWimModule!=="function"){
         const url=URL.createObjectURL(new Blob([source],{type:"text/javascript"}));
         try{
@@ -137,5 +155,5 @@
     }
   }
 
-  root.LaunchBoxWimExport=Object.freeze({createSession});
+  root.LaunchBoxWimExport=Object.freeze({createSession,resetRuntime(){modulePromise=null;}});
 })(typeof globalThis!=="undefined"?globalThis:self);

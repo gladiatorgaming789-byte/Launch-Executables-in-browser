@@ -1,5 +1,4 @@
 name: WIM callback I/O integration
-
 on:
   push:
     branches: [feature/iso-backed-windows-runtime]
@@ -11,57 +10,47 @@ on:
       - "wimlib-emscripten/**"
       - ".github/workflows/wimlib-async-io.yml"
   workflow_dispatch:
-
 permissions:
   contents: read
-
 concurrency:
   group: wimlib-async-io-${{ github.ref }}
   cancel-in-progress: true
-
 jobs:
   async-io-smoke-test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-
       - name: Install Emscripten
         uses: mymindstorm/setup-emsdk@v14
         with:
           version: 4.0.12
-
       - name: Validate wimlib callback I/O patch
         run: |
           git clone --filter=blob:none https://github.com/ebiggers/wimlib.git /tmp/wimlib
           git -C /tmp/wimlib checkout cd5e231c348c255ae5088873b5a66ee0eb96fa07
           patch --dry-run -p1 -d /tmp/wimlib < wimlib-emscripten/wimlib-callback-io.patch
           patch -p1 -d /tmp/wimlib < wimlib-emscripten/wimlib-callback-io.patch
-
       - name: Apply checked public callback API integration
         run: python3 wimlib-emscripten/patch_wimlib_callbacks.py /tmp/wimlib
-
       - name: Compile all callback-modified wimlib translation units
         run: |
           for source in src/file_io.c src/wim.c src/write.c src/xml.c; do
             emcc -c "/tmp/wimlib/$source" \
               -I/tmp/wimlib/include -I/tmp/wimlib/src \
-              -D_FILE_OFFSET_BITS=64 -DPACKAGE_VERSION=\"1.14.5\" -O2 \
+              -D_FILE_OFFSET_BITS=64 -DPACKAGE_VERSION=\\"1.14.5\\" -O2 \
               -o "/tmp/$(basename "$source" .c).o"
           done
-
       - name: Compile LaunchBox WIM API wrapper
         run: |
           emcc -c wimlib-emscripten/launchbox_wimlib_api.c \
             -I wimlib-emscripten -I /tmp/wimlib/include -I /tmp/wimlib/src \
             -D_FILE_OFFSET_BITS=64 -O2 -o /tmp/launchbox_wimlib_api.o
-
-      - name: Build patched wimlib and run public callback API integration test
+      - name: Build patched wimlib and create a real WIM fixture
         run: |
           cd /tmp/wimlib
           ./bootstrap
@@ -72,11 +61,9 @@ jobs:
             "$GITHUB_WORKSPACE/wimlib-emscripten/callback_api_test.c" \
             /tmp/wimlib/.libs/libwim.a -pthread -lm -lrt \
             -o /tmp/callback_api_test
-          /tmp/callback_api_test
-
+          /tmp/callback_api_test /tmp/callback_fixture.wim
       - name: Test browser bridge adapter
         run: node wimlib-emscripten/launchbox_wim_io_test.js
-
       - name: Compile Asyncify I/O adapter
         run: |
           emcc wimlib-emscripten/async_io.c wimlib-emscripten/async_io_test.c \
@@ -86,17 +73,18 @@ jobs:
             -sASSERTIONS=2 \
             -sENVIRONMENT=node \
             -o wimlib-emscripten/async_io_test.js
-
       - name: Run asynchronous random-access tests
         run: |
           node --require ./wimlib-emscripten/async_io_test_host.js \
             ./wimlib-emscripten/async_io_test.js
-
       - name: Build modularized browser WIM runtime
         run: |
           bash wimlib-emscripten/build_wimlib_emscripten.sh \
             /tmp/wimlib-emscripten /tmp/wimlib-runtime
-
+      - name: Exercise the compiled runtime with genuinely asynchronous WIM reads
+        run: |
+          node wimlib-emscripten/browser_runtime_open_test.js \
+            /tmp/wimlib-runtime/wimlib-runtime.js /tmp/callback_fixture.wim
       - name: Upload browser WIM runtime
         uses: actions/upload-artifact@v4
         with:

@@ -40,7 +40,7 @@ python3 "$ROOT/wimlib-emscripten/patch_wimlib_callbacks.py" "$WORK"
     -sALLOW_MEMORY_GROWTH=1 \
     -sMODULARIZE=1 \
     -sEXPORT_NAME=createLaunchBoxWimModule \
-    -sENVIRONMENT=web \
+    -sENVIRONMENT=web,node \
     -sFILESYSTEM=0 \
     -sEXIT_RUNTIME=0 \
     -sASSERTIONS=1 \

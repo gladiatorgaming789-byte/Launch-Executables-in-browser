@@ -21,24 +21,23 @@ def once(path, old, new, label):
 # Public, stable callback ABI.  The callbacks perform complete transfers and
 # return 0 on success.  The context and callback table must outlive the WIM.
 once("include/wimlib.h",
-'''#include <stdint.h>
-#include <time.h>''',
-'''#include <stdint.h>
-#include <time.h>
-
-/*
- * Random-access I/O callbacks for browser-backed or other virtual storage.
- * read_at/write_at must transfer the complete requested range or fail.
- * close is called by wimlib when the corresponding WIM operation finishes.
+'''WIMLIBAPI int
+wimlib_open_wim_with_progress''',
+'''/**
+ * Open a WIM using random-access callbacks instead of a native file.
+ * @p size is the exact source size.  @p callbacks->read_at is required;
+ * @p callbacks->close is optional and is called when the WIM is freed.
+ * Callback-backed WIMs are read-only; do not pass WRITE_ACCESS.
  */
-struct wimlib_io_callbacks {
-\tint (*read_at)(void *ctx, uint64_t offset, void *buf, size_t count);
-\tint (*write_at)(void *ctx, uint64_t offset, const void *buf, size_t count);
-\tint (*truncate)(void *ctx, uint64_t size);
-\tint (*flush)(void *ctx);
-\tint (*close)(void *ctx);
-};''',
-"public callback ABI")
+WIMLIBAPI int
+wimlib_open_wim_from_callbacks(const struct wimlib_io_callbacks *callbacks,
+                               void *ctx, uint64_t size, int open_flags,
+                               WIMStruct **wim_ret);
+
+/* Existing progress-aware path-based open API. */
+WIMLIBAPI int
+wimlib_open_wim_with_progress''',
+"callback open declaration")
 
 once("include/wimlib.h",
 '''WIMLIBAPI int

@@ -161,7 +161,7 @@ diff --git a/include/wimlib/file_io.h b/include/wimlib/file_io.h
 diff --git a/src/file_io.c b/src/file_io.c
 --- a/src/file_io.c
 +++ b/src/file_io.c
-@@ -1,212 +1,305 @@
+@@ -1,212 +1,315 @@
 -/*
 - * file_io.c - Helper functions for reading and writing to file descriptors.
 - */
@@ -427,13 +427,18 @@ diff --git a/src/file_io.c b/src/file_io.c
 +full_read(struct filedes *fd, void *buf, size_t count)
 +{
 +	if (fd->is_callback) {
-+		int ret = fd->callbacks->read_at(fd->callback_ctx,
-+						(uint64_t)fd->offset, buf, count);
-+		if (ret) {
-+			errno = EIO;
-+			return WIMLIB_ERR_READ;
++		while (count) {
++			size_t chunk = min(count, 8u * 1024u * 1024u);
++			if (fd->offset < 0 || (uint64_t)fd->offset > INT64_MAX - chunk ||
++			    fd->callbacks->read_at(fd->callback_ctx,
++						   (uint64_t)fd->offset, buf, chunk)) {
++				errno = EIO;
++				return WIMLIB_ERR_READ;
++			}
++			fd->offset += chunk;
++			buf += chunk;
++			count -= chunk;
 +		}
-+		fd->offset += count;
 +		return 0;
 +	}
 +	while (count) {
@@ -554,13 +559,18 @@ diff --git a/src/file_io.c b/src/file_io.c
 +full_write(struct filedes *fd, const void *buf, size_t count)
 +{
 +	if (fd->is_callback) {
-+		int ret = fd->callbacks->write_at(fd->callback_ctx,
-+						 (uint64_t)fd->offset, buf, count);
-+		if (ret) {
-+			errno = EIO;
-+			return WIMLIB_ERR_WRITE;
++		while (count) {
++			size_t chunk = min(count, 8u * 1024u * 1024u);
++			if (fd->offset < 0 || (uint64_t)fd->offset > INT64_MAX - chunk ||
++			    fd->callbacks->write_at(fd->callback_ctx,
++						    (uint64_t)fd->offset, buf, chunk)) {
++				errno = EIO;
++				return WIMLIB_ERR_WRITE;
++			}
++			fd->offset += chunk;
++			buf += chunk;
++			count -= chunk;
 +		}
-+		fd->offset += count;
 +		return 0;
 +	}
 +	while (count) {

@@ -20,10 +20,15 @@ def once(path, old, new, label):
 
 # Public, stable callback ABI.  The callbacks perform complete transfers and
 # return 0 on success.  The context and callback table must outlive the WIM.
-once("include/wimlib.h",
-'''WIMLIBAPI int
-wimlib_open_wim_with_progress''',
-'''/**
+# Insert before the last (actual declaration) occurrence.  Upstream's
+# prototype formatting varies slightly between supported release snapshots.
+p = ROOT / "include/wimlib.h"
+header = p.read_text()
+anchor = header.rfind("wimlib_open_wim_with_progress(")
+if anchor < 0:
+    raise SystemExit("callback open declaration: upstream prototype not found")
+line_start = header.rfind("\\n", 0, anchor) + 1
+callback_decl = """/**
  * Open a WIM using random-access callbacks instead of a native file.
  * @p size is the exact source size.  @p callbacks->read_at is required;
  * @p callbacks->close is optional and is called when the WIM is freed.
@@ -34,10 +39,9 @@ wimlib_open_wim_from_callbacks(const struct wimlib_io_callbacks *callbacks,
                                void *ctx, uint64_t size, int open_flags,
                                WIMStruct **wim_ret);
 
-/* Existing progress-aware path-based open API. */
-WIMLIBAPI int
-wimlib_open_wim_with_progress''',
-"callback open declaration")
+"""
+header = header[:line_start] + callback_decl + header[line_start:]
+p.write_text(header)
 
 once("include/wimlib.h",
 '''WIMLIBAPI int

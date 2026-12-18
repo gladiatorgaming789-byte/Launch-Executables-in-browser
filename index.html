@@ -232,6 +232,524 @@ html{height:100%;-webkit-text-size-adjust:100%;text-size-adjust:100%}
   <input id="wasiFilePicker" type="file" multiple hidden>
 </div>
 <script>
+/* LaunchBox WIM storage bridge
+ * Async, bounded-memory random-access I/O for large WIM/ESD files.
+ * This is the browser-side storage layer; it deliberately does not pretend to
+ * be a synchronous POSIX file descriptor. A WASM adapter must use an async
+ * bridge (e.g. Asyncify/JSPI) before wimlib can call it.
+ */
+(function (root) {
+  "use strict";
+
+  const DEFAULT_MAX_TRANSFER = 8 * 1024 * 1024;
+  const MAX_SAFE = Number.MAX_SAFE_INTEGER;
+
+  function integer(value, label) {
+    if (!Number.isSafeInteger(value) || value < 0)
+      throw new RangeError(label + " must be a non-negative safe integer.");
+    return value;
+  }
+
+  function asBytes(value) {
+    if (value instanceof Uint8Array) return value;
+    if (value instanceof ArrayBuffer) return new Uint8Array(value);
+    if (ArrayBuffer.isView(value))
+      return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+    throw new TypeError("Storage reads must return an ArrayBuffer or byte view.");
+  }
+
+  function createIsoWimSource(isoReader, entry) {
+    if (!isoReader || typeof isoReader.readRange !== "function")
+      throw new TypeError("A Windows ISO reader with readRange() is required.");
+    if (!entry || entry.directory || !Number.isSafeInteger(entry.size) || entry.size < 0)
+      throw new TypeError("A valid non-directory ISO entry is required.");
+    return Object.freeze({
+      size: entry.size,
+      readAt(offset, length) {
+        integer(offset, "ISO WIM read offset");
+        integer(length, "ISO WIM read length");
+        if (offset > entry.size || length > entry.size - offset)
+          throw new RangeError("WIM read is outside the ISO entry.");
+        return isoReader.readRange(entry, offset, length);
+      }
+    });
+  }
+
+  function createWimStorageBridge(options) {
+    if (!options || !options.source || typeof options.source.readAt !== "function")
+      throw new TypeError("A source with an asynchronous readAt(offset, length) method is required.");
+
+    const sourceSize = integer(options.source.size, "Source size");
+    const maxTransfer = integer(options.maxTransfer || DEFAULT_MAX_TRANSFER, "Maximum transfer size");
+    if (maxTransfer < 1 || maxTransfer > 64 * 1024 * 1024)
+      throw new RangeError("Maximum transfer size must be between 1 byte and 64 MiB.");
+
+    let writable = null;
+    let outputHandle = options.outputHandle || null;
+    let outputSize = 0;
+    let closed = false;
+    let failed = null;
+    let writeQueue = Promise.resolve();
+
+    const ensureOpen = () => {
+      if (failed) throw failed;
+      if (closed) throw new Error("The WIM storage bridge is already closed.");
+    };
+
+    async function readSourceAt(offset, length) {
+      ensureOpen();
+      integer(offset, "Read offset");
+      integer(length, "Read length");
+      if (length > maxTransfer) throw new RangeError("Read exceeds the configured transfer limit.");
+      if (offset > sourceSize || length > sourceSize - offset)
+        throw new RangeError("Read is outside the source file.");
+      if (length === 0) return new Uint8Array(0);
+
+      const value = asBytes(await options.source.readAt(offset, length));
+      if (value.byteLength !== length)
+        throw new Error("Short source read at offset " + offset + ": expected " + length + " bytes, received " + value.byteLength + ".");
+      return value;
+    }
+
+    async function openOutput() {
+      ensureOpen();
+      if (writable) return;
+      if (!outputHandle || typeof outputHandle.createWritable !== "function")
+        throw new TypeError("A writable FileSystemFileHandle is required for output.");
+      writable = await outputHandle.createWritable({ keepExistingData: false });
+      if (!writable || typeof writable.write !== "function" ||
+          typeof writable.close !== "function" || typeof writable.abort !== "function") {
+        writable = null;
+        throw new Error("The browser did not provide a seekable writable file stream.");
+      }
+    }
+
+    function enqueueWrite(operation) {
+      const next = writeQueue.then(operation);
+      writeQueue = next.catch(error => {
+        failed = failed || error;
+        throw error;
+      });
+      // Keep a rejection handler attached so a failed write does not cause an
+      // unhandled rejection while still making the failure visible to callers.
+      writeQueue.catch(() => {});
+      return next;
+    }
+
+    async function writeAt(offset, input) {
+      ensureOpen();
+      integer(offset, "Write offset");
+      const bytes = asBytes(input);
+      const length = bytes.byteLength;
+      if (length > maxTransfer) throw new RangeError("Write exceeds the configured transfer limit.");
+      if (offset > MAX_SAFE - length) throw new RangeError("Output position exceeds JavaScript's safe integer range.");
+      if (!length) return;
+      // Own the bytes before waiting in the queue: WASM may reuse its memory
+      // immediately after this promise is created.
+      const owned = bytes.slice();
+      return enqueueWrite(async () => {
+        ensureOpen();
+        await openOutput();
+        await writable.write({ type: "write", position: offset, data: owned });
+        outputSize = Math.max(outputSize, offset + owned.byteLength);
+      });
+    }
+
+    async function truncate(size) {
+      ensureOpen();
+      integer(size, "Output size");
+      return enqueueWrite(async () => {
+        ensureOpen();
+        await openOutput();
+        await writable.truncate(size);
+        outputSize = size;
+      });
+    }
+
+    async function flush() {
+      ensureOpen();
+      await writeQueue;
+    }
+
+    async function close() {
+      ensureOpen();
+      await writeQueue;
+      if (failed) throw failed;
+      if (writable) {
+        await writable.close();
+        writable = null;
+      }
+      closed = true;
+      return { sourceSize, outputSize };
+    }
+
+    async function abort(reason) {
+      if (closed) return;
+      closed = true;
+      const why = reason instanceof Error ? reason : new Error(String(reason || "WIM operation cancelled."));
+      failed = failed || why;
+      try { await writeQueue; } catch (_) {}
+      if (writable) {
+        try { await writable.abort(why); } finally { writable = null; }
+      }
+    }
+
+    return Object.freeze({
+      sourceSize,
+      maxTransfer,
+      setOutputHandle(handle) {
+        ensureOpen();
+        if (writable) throw new Error("Output handle cannot be changed after writing has started.");
+        if (!handle || typeof handle.createWritable !== "function")
+          throw new TypeError("A writable FileSystemFileHandle is required for output.");
+        outputHandle = handle;
+      },
+      readSourceAt,
+      writeAt,
+      truncate,
+      flush,
+      close,
+      abort,
+      get outputSize() { return outputSize; },
+      get isClosed() { return closed; },
+      get error() { return failed; }
+    });
+  }
+
+  async function runWimStorageBridgeTests() {
+    const checks = [];
+    const assert = (condition, message) => {
+      if (!condition) throw new Error(message);
+      checks.push(message);
+    };
+    const hugeSize = 5 * 1024 * 1024 * 1024 + 123;
+    const readCalls = [];
+    const source = {
+      size: hugeSize,
+      async readAt(offset, length) {
+        readCalls.push([offset, length]);
+        const bytes = new Uint8Array(length);
+        // Deterministic byte pattern that includes the low 32 bits of the
+        // absolute position, proving offsets above 4 GiB are not truncated.
+        for (let i = 0; i < length; i++) bytes[i] = (offset + i) & 255;
+        return bytes;
+      }
+    };
+    const writes = [];
+    let streamClosed = false;
+    let streamAborted = false;
+    const outputHandle = {
+      async createWritable() {
+        return {
+          async write(command) {
+            if (!command || command.type !== "write" ||
+                !Number.isSafeInteger(command.position) || command.position < 0)
+              throw new Error("Invalid seek/write command.");
+            writes.push({ position: command.position, data: command.data.slice() });
+          },
+          async truncate(size) { writes.push({ truncate: size }); },
+          async close() { streamClosed = true; },
+          async abort() { streamAborted = true; }
+        };
+      }
+    };
+
+    const bridge = createWimStorageBridge({ source, outputHandle, maxTransfer: 1024 });
+    const highOffset = 4 * 1024 * 1024 * 1024 + 37;
+    const read = await bridge.readSourceAt(highOffset, 16);
+    assert(read.byteLength === 16 && read[0] === (highOffset & 255),
+      "Reads preserve offsets above 4 GiB.");
+    assert(readCalls[0][0] === highOffset,
+      "Source callback receives the full 64-bit-safe offset.");
+
+    const payload = new Uint8Array([9, 8, 7, 6]);
+    await Promise.all([
+      bridge.writeAt(highOffset + 20, payload),
+      bridge.writeAt(12, new Uint8Array([1, 2, 3]))
+    ]);
+    payload.fill(0);
+    await bridge.flush();
+    assert(writes.length === 2 && writes[0].position === highOffset + 20 && writes[1].position === 12,
+      "Concurrent random writes are serialized without losing their requested positions.");
+    assert(writes[0].data[0] === 9 && writes[0].data[3] === 6,
+      "Queued writes own their buffers even if the caller reuses the original memory.");
+    assert(bridge.outputSize === highOffset + 24,
+      "Output size tracks the highest written byte above 4 GiB.");
+
+    let boundsRejected = false;
+    try { await bridge.readSourceAt(hugeSize - 2, 4); } catch (error) { boundsRejected = error instanceof RangeError; }
+    assert(boundsRejected, "Out-of-range source reads are rejected.");
+    let oversizedRejected = false;
+    try { await bridge.writeAt(0, new Uint8Array(1025)); } catch (error) { oversizedRejected = error instanceof RangeError; }
+    assert(oversizedRejected, "Transfers above the configured chunk limit are rejected.");
+
+    const result = await bridge.close();
+    assert(result.outputSize === highOffset + 24 && streamClosed,
+      "Close waits for writes and finalizes the output stream.");
+    let closedRejected = false;
+    try { await bridge.readSourceAt(0, 1); } catch (error) { closedRejected = /closed/i.test(error.message); }
+    assert(closedRejected, "Operations after close fail predictably.");
+    assert(!streamAborted, "Successful close does not abort the output.");
+
+    return { passed: checks.length, checks };
+  }
+
+  root.LaunchBoxWimStorage = Object.freeze({
+    createIsoWimSource,
+    createWimStorageBridge,
+    runWimStorageBridgeTests,
+    DEFAULT_MAX_TRANSFER
+  });
+})(typeof globalThis !== "undefined" ? globalThis : self);
+
+(function (root) {
+  "use strict";
+
+  function safeInteger(value, label) {
+    if (!Number.isSafeInteger(value) || value < 0)
+      throw new RangeError(label + " must be a non-negative safe integer.");
+    return value;
+  }
+
+  function installWimlibIoAdapter(bridge) {
+    if (!bridge ||
+        typeof bridge.readSourceAt !== "function" ||
+        typeof bridge.writeAt !== "function" ||
+        typeof bridge.truncate !== "function" ||
+        typeof bridge.flush !== "function" ||
+        typeof bridge.close !== "function" ||
+        typeof bridge.abort !== "function") {
+      throw new TypeError("A complete LaunchBox WIM storage bridge is required.");
+    }
+
+    let state = "open";
+    let closePromise = null;
+    let abortPromise = null;
+
+    function ensureOpen() {
+      if (state !== "open")
+        throw new Error("WIM I/O adapter is " + state + ".");
+    }
+
+    const adapter = {
+      async readAt(offset, length) {
+        ensureOpen();
+        safeInteger(offset, "Read offset");
+        safeInteger(length, "Read length");
+        if (length > 8 * 1024 * 1024)
+          throw new RangeError("WIM read exceeds the 8 MiB transfer limit.");
+        const bytes = await bridge.readSourceAt(offset, length);
+        if (!(bytes instanceof Uint8Array) || bytes.byteLength !== length)
+          throw new Error("WIM source returned an incomplete read.");
+        return bytes;
+      },
+
+      async writeAt(offset, bytes) {
+        ensureOpen();
+        safeInteger(offset, "Write offset");
+        if (!(bytes instanceof Uint8Array))
+          throw new TypeError("WIM writes must use Uint8Array data.");
+        if (bytes.byteLength > 8 * 1024 * 1024)
+          throw new RangeError("WIM write exceeds the 8 MiB transfer limit.");
+        await bridge.writeAt(offset, bytes);
+      },
+
+      async truncate(size) {
+        ensureOpen();
+        safeInteger(size, "Output size");
+        await bridge.truncate(size);
+      },
+
+      async flush() {
+        ensureOpen();
+        await bridge.flush();
+      },
+
+      close() {
+        if (closePromise) return closePromise;
+        ensureOpen();
+        state = "closing";
+        closePromise = Promise.resolve().then(() => bridge.close()).then(
+          result => {
+            state = "closed";
+            return result;
+          },
+          error => {
+            state = "failed";
+            throw error;
+          }
+        );
+        return closePromise;
+      },
+
+      abort(reason) {
+        if (abortPromise) return abortPromise;
+        if (state === "closed") return Promise.resolve();
+        state = "aborted";
+        abortPromise = Promise.resolve(bridge.abort(reason)).catch(error => {
+          state = "failed";
+          throw error;
+        });
+        return abortPromise;
+      },
+
+      get state() {
+        return state;
+      }
+    };
+
+    const frozen = Object.freeze(adapter);
+    root.LaunchBoxWimIO = frozen;
+    root.LaunchBoxWimIOLastError = "";
+    return frozen;
+  }
+
+  root.installLaunchBoxWimIoAdapter = installWimlibIoAdapter;
+})(typeof globalThis !== "undefined" ? globalThis : self);
+
+(function(root){
+  "use strict";
+  const MAX_RUNTIME_JS=32*1024*1024;
+  const MAX_RUNTIME_WASM=256*1024*1024;
+  let modulePromise=null;
+
+  function textError(code,module){
+    const n=Math.abs(Number(code)||0);
+    try{
+      const p=module._wimlib_get_error_string?module._wimlib_get_error_string(n):0;
+      if(p)return module.UTF8ToString(p);
+    }catch(_){}
+    return "wimlib returned error code "+code+".";
+  }
+
+  async function loadModule(workspaceHandle){
+    if(modulePromise)return modulePromise;
+    modulePromise=(async()=>{
+      if(!workspaceHandle||typeof workspaceHandle.getDirectoryHandle!=="function")
+        throw new Error("Connect the LaunchBox workspace folder first.");
+      const runtimeDir=await workspaceHandle.getDirectoryHandle("wimlib-runtime");
+      const jsHandle=await runtimeDir.getFileHandle("wimlib-runtime.js");
+      const wasmHandle=await runtimeDir.getFileHandle("wimlib-runtime.wasm");
+      const jsFile=await jsHandle.getFile(),wasmFile=await wasmHandle.getFile();
+      if(!jsFile.size||jsFile.size>MAX_RUNTIME_JS)
+        throw new Error("wimlib-runtime.js is empty or exceeds the 32 MiB safety limit.");
+      if(!wasmFile.size||wasmFile.size>MAX_RUNTIME_WASM)
+        throw new Error("wimlib-runtime.wasm is empty or exceeds the 256 MiB safety limit.");
+      const wasmBinary=new Uint8Array(await wasmFile.arrayBuffer());
+      const source=await jsFile.text();
+      if(!source.includes("createLaunchBoxWimModule"))
+        throw new Error("The selected WIM runtime JavaScript is not the expected LaunchBox build.");
+      if(typeof root.createLaunchBoxWimModule!=="function"){
+        const url=URL.createObjectURL(new Blob([source],{type:"text/javascript"}));
+        try{
+          await new Promise((resolve,reject)=>{
+            const script=document.createElement("script");
+            script.src=url;
+            script.onload=()=>{script.remove();resolve();};
+            script.onerror=()=>{script.remove();reject(new Error("Could not load the local WIM runtime JavaScript."));};
+            (document.head||document.documentElement).appendChild(script);
+          });
+        }finally{URL.revokeObjectURL(url);}
+      }
+      if(typeof root.createLaunchBoxWimModule!=="function")
+        throw new Error("The WIM runtime did not expose its module factory.");
+      return await root.createLaunchBoxWimModule({
+        wasmBinary,
+        noInitialRun:true,
+        printErr(message){console.error("[wimlib]",message);}
+      });
+    })().catch(error=>{modulePromise=null;throw error;});
+    return modulePromise;
+  }
+
+  async function createSession(workspaceHandle,isoReader,entry){
+    if(!root.LaunchBoxWimStorage||!root.installLaunchBoxWimIoAdapter)
+      throw new Error("The browser WIM storage adapters are not loaded.");
+    if(!entry||entry.directory||!/\.wim$/i.test(entry.name))
+      throw new Error("Only standalone .wim files are currently supported. ESD and split-image support are not enabled.");
+    const permission=await workspaceHandle.queryPermission({mode:"readwrite"});
+    if(permission!=="granted")
+      throw new Error("LaunchBox workspace read/write permission is required to load the WIM runtime and write the output.");
+    const module=await loadModule(workspaceHandle);
+    const source=root.LaunchBoxWimStorage.createIsoWimSource(isoReader,entry);
+    const bridge=root.LaunchBoxWimStorage.createWimStorageBridge({
+      source,
+      maxTransfer:8*1024*1024
+    });
+    const io=root.installLaunchBoxWimIoAdapter(bridge);
+    let sourceOpen=false,disposed=false;
+    try{
+      const openResult=await module._lb_wim_open_source(entry.size);
+      if(openResult!==0)throw new Error("Could not open install.wim: "+textError(openResult,module));
+      sourceOpen=true;
+      const count=module._lb_wim_get_image_count();
+      if(!Number.isInteger(count)||count<0)
+        throw new Error("Could not read the WIM image count: "+textError(count,module));
+      const images=[];
+      for(let index=1;index<=count;index++){
+        const readString=fn=>{
+          const ptr=fn(index);
+          return ptr?module.UTF8ToString(ptr):"";
+        };
+        images.push({
+          index,
+          name:readString(module._lb_wim_get_image_name),
+          edition:readString(module._lb_wim_get_image_edition),
+          description:readString(module._lb_wim_get_image_description),
+          architecture:readString(module._lb_wim_get_image_architecture)
+        });
+      }
+      async function closeSource(){
+        if(sourceOpen){module._lb_wim_close_source();sourceOpen=false;}
+      }
+      return Object.freeze({
+        images,
+        module,
+        bridge,
+        async exportSelected(indices,outputHandle){
+          if(disposed)throw new Error("This WIM export session is no longer active.");
+          if(!Array.isArray(indices)||!indices.length)
+            throw new Error("Select at least one supported Windows edition.");
+          const sorted=indices.map(Number);
+          if(sorted.some(x=>!Number.isInteger(x)||x<1||x>count)||
+             new Set(sorted).size!==sorted.length)
+            throw new Error("The selected image indexes are invalid or duplicated.");
+          bridge.setOutputHandle(outputHandle);
+          const pointer=module._malloc(sorted.length*4);
+          if(!pointer)throw new Error("Not enough WebAssembly memory for the selected image list.");
+          try{
+            module.HEAPU32.set(sorted,pointer>>>2);
+            const result=await module._lb_wim_export_selected(pointer,sorted.length);
+            if(result!==0)throw new Error("WIM export failed: "+textError(result,module));
+            await closeSource();
+            disposed=true;
+            return {size:bridge.outputSize};
+          }finally{module._free(pointer);}
+        },
+        async abort(reason){
+          if(disposed)return;
+          disposed=true;
+          await closeSource();
+          if(io.state!=="closed")await io.abort(reason||new Error("WIM export cancelled."));
+        },
+        async close(){
+          if(disposed)return;
+          await closeSource();
+          if(io.state!=="closed")await io.abort(new Error("WIM export session closed before output."));
+          disposed=true;
+        }
+      });
+    }catch(error){
+      if(sourceOpen)try{module._lb_wim_close_source();}catch(_){}
+      try{await io.abort(error);}catch(_){}
+      throw error;
+    }
+  }
+
+  root.LaunchBoxWimExport=Object.freeze({createSession});
+})(typeof globalThis!=="undefined"?globalThis:self);
+
+
 "use strict";
 const X86_WORKER_SOURCE = String.raw`"use strict";
 const REG=["EAX","ECX","EDX","EBX","ESP","EBP","ESI","EDI"];
@@ -2147,6 +2665,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
 (() => {
 
   let windowsIsoReader=null,windowsIsoFile=null,windowsIsoPath="";
+  let activeWimExportSession=null;
   async function renderWindowsIsoDirectory(path=windowsIsoPath){
     if(!windowsIsoReader)return;
     const box=$("#windowsIsoBrowser"),list=$("#windowsIsoEntries"),pathLabel=$("#windowsIsoPath");
@@ -2160,8 +2679,98 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       box.style.display="block";$("#windowsIsoUp").disabled=!path;$("#windowsIsoStatus").textContent="ISO opened";
     }catch(error){list.innerHTML='<div class="runtime-warning">'+esc(error.message||String(error))+'</div>';$("#windowsIsoStatus").textContent="Read error";}
   }
+  function supportedWindowsEdition(edition){
+    const id=String(edition||"").trim().toUpperCase();
+    return ({CORE:"Windows 11 Home",EDUCATION:"Windows 11 Education",PROFESSIONAL:"Windows 11 Pro"})[id]||"";
+  }
+  async function createWimOutputHandle(){
+    if(!state.workspaceHandle)throw new Error("Connect the LaunchBox workspace folder before exporting.");
+    const permission=await workspacePermission(state.workspaceHandle,true);
+    if(permission!=="granted")throw new Error("Read/write access to the LaunchBox workspace was not granted.");
+    const suffix=Date.now().toString(36)+"-"+Math.floor(Math.random()*0x1000000).toString(16).padStart(6,"0");
+    const name="LaunchBox-Windows11-selected-"+suffix+".wim";
+    return {name,handle:await state.workspaceHandle.getFileHandle(name,{create:true})};
+  }
+  async function wireWimExportControls(entry,info,panel){
+    const box=document.createElement("div");
+    box.className="card";
+    box.style.marginTop="12px";
+    box.innerHTML='<h3>🪟 Export selected Windows 11 editions</h3><p class="muted tiny">Reads the original install.wim directly from the ISO using bounded random-access reads. The original ISO is never modified. The new WIM is written separately into your connected LaunchBox workspace.</p><div class="toolbar"><button class="primary" id="prepareWimExport">Prepare edition selection</button><span class="pill warn" id="wimExportStatus">Runtime not loaded</span></div><div id="wimExportImages" class="file-list"></div><div id="wimExportActions"></div>';
+    panel.append(box);
+    const prepare=box.querySelector("#prepareWimExport");
+    const status=box.querySelector("#wimExportStatus");
+    const imageList=box.querySelector("#wimExportImages");
+    const actions=box.querySelector("#wimExportActions");
+    const unsupported=[];
+    if(!/\.wim$/i.test(entry.name))unsupported.push("Only .wim files are currently supported; ESD solid-resource decoding is not available.");
+    if(info.totalParts>1)unsupported.push("This is a split WIM. Its other parts are not yet connected, so exporting it would be incomplete.");
+    if(info.version===3584)unsupported.push("This image uses ESD-style resources, which this runtime does not currently support.");
+    if(unsupported.length){
+      prepare.disabled=true;
+      status.textContent="Export unavailable";
+      status.className="pill bad";
+      imageList.innerHTML='<div class="runtime-warning">'+unsupported.map(esc).join("<br>")+'</div>';
+      return;
+    }
+    prepare.addEventListener("click",async()=>{
+      prepare.disabled=true;
+      status.textContent="Loading runtime…";
+      status.className="pill warn";
+      imageList.innerHTML='<div class="muted tiny">Loading the local wimlib runtime and opening the ISO-backed WIM. Large WIM files are not copied into memory.</div>';
+      actions.replaceChildren();
+      if(activeWimExportSession){try{await activeWimExportSession.abort(new Error("Replaced by another WIM session."));}catch(_){}activeWimExportSession=null;}
+      let session=null;
+      try{
+        session=await window.LaunchBoxWimExport.createSession(state.workspaceHandle,windowsIsoReader,entry);
+        activeWimExportSession=session;
+        if(session.images.length!==info.imageCount)throw new Error("WIM image count changed between the ISO inspector and wimlib.");
+        const supported=session.images.filter(image=>supportedWindowsEdition(image.edition));
+        const omitted=session.images.filter(image=>!supportedWindowsEdition(image.edition));
+        imageList.innerHTML=supported.map(image=>'<label class="file-row"><input type="checkbox" data-wim-image="'+image.index+'" checked style="width:18px;height:18px;flex:none"><span class="file-icon">🪟</span><span class="file-main"><strong>'+esc(supportedWindowsEdition(image.edition))+' · Image '+image.index+'</strong><small>'+esc(image.name||"(unnamed image)")+(image.architecture?" · "+esc(image.architecture):"")+(image.description?" · "+esc(image.description):"")+'</small></span><span class="pill good">'+esc(image.edition)+'</span></label>').join("")||'<div class="runtime-warning">wimlib opened the image, but none of its editions matched the requested Home (Core), Education, or Pro (Professional) editions.</div>';
+        if(omitted.length)imageList.insertAdjacentHTML("beforeend",'<div class="runtime-warning" style="margin-top:8px">The following '+omitted.length+' other image(s) will be omitted: '+omitted.map(x=>'Image '+x.index+' ('+esc(x.edition||x.name||"unknown edition")+')').join(", ")+'.</div>');
+        status.textContent="WIM opened · "+session.images.length+" image(s)";
+        status.className="pill good";
+        if(supported.length){
+          actions.innerHTML='<div class="toolbar" style="margin-top:12px"><button class="primary" id="exportSelectedWim">Export selected editions to a new WIM</button><span class="muted tiny">Only checked Home / Education / Pro images are exported.</span></div>';
+          actions.querySelector("#exportSelectedWim").addEventListener("click",async()=>{
+            const button=actions.querySelector("#exportSelectedWim");
+            const selected=[...imageList.querySelectorAll("[data-wim-image]:checked")].map(x=>Number(x.dataset.wimImage));
+            if(!selected.length){toast("Select at least one supported Windows edition.");return;}
+            button.disabled=true;prepare.disabled=true;status.textContent="Exporting selected images…";
+            let output=null;
+            try{
+              output=await createWimOutputHandle();
+              const result=await session.exportSelected(selected,output.handle);
+              activeWimExportSession=null;
+              status.textContent="Export complete · "+fmtSize(result.size);
+              status.className="pill good";
+              actions.innerHTML='<div class="card" style="margin-top:8px"><strong>New WIM created</strong><p class="tiny muted" style="overflow-wrap:anywhere;margin:5px 0">'+esc(output.name)+' · '+fmtSize(result.size)+'</p><p class="tiny muted" style="margin:0">The original ISO and install.wim were left unchanged.</p></div>';
+              toast("Created "+output.name);
+            }catch(error){
+              try{await session.abort(error);}catch(_){}
+              activeWimExportSession=null;
+              if(output&&state.workspaceHandle&&typeof state.workspaceHandle.removeEntry==="function")try{await state.workspaceHandle.removeEntry(output.name);}catch(_){}
+              status.textContent="Export failed";
+              status.className="pill bad";
+              actions.insertAdjacentHTML("beforeend",'<div class="runtime-warning">'+esc(error.message||String(error))+'</div>');
+              button.disabled=false;prepare.disabled=false;
+            }
+          });
+        }
+      }catch(error){
+        if(session)try{await session.abort(error);}catch(_){}
+        if(activeWimExportSession===session)activeWimExportSession=null;
+        status.textContent="Could not prepare WIM";
+        status.className="pill bad";
+        imageList.innerHTML='<div class="runtime-warning">'+esc(error.message||String(error))+'</div>';
+        prepare.disabled=false;
+      }
+    });
+  }
   async function inspectWindowsWim(entry){
-    const status=$("#windowsIsoStatus"),prior=document.getElementById("windowsWimDetails");if(prior)prior.remove();
+    const status=$("#windowsIsoStatus"),prior=document.getElementById("windowsWimDetails");
+    if(activeWimExportSession){try{await activeWimExportSession.abort(new Error("WIM inspection changed."));}catch(_){}activeWimExportSession=null;}
+    if(prior)prior.remove();
     status.textContent="Inspecting "+entry.name+"…";
     const panel=document.createElement("div");panel.id="windowsWimDetails";panel.className="card";panel.style.marginTop="10px";panel.textContent="Reading WIM header and image catalog…";$("#windowsIsoBrowser").append(panel);
     try{
@@ -2170,8 +2779,10 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       let html='<h3>'+esc(entry.name)+' · WIM information</h3><div class="grid2"><div class="card">'+row("File size",fmtSize(entry.size))+row("Header size",info.headerSize+" bytes")+row("Format version",info.version)+row("Images",info.imageCount)+row("Boot image",info.bootIndex||"None")+'</div><div class="card">'+row("Compression",info.compression)+row("Compression chunk size",info.compressionSize?fmtSize(info.compressionSize):"Not specified")+row("WIM part",info.partNumber+" / "+info.totalParts)+row("Lookup table",info.lookup.size?fmtSize(info.lookup.size):"Absent")+row("XML resource",info.xml.size?fmtSize(info.xml.size):"Absent")+'</div></div>';
       if(info.images?.length)html+='<div class="section-title">Installation images</div>'+info.images.map(image=>'<div class="card" style="margin-top:7px"><strong>Image '+image.index+': '+esc(image.name||"(unnamed image)")+'</strong>'+(image.description?'<p class="muted tiny">'+esc(image.description)+'</p>':'')+(image.flags?'<div class="tiny">Flags: '+esc(image.flags)+'</div>':'')+(image.edition?'<div class="tiny">Edition: '+esc(image.edition)+'</div>':'')+(image.architecture?'<div class="tiny">Architecture: '+esc(image.architecture)+'</div>':'')+'</div>').join("");
       if(info.xmlNote)html+='<div class="runtime-warning" style="margin-top:10px">'+esc(info.xmlNote)+'</div>';
-      if(info.version===3584)html+='<div class="runtime-warning" style="margin-top:10px">ESD-style image detected. Newer solid-resource compression is not decoded by this inspector.</div>';
-      panel.innerHTML=html;status.textContent="WIM header inspected · "+info.imageCount+" image(s)";
+      if(info.version===3584)html+='<div class="runtime-warning" style="margin-top:10px">ESD-style image detected. Solid-resource decompression is not supported by this runtime.</div>';
+      panel.innerHTML=html;
+      await wireWimExportControls(entry,info,panel);
+      status.textContent="WIM header inspected · "+info.imageCount+" image(s)";
     }catch(error){panel.innerHTML='<div class="runtime-warning">'+esc(error.message||String(error))+'</div>';status.textContent="WIM inspection failed";}
   }
   async function openWindowsIso(file){
@@ -2413,6 +3024,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       const permission=await workspacePermission(handle,true);
       if(permission!=="granted"){toast("Folder access was not granted. LaunchBox has not saved this folder.");return;}
       await saveWorkspaceHandle(handle);
+      if(state.workspaceHandle!==handle)state.wimRuntimePromise=null;
       updateWorkspaceStatus();
       toast("Workspace folder connected. Its handle is saved in this browser.");
     }catch(error){
@@ -2570,7 +3182,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
   }
   function renderCompat(){
     const counts={wasm:state.files.filter(f=>f.info.status==="inspectable").length,windows:state.files.filter(f=>/Windows/.test(f.info.platform)).length,linux:state.files.filter(f=>/Linux/.test(f.info.platform)).length,mac:state.files.filter(f=>/macOS/.test(f.info.platform)).length};
-    $("#windowBody").innerHTML=`<div class="card"><h3>What can this website run?</h3><p class="muted" style="margin:0">A website opened from disk runs inside a browser sandbox. It cannot ask the operating system to execute arbitrary local programs. This is a browser security boundary, not a LaunchBox limitation.</p></div><div class="section-title">Detected in your library</div><div class="grid2"><div class="card"><h3>🌐 WebAssembly</h3><div style="font-size:25px">${counts.wasm}</div><p class="muted tiny">Potentially browser-runnable modules. Each module still needs a compatible runtime and interface.</p></div><div class="card"><h3>🪟 Windows</h3><div style="font-size:25px">${counts.windows}</div><p class="muted tiny">PE / MZ executables cannot run natively in browser, Linux, or macOS.</p></div><div class="card"><h3>🐧 Linux</h3><div style="font-size:25px">${counts.linux}</div><p class="muted tiny">ELF binaries require a Linux environment or a compatible emulator.</p></div><div class="card"><h3>🍎 macOS</h3><div style="font-size:25px">${counts.mac}</div><p class="muted tiny">Mach-O binaries require macOS or a compatible emulation environment.</p></div></div><div class="section-title">Runtime roadmap</div><div class="file-list"><div class="file-row"><span class="file-icon">🌐</span><div class="file-main"><strong>WebAssembly / WASI Preview 1</strong><small>Command-line modules with console, clock, random, and restricted virtual /work file access.</small></div><span class="pill good">Browser capable</span></div><div class="file-row"><span class="file-icon">🕹️</span><div class="file-main"><strong>DOS programs</strong><small>DOSBox WebAssembly runtimes require worker and binary loading that mainstream browsers block from file:// pages. Supporting DOS requires relaxing the no-server constraint or a specially embedded runtime.</small></div><span class="pill warn">Planned</span></div><div class="file-row"><span class="file-icon">🪟</span><div class="file-main"><strong>Modern Windows programs</strong><small>Would require a substantial browser-based OS/CPU compatibility layer; not universal.</small></div><span class="pill warn">Research</span></div></div><div class="section-title">Workspace folder access</div><div class="card"><h3>📁 LaunchBox workspace</h3><p class="muted tiny">Connect the folder containing LaunchBox to let future tools read bundled runtime files and write large outputs directly there. The browser requires one folder selection; it cannot automatically grant access to the folder containing this HTML file.</p><div class="toolbar"><button class="primary" id="workspaceFolderConnect">Choose LaunchBox folder</button><span class="pill warn" id="workspaceFolderStatus">Not connected</span></div><div class="muted tiny" id="workspaceAccessHint" aria-live="polite">Folder access has not been configured.</div></div><div class="section-title">Windows installation media</div><div class="card"><h3>💿 ISO-backed Windows files</h3><p class="muted tiny">Open a Windows ISO locally. LaunchBox reads its ISO 9660/Joliet directory directly from the selected file without extracting the image. Large files such as install.wim are kept as range-readable data; WIM header and image-catalog inspection are supported; extraction, decompression, and ESD solid-resource decoding are not implemented yet.</p><div class="toolbar"><button class="primary" id="windowsIsoChoose">Open Windows ISO</button><button id="windowsIsoTests">Run ISO reader tests</button><span class="pill warn" id="windowsIsoStatus">No image loaded</span></div><input id="windowsIsoPicker" type="file" accept=".iso,application/x-iso9660-image" hidden><div id="windowsIsoBrowser" class="card" style="display:none;margin-top:10px"><div class="toolbar"><button id="windowsIsoUp">↑ Up</button><strong id="windowsIsoPath" style="min-width:0;overflow-wrap:anywhere">/</strong><span class="spacer"></span><span class="muted tiny" id="windowsIsoVolume"></span></div><div id="windowsIsoEntries" class="file-list"></div></div><div id="windowsIsoTestOutput" class="terminal-status" style="margin-top:8px" aria-live="polite">ISO reader tests have not run.</div></div><div class="section-title">x86 interpreter development</div><div class="card"><h3>🧠 32-bit x86 CPU foundation</h3><p class="muted tiny">The x86 interpreter and PE32 image-mapping foundation run inside a disposable Web Worker. Checks use synthetic fixtures; they do not execute imported Windows EXE files.</p><div class="toolbar"><button class="primary" id="x86TestRun">🧪 Run x86 CPU self-tests</button><span class="pill warn">Development harness</span></div><div id="x86TestSummary" class="terminal-status">Not tested in this session.</div><div class="terminal" style="margin-top:10px"><div class="terminal-head">x86 interpreter test output</div><pre id="x86TestOutput">Run the self-tests to check registers, arithmetic, flags, stack operations, branches, calls, returns, PE headers/sections, base relocations, and guest stack layout.</pre></div></div><div class="section-title">Your files</div><button id="backLibrary">Open library (${state.files.length})</button>`;
+    $("#windowBody").innerHTML=`<div class="card"><h3>What can this website run?</h3><p class="muted" style="margin:0">A website opened from disk runs inside a browser sandbox. It cannot ask the operating system to execute arbitrary local programs. This is a browser security boundary, not a LaunchBox limitation.</p></div><div class="section-title">Detected in your library</div><div class="grid2"><div class="card"><h3>🌐 WebAssembly</h3><div style="font-size:25px">${counts.wasm}</div><p class="muted tiny">Potentially browser-runnable modules. Each module still needs a compatible runtime and interface.</p></div><div class="card"><h3>🪟 Windows</h3><div style="font-size:25px">${counts.windows}</div><p class="muted tiny">PE / MZ executables cannot run natively in browser, Linux, or macOS.</p></div><div class="card"><h3>🐧 Linux</h3><div style="font-size:25px">${counts.linux}</div><p class="muted tiny">ELF binaries require a Linux environment or a compatible emulator.</p></div><div class="card"><h3>🍎 macOS</h3><div style="font-size:25px">${counts.mac}</div><p class="muted tiny">Mach-O binaries require macOS or a compatible emulation environment.</p></div></div><div class="section-title">Runtime roadmap</div><div class="file-list"><div class="file-row"><span class="file-icon">🌐</span><div class="file-main"><strong>WebAssembly / WASI Preview 1</strong><small>Command-line modules with console, clock, random, and restricted virtual /work file access.</small></div><span class="pill good">Browser capable</span></div><div class="file-row"><span class="file-icon">🕹️</span><div class="file-main"><strong>DOS programs</strong><small>DOSBox WebAssembly runtimes require worker and binary loading that mainstream browsers block from file:// pages. Supporting DOS requires relaxing the no-server constraint or a specially embedded runtime.</small></div><span class="pill warn">Planned</span></div><div class="file-row"><span class="file-icon">🪟</span><div class="file-main"><strong>Modern Windows programs</strong><small>Would require a substantial browser-based OS/CPU compatibility layer; not universal.</small></div><span class="pill warn">Research</span></div></div><div class="section-title">Workspace folder access</div><div class="card"><h3>📁 LaunchBox workspace</h3><p class="muted tiny">Connect the LaunchBox folder once. Place the generated wimlib-runtime folder (containing wimlib-runtime.js and wimlib-runtime.wasm) inside it; the browser loads both through the saved folder handle without fetch or a server. Exported WIM files are written separately into this workspace.</p><div class="toolbar"><button class="primary" id="workspaceFolderConnect">Choose LaunchBox folder</button><span class="pill warn" id="workspaceFolderStatus">Not connected</span></div><div class="muted tiny" id="workspaceAccessHint" aria-live="polite">Folder access has not been configured.</div></div><div class="section-title">Windows installation media</div><div class="card"><h3>💿 ISO-backed Windows files</h3><p class="muted tiny">Open a Windows ISO locally. LaunchBox reads its ISO 9660/Joliet directory directly from the selected file without extracting the image. Large files such as install.wim are kept as range-readable data; WIM header inspection and selected-image export are supported for standalone .wim files when the local wimlib runtime is installed in the workspace. ESD solid-resource and split-WIM export are not supported.</p><div class="toolbar"><button class="primary" id="windowsIsoChoose">Open Windows ISO</button><button id="windowsIsoTests">Run ISO reader tests</button><span class="pill warn" id="windowsIsoStatus">No image loaded</span></div><input id="windowsIsoPicker" type="file" accept=".iso,application/x-iso9660-image" hidden><div id="windowsIsoBrowser" class="card" style="display:none;margin-top:10px"><div class="toolbar"><button id="windowsIsoUp">↑ Up</button><strong id="windowsIsoPath" style="min-width:0;overflow-wrap:anywhere">/</strong><span class="spacer"></span><span class="muted tiny" id="windowsIsoVolume"></span></div><div id="windowsIsoEntries" class="file-list"></div></div><div id="windowsIsoTestOutput" class="terminal-status" style="margin-top:8px" aria-live="polite">ISO reader tests have not run.</div></div><div class="section-title">x86 interpreter development</div><div class="card"><h3>🧠 32-bit x86 CPU foundation</h3><p class="muted tiny">The x86 interpreter and PE32 image-mapping foundation run inside a disposable Web Worker. Checks use synthetic fixtures; they do not execute imported Windows EXE files.</p><div class="toolbar"><button class="primary" id="x86TestRun">🧪 Run x86 CPU self-tests</button><span class="pill warn">Development harness</span></div><div id="x86TestSummary" class="terminal-status">Not tested in this session.</div><div class="terminal" style="margin-top:10px"><div class="terminal-head">x86 interpreter test output</div><pre id="x86TestOutput">Run the self-tests to check registers, arithmetic, flags, stack operations, branches, calls, returns, PE headers/sections, base relocations, and guest stack layout.</pre></div></div><div class="section-title">Your files</div><button id="backLibrary">Open library (${state.files.length})</button>`;
     $("#backLibrary").onclick=()=>openWindow("library");
     $("#x86TestRun").onclick=runX86SelfTests;
     $("#workspaceFolderConnect").onclick=connectWorkspaceFolder;

@@ -43,31 +43,7 @@ wimlib_open_wim_from_callbacks(const struct wimlib_io_callbacks *callbacks,
 header = header[:line_start] + callback_decl + header[line_start:]
 p.write_text(header)
 
-once("include/wimlib.h",
-'''WIMLIBAPI int
-wimlib_open_wim_with_progress(const wimlib_tchar *wim_file,
-                              int open_flags,
-                              WIMStruct **wim_ret,
-                              wimlib_progress_func_t progfunc,
-                              void *progctx);''',
-'''WIMLIBAPI int
-wimlib_open_wim_with_progress(const wimlib_tchar *wim_file,
-                              int open_flags,
-                              WIMStruct **wim_ret,
-                              wimlib_progress_func_t progfunc,
-                              void *progctx);
 
-/**
- * Open a WIM using random-access callbacks instead of a native file.
- * @p size is the exact source size.  @p callbacks->read_at is required;
- * @p callbacks->close is optional and is called when the WIM is freed.
- * Callback-backed WIMs are read-only; do not pass WRITE_ACCESS.
- */
-WIMLIBAPI int
-wimlib_open_wim_from_callbacks(const struct wimlib_io_callbacks *callbacks,
-                               void *ctx, uint64_t size, int open_flags,
-                               WIMStruct **wim_ret);''',
-"callback open declaration")
 
 once("include/wimlib.h",
 '''wimlib_write_to_fd(WIMStruct *wim,

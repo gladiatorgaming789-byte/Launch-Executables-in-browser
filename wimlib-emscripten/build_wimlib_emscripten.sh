@@ -45,7 +45,7 @@ python3 "$ROOT/wimlib-emscripten/patch_wimlib_callbacks.py" "$WORK"
     -sEXIT_RUNTIME=0 \
     -sASSERTIONS=1 \
     --no-entry \
-    -sEXPORTED_FUNCTIONS='["_malloc","_free","_lb_wim_open_source","_lb_wim_get_image_count","_lb_wim_get_image_name","_lb_wim_get_image_edition","_lb_wim_get_image_description","_lb_wim_get_image_architecture","_lb_wim_export_selected","_lb_wim_close_source","_wimlib_get_error_string"]' \
+    -sEXPORTED_FUNCTIONS='["_malloc","_free","_lb_wim_open_source","_lb_wim_get_image_count","_lb_wim_has_source","_lb_wim_get_image_name","_lb_wim_get_image_edition","_lb_wim_get_image_description","_lb_wim_get_image_architecture","_lb_wim_export_selected","_lb_wim_close_source","_wimlib_get_error_string"]' \
     -sEXPORTED_RUNTIME_METHODS='["UTF8ToString"]' \
     -o "$OUT/wimlib-runtime.js"
 )

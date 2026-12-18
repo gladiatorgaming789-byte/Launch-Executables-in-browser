@@ -7,7 +7,7 @@
 
 #define JS_SAFE_INTEGER_MAX UINT64_C(9007199254740991)
 
-EM_ASYNC_JS(int, lb_js_read_at, (double offset, int buffer_ptr, int length), {
+EM_ASYNC_JS(int, lb_js_read_at, (double offset, double buffer_ptr, int length), {
   const io = globalThis.LaunchBoxWimIO;
   if (!io || typeof io.readAt !== "function")
     return -1;
@@ -111,7 +111,7 @@ int launchbox_wim_io_read_at(uint64_t offset, void *buffer, size_t length)
     return -1;
   if (length == 0)
     return 0;
-  int result = lb_js_read_at((double)offset, (int)(uintptr_t)buffer, (int)length);
+  int result = lb_js_read_at((double)offset, (double)(uintptr_t)buffer, (int)length);
   if (result != (int)length) {
     errno = EIO;
     return -1;

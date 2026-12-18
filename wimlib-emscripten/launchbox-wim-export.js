@@ -18,18 +18,16 @@
     modulePromise=(async()=>{
       if(!workspaceHandle||typeof workspaceHandle.getDirectoryHandle!=="function")
         throw new Error("Connect the LaunchBox workspace folder first.");
-      let runtimeDir,manifest=null;
-      try{
-        const manifestHandle=await workspaceHandle.getFileHandle("wimlib-runtime.json");
+      let runtimeDir,manifest=null,manifestHandle=null;
+      try{manifestHandle=await workspaceHandle.getFileHandle("wimlib-runtime.json");}
+      catch(error){if(!error||error.name!=="NotFoundError")throw error;}
+      if(manifestHandle){
         manifest=JSON.parse(await (await manifestHandle.getFile()).text());
         if(!manifest||manifest.version!==1||typeof manifest.directory!=="string"||
            !/^wimlib-runtime-[a-z0-9-]{8,80}$/.test(manifest.directory))
           throw new Error("The installed WIM runtime manifest is invalid. Reinstall the runtime files.");
         runtimeDir=await workspaceHandle.getDirectoryHandle(manifest.directory);
-      }catch(error){
-        if(error&&error.name==="NotFoundError")runtimeDir=await workspaceHandle.getDirectoryHandle("wimlib-runtime");
-        else throw error;
-      }
+      }else runtimeDir=await workspaceHandle.getDirectoryHandle("wimlib-runtime");
       const jsHandle=await runtimeDir.getFileHandle("wimlib-runtime.js");
       const wasmHandle=await runtimeDir.getFileHandle("wimlib-runtime.wasm");
       const jsFile=await jsHandle.getFile(),wasmFile=await wasmHandle.getFile();

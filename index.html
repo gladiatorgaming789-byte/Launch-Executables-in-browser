@@ -2774,15 +2774,13 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     let jsFile=null,wasmFile=null;
     for(const file of files){
       if(!file||!Number.isSafeInteger(file.size)||file.size<=0)continue;
-      if(file.size<=256*1024*1024){
-        const header=new Uint8Array(await file.slice(0,8).arrayBuffer());
-        if(header.length>=4&&header[0]===0&&header[1]===97&&header[2]===115&&header[3]===109){
-          if(wasmFile)throw new Error("More than one WebAssembly runtime was selected. Select the files from one runtime build.");
-          if(file.size>256*1024*1024)throw new Error("The WebAssembly runtime exceeds the 256 MiB installation limit.");
-          wasmFile=file;continue;
-        }
+      const header=new Uint8Array(await file.slice(0,8).arrayBuffer());
+      if(header.length>=4&&header[0]===0&&header[1]===97&&header[2]===115&&header[3]===109){
+        if(wasmFile)throw new Error("More than one WebAssembly runtime was selected. Select the files from one runtime build.");
+        if(file.size>256*1024*1024)throw new Error("The WebAssembly runtime exceeds the 256 MiB installation limit.");
+        wasmFile=file;continue;
       }
-      if(file.size<=32*1024*1024&&(!file.type||/javascript|ecmascript|text/i.test(file.type)||/\\.(?:js|mjs|txt)$/i.test(file.name))){
+      if(file.size<=32*1024*1024){
         const source=await file.text();
         if(source.includes("createLaunchBoxWimModule")&&source.includes("lb_wim_open_source")&&
            source.includes("lb_wim_export_selected")){

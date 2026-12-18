@@ -37,7 +37,6 @@ int lb_wim_open_source(double source_size)
 {
 	int ret;
 	uint64_t size;
-	WIMStruct *opened = NULL;
 	/* JS Number can represent file offsets exactly only through 2^53 - 1. */
 	if (!isfinite(source_size) || source_size <= 0 ||
 	    source_size > 9007199254740991.0 ||
@@ -49,13 +48,24 @@ int lb_wim_open_source(double source_size)
 		source_wim = NULL;
 	}
 	source_image_count = 0;
+
+	/*
+	 * Pass the persistent global directly as wim_ret.  Opening a callback-
+	 * backed WIM can suspend and resume through Emscripten Asyncify.  Keeping
+	 * the output pointer in module state avoids depending on a stack-local
+	 * pointer surviving that suspension boundary.
+	 */
 	ret = wimlib_open_wim_from_callbacks(&source_callbacks, NULL, size, 0,
-					     &opened);
-	if (ret)
+					     &source_wim);
+	if (ret) {
+		if (source_wim) {
+			wimlib_free(source_wim);
+			source_wim = NULL;
+		}
 		return ret;
-	if (!opened)
+	}
+	if (!source_wim)
 		return WIMLIB_ERR_INVALID_PARAM;
-	source_wim = opened;
 	source_image_count = source_wim->hdr.image_count;
 	return 0;
 }

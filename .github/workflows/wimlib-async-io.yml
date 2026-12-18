@@ -58,6 +58,7 @@ jobs:
       - name: Build patched wimlib and run public callback API integration test
         run: |
           cd /tmp/wimlib
+          ./bootstrap
           ./configure --disable-shared --without-fuse --without-ntfs-3g
           make -j2 libwim.la
           cc -std=gnu99 -D_FILE_OFFSET_BITS=64 \

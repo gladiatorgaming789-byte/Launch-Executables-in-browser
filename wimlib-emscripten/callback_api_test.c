@@ -10,6 +10,7 @@ struct memory_file {
 	size_t size;
 	size_t capacity;
 	unsigned close_count;
+	unsigned flush_count;
 };
 
 static int
@@ -76,7 +77,7 @@ memory_truncate(void *ctx, uint64_t size)
 static int
 memory_flush(void *ctx)
 {
-	(void)ctx;
+	((struct memory_file *)ctx)->flush_count++;
 	return 0;
 }
 
@@ -120,14 +121,15 @@ main(void)
 	ret = wimlib_write_to_callbacks(created, &output_callbacks, &output,
 					WIMLIB_ALL_IMAGES,
 					WIMLIB_WRITE_FLAG_NOT_PIPABLE |
-					WIMLIB_WRITE_FLAG_NO_CHECK_INTEGRITY, 4);
+					WIMLIB_WRITE_FLAG_NO_CHECK_INTEGRITY |
+					WIMLIB_WRITE_FLAG_FSYNC, 4);
 	wimlib_free(created);
 	if (ret) {
 		fprintf(stderr, "wimlib_write_to_callbacks failed: %d\n", ret);
 		free(output.data);
 		return 2;
 	}
-	if (output.close_count != 1 || output.size < 8 ||
+	if (output.close_count != 1 || output.flush_count != 1 || output.size < 8 ||
 	    memcmp(output.data, "MSWIM", 5) != 0) {
 		fprintf(stderr, "callback output lifecycle or WIM header is invalid\n");
 		free(output.data);

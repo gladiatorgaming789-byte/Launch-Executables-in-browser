@@ -256,6 +256,11 @@ once("src/write.c",
 '''if (filedes_flush(&wim->out_fd)) {''',
 "callback-aware flush")
 
+once("src/write.c",
+'''if (ftruncate(wim->out_fd.fd, old_wim_end))''',
+'''if (filedes_truncate(&wim->out_fd, old_wim_end))''',
+"callback-aware rollback truncate")
+
 # Public callback writer: no pathname, no FD ownership ambiguity, no worker
 # threads crossing an async browser callback boundary.
 once("src/write.c",

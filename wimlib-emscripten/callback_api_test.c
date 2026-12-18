@@ -139,7 +139,7 @@ main(void)
 	ret = wimlib_open_wim_from_callbacks(&input_callbacks, &output,
 					     output.size, 0, &opened);
 	if (ret) {
-		fprintf(stderr, "wimlib_open_wim_from_callbacks failed: %d\n", ret);
+		fprintf(stderr, "wimlib_open_wim_from_callbacks failed: %d (%s)\n", ret, wimlib_get_error_string(ret));
 		free(output.data);
 		return 4;
 	}

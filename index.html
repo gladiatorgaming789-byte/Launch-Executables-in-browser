@@ -2719,8 +2719,8 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
   }
   async function createWimOutputHandle(){
     if(!state.workspaceHandle)throw new Error("Connect the LaunchBox workspace folder before exporting.");
-    const permission=await workspacePermission(state.workspaceHandle,true);
-    if(permission!=="granted")throw new Error("Read/write access to the LaunchBox workspace was not granted.");
+    const permission=await workspacePermission(state.workspaceHandle,false);
+    if(permission!=="granted")throw new Error("Workspace permission is no longer active. Reconnect the LaunchBox folder, then retry the export.");
     const suffix=Date.now().toString(36)+"-"+Math.floor(Math.random()*0x1000000).toString(16).padStart(6,"0");
     const name="LaunchBox-Windows11-selected-"+suffix+".wim";
     return {name,handle:await state.workspaceHandle.getFileHandle(name,{create:true})};

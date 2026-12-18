@@ -171,11 +171,8 @@ wimlib_open_wim_from_callbacks(const struct wimlib_io_callbacks *callbacks,
 \twim->input_callbacks.truncate = NULL;
 \twim->input_callbacks.flush = NULL;
 \twim->input_callbacks.close = callbacks->close;
-\tfiledes_init_callbacks(&wim->in_fd, &wim->input_callbacks, ctx);
+\t/* begin_read() owns callback descriptor initialization. */
 \twim->file_size = size;
-
-\t/* The callback branch in begin_read() copies callbacks and initializes the
-\t * descriptor.  Keep this separate from native path handling. */
 \tret = begin_read(wim, NULL, open_flags, &wim->input_callbacks, ctx, size);
 \tif (ret) {
 \t\twimlib_free(wim);

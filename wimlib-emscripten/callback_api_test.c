@@ -117,6 +117,13 @@ main(void)
 		fprintf(stderr, "wimlib_create_new_wim failed: %d\n", ret);
 		return 1;
 	}
+	ret = wimlib_add_empty_image(created, "Callback round-trip fixture", NULL);
+	if (ret) {
+		fprintf(stderr, "wimlib_add_empty_image failed: %d (%s)\n",
+			ret, wimlib_get_error_string(ret));
+		wimlib_free(created);
+		return 1;
+	}
 
 	ret = wimlib_write_to_callbacks(created, &output_callbacks, &output,
 					WIMLIB_ALL_IMAGES,
@@ -145,7 +152,7 @@ main(void)
 	}
 	memset(&info, 0, sizeof(info));
 	ret = wimlib_get_wim_info(opened, &info);
-	if (ret || info.image_count != 0) {
+	if (ret || info.image_count != 1 ||\n\t    strcmp(wimlib_get_image_name(opened, 1),\n\t\t   "Callback round-trip fixture") != 0) {
 		fprintf(stderr, "reopened callback WIM metadata is invalid: %d\n", ret);
 		wimlib_free(opened);
 		free(output.data);

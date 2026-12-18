@@ -258,7 +258,9 @@ wimlib_write_to_callbacks(WIMStruct *wim,
 	int ret;
 
 	if (!wim || !callbacks || !callbacks->write_at ||
-	    !callbacks->truncate || wim->output_to_callbacks ||
+	    !callbacks->truncate || !callbacks->close ||
+	    wim->output_to_callbacks ||
+	    (write_flags & WIMLIB_WRITE_FLAG_FILE_DESCRIPTOR) ||
 	    (write_flags & ~WIMLIB_WRITE_MASK_PUBLIC) ||
 	    (write_flags & WIMLIB_WRITE_FLAG_UNSAFE_COMPACT))
 		return WIMLIB_ERR_INVALID_PARAM;

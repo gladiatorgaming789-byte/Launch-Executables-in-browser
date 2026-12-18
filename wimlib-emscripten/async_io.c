@@ -168,3 +168,36 @@ const char *launchbox_wim_io_last_error(void)
 {
   return lb_js_last_error();
 }
+
+/* Translate the byte-count API above to wimlib's 0-on-success callback ABI. */
+int launchbox_wim_callback_read_at(void *ctx, uint64_t offset,
+                                   void *buffer, size_t length)
+{
+  (void)ctx;
+  return launchbox_wim_io_read_at(offset, buffer, length) == (int)length ? 0 : -1;
+}
+
+int launchbox_wim_callback_write_at(void *ctx, uint64_t offset,
+                                    const void *buffer, size_t length)
+{
+  (void)ctx;
+  return launchbox_wim_io_write_at(offset, buffer, length) == (int)length ? 0 : -1;
+}
+
+int launchbox_wim_callback_truncate(void *ctx, uint64_t size)
+{
+  (void)ctx;
+  return launchbox_wim_io_truncate(size);
+}
+
+int launchbox_wim_callback_flush(void *ctx)
+{
+  (void)ctx;
+  return launchbox_wim_io_flush();
+}
+
+int launchbox_wim_callback_close(void *ctx)
+{
+  (void)ctx;
+  return launchbox_wim_io_close();
+}

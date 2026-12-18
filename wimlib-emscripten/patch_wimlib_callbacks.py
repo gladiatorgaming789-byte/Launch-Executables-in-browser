@@ -102,6 +102,7 @@ once("include/wimlib/wim.h",
 \tstruct filedes_callbacks output_callbacks;
 \tvoid *output_callback_ctx;
 \tbool output_to_callbacks;
+\tbool input_from_callbacks;
 
 \t/* The size of the backing file, or 0 if unknown */''',
 "WIMStruct callback state")
@@ -125,6 +126,7 @@ once("src/wim.c",
 \tif (callbacks) {
 \t\twimfile = T("(callback-backed WIM)");
 \t\twim->input_callbacks = *callbacks;
+\t\twim->input_from_callbacks = true;
 \t\tfiledes_init_callbacks(&wim->in_fd, &wim->input_callbacks,
 \t\t                       callback_ctx);
 \t\twim->file_size = callback_size;
@@ -196,6 +198,16 @@ once("src/wim.c",
 '''WARNING("The WIM_HDR_FLAG_WRITE_IN_PROGRESS flag is set in the header of "
 \t\t"the input WIM.");''',
 "optional warning normalization") if False else None
+
+# Callback-backed seekable WIMs do not need a native filename.  The
+# public XML accessor normally rejects seekable descriptors without one.
+once("src/xml.c",
+'''if (wim->filename == NULL && filedes_is_seekable(&wim->in_fd))
+		return WIMLIB_ERR_NO_FILENAME;''',
+'''if (wim->filename == NULL && filedes_is_seekable(&wim->in_fd) &&
+	    !wim->input_from_callbacks)
+		return WIMLIB_ERR_NO_FILENAME;''',
+"allow XML access for callback-backed WIMs")
 
 # Output selection is explicit state on WIMStruct, not a magic file descriptor.
 once("src/write.c",

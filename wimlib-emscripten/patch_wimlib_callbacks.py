@@ -227,8 +227,7 @@ once("src/write.c",
 # Public callback writer: no pathname, no FD ownership ambiguity, no worker
 # threads crossing an async browser callback boundary.
 once("src/write.c",
-'''/* Have there been any changes to images in the specified WIM, including deletions
- * and additions of entire images, but excluding changes to the XML document?  */''',
+'''/* Have there been any changes to images in the specified WIM, including updates''',
 '''/* API function documented in wimlib.h */
 WIMLIBAPI int
 wimlib_write_to_callbacks(WIMStruct *wim,
@@ -236,34 +235,33 @@ wimlib_write_to_callbacks(WIMStruct *wim,
                           void *ctx, int image, int write_flags,
                           unsigned num_threads)
 {
-\tint ret;
+	int ret;
 
-\tif (!wim || !callbacks || !callbacks->write_at ||
-\t    !callbacks->truncate || wim->output_to_callbacks ||
-\t    (write_flags & ~WIMLIB_WRITE_MASK_PUBLIC) ||
-\t    (write_flags & WIMLIB_WRITE_FLAG_UNSAFE_COMPACT))
-\t\treturn WIMLIB_ERR_INVALID_PARAM;
+	if (!wim || !callbacks || !callbacks->write_at ||
+	    !callbacks->truncate || wim->output_to_callbacks ||
+	    (write_flags & ~WIMLIB_WRITE_MASK_PUBLIC) ||
+	    (write_flags & WIMLIB_WRITE_FLAG_UNSAFE_COMPACT))
+		return WIMLIB_ERR_INVALID_PARAM;
 
-\twim->output_callbacks.read_at = NULL;
-\twim->output_callbacks.write_at = callbacks->write_at;
-\twim->output_callbacks.truncate = callbacks->truncate;
-\twim->output_callbacks.flush = callbacks->flush;
-\twim->output_callbacks.close = callbacks->close;
-\twim->output_callback_ctx = ctx;
-\twim->output_to_callbacks = true;
+	wim->output_callbacks.read_at = NULL;
+	wim->output_callbacks.write_at = callbacks->write_at;
+	wim->output_callbacks.truncate = callbacks->truncate;
+	wim->output_callbacks.flush = callbacks->flush;
+	wim->output_callbacks.close = callbacks->close;
+	wim->output_callback_ctx = ctx;
+	wim->output_to_callbacks = true;
 
-\t/* Async browser I/O cannot be called from wimlib worker threads. */
-\t(void)num_threads;
-\tret = write_standalone_wim(wim, NULL, image, write_flags, 1);
+	/* Async browser I/O cannot be called from wimlib worker threads. */
+	(void)num_threads;
+	ret = write_standalone_wim(wim, NULL, image, write_flags, 1);
 
-\twim->output_to_callbacks = false;
-\twim->output_callback_ctx = NULL;
-\tmemset(&wim->output_callbacks, 0, sizeof(wim->output_callbacks));
-\treturn ret;
+	wim->output_to_callbacks = false;
+	wim->output_callback_ctx = NULL;
+	memset(&wim->output_callbacks, 0, sizeof(wim->output_callbacks));
+	return ret;
 }
 
-/* Have there been any changes to images in the specified WIM, including deletions
- * and additions of entire images, but excluding changes to the XML document?  */''',
+/* Have there been any changes to images in the specified WIM, including updates''',
 "callback writer implementation")
 
 # Reject write flags that assume a native backing file for callback inputs.

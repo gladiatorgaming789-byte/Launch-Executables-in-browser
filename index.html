@@ -2258,8 +2258,9 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     const offset=(appWindows.size%6)*28;w.style.left="calc(50% - 390px + "+offset+"px)";w.style.top="calc(50% - 270px + "+offset+"px)";w.style.transform="none";
     appWindows.set(key,w);attachWindow(w);return w;
   }
-  const state = { view:"library", files:[], wasiFiles:[], guestFiles:[], wasmArgs:[], wasmEnv:[], selected:null, db:null, memoryOnly:false, toastTimer:0, dragDepth:0, wasmFile:null, wasmWorker:null, wasmWorkerUrl:null, wasmTimer:0, wasmTimeoutMs:30000, x86Worker:null, x86WorkerUrl:null, x86Timer:0 };
+  const state = { view:"library", files:[], wasiFiles:[], guestFiles:[], wasmArgs:[], wasmEnv:[], selected:null, db:null, memoryOnly:false, toastTimer:0, dragDepth:0, wasmFile:null, wasmWorker:null, wasmWorkerUrl:null, wasmTimer:0, wasmTimeoutMs:30000, x86Worker:null, x86WorkerUrl:null, x86Timer:0, workspaceHandle:null, workspacePermission:"unknown" };
   const dbName = "launchbox-local-library";
+  const DIRECTORY_HANDLE_KEY = "launchbox-workspace";
   const fmtSize = n => n < 1024 ? n+" B" : n < 1048576 ? (n/1024).toFixed(1)+" KB" : n < 1073741824 ? (n/1048576).toFixed(2)+" MB" : (n/1073741824).toFixed(2)+" GB";
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const toast = msg => { const el=$("#toast"); el.textContent=msg; el.classList.remove("hidden"); clearTimeout(state.toastTimer); state.toastTimer=setTimeout(()=>el.classList.add("hidden"),3400); };
@@ -2378,11 +2379,73 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     if(status!=="inspectable") status="unsupported";
     return {format,platform,arch,detail,status,icon,peDetails:typeof peDetails==="undefined"?null:peDetails,header:bytesHex(b,0,Math.min(8,size))||"Empty file"};
   }
+
+  async function saveWorkspaceHandle(handle){
+    if(!state.db)throw new Error("Persistent browser storage is unavailable; this folder permission cannot be remembered.");
+    await new Promise((resolve,reject)=>{
+      let request,transaction;
+      try{transaction=state.db.transaction("directoryHandles","readwrite");request=transaction.objectStore("directoryHandles").put(handle,DIRECTORY_HANDLE_KEY);}
+      catch(error){reject(error);return;}
+      transaction.oncomplete=resolve;
+      transaction.onerror=()=>reject(transaction.error||new Error("Could not save the folder handle."));
+      transaction.onabort=()=>reject(transaction.error||new Error("Saving the folder handle was cancelled."));
+    });
+    state.workspaceHandle=handle;
+  }
+  async function loadWorkspaceHandle(){
+    if(!state.db)return null;
+    try{state.workspaceHandle=await tx("directoryHandles","readonly",store=>store.get(DIRECTORY_HANDLE_KEY));}
+    catch(error){console.warn("Workspace handle lookup failed:",error);state.workspaceHandle=null;}
+    return state.workspaceHandle;
+  }
+  async function workspacePermission(handle,request=false){
+    if(!handle||typeof handle.queryPermission!=="function")return "unsupported";
+    const options={mode:"readwrite"};
+    let permission=await handle.queryPermission(options);
+    if(permission!=="granted"&&request&&typeof handle.requestPermission==="function")permission=await handle.requestPermission(options);
+    state.workspacePermission=permission;
+    return permission;
+  }
+  async function connectWorkspaceFolder(){
+    if(!("showDirectoryPicker" in window)){toast("This browser does not support folder access. Use a supported Chromium browser.");return;}
+    try{
+      const handle=await window.showDirectoryPicker({id:"launchbox-workspace",mode:"readwrite"});
+      const permission=await workspacePermission(handle,true);
+      if(permission!=="granted"){toast("Folder access was not granted. LaunchBox has not saved this folder.");return;}
+      await saveWorkspaceHandle(handle);
+      updateWorkspaceStatus();
+      toast("Workspace folder connected. Its handle is saved in this browser.");
+    }catch(error){
+      if(error&&error.name==="AbortError")return;
+      console.error("Could not connect workspace folder:",error);
+      toast("Could not connect folder: "+(error?.message||"Unknown error"));
+      updateWorkspaceStatus();
+    }
+  }
+  async function restoreWorkspacePermission(){
+    const handle=await loadWorkspaceHandle();
+    if(!handle){updateWorkspaceStatus();return;}
+    try{
+      const permission=await workspacePermission(handle,false);
+      updateWorkspaceStatus();
+      if(permission!=="granted")$("#workspaceAccessHint")?.replaceChildren(document.createTextNode("Saved folder found. Select Re-authorize to restore read/write access."));
+    }catch(error){console.warn("Could not check saved folder permission:",error);state.workspacePermission="unknown";updateWorkspaceStatus();}
+  }
+  function updateWorkspaceStatus(){
+    const status=$("#workspaceFolderStatus"),hint=$("#workspaceAccessHint"),button=$("#workspaceFolderConnect");
+    if(!status)return;
+    if(!("showDirectoryPicker" in window)){status.textContent="Folder access unsupported";hint.textContent="This browser does not provide the File System Access API.";button.textContent="Unavailable";button.disabled=true;return;}
+    button.disabled=false;button.textContent=state.workspaceHandle?"Reconnect / change folder":"Choose LaunchBox folder";
+    if(!state.workspaceHandle){status.textContent="Not connected";hint.textContent="Choose the folder containing LaunchBox once. The browser cannot automatically expose the folder containing index.html.";return;}
+    status.textContent=state.workspacePermission==="granted"?"Connected · read/write":state.workspacePermission==="denied"?"Permission denied":"Saved · permission needed";
+    hint.textContent=state.workspacePermission==="granted"?"Folder handle saved. Access will be checked again when LaunchBox opens.":"A saved folder is available; read/write permission must be restored by a user action.";
+  }
+
   function openDB(){
     return new Promise((resolve,reject)=>{
       if(!("indexedDB" in window)){reject(new Error("IndexedDB unavailable"));return;}
-      let req; try{req=indexedDB.open(dbName,3)}catch(e){reject(e);return;}
-      req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains("files")){const s=db.createObjectStore("files",{keyPath:"id",autoIncrement:true});s.createIndex("fingerprint","fingerprint",{unique:false});}if(!db.objectStoreNames.contains("wasiFiles"))db.createObjectStore("wasiFiles",{keyPath:"path"});if(!db.objectStoreNames.contains("guestFiles"))db.createObjectStore("guestFiles",{keyPath:"path"});};
+      let req; try{req=indexedDB.open(dbName,4)}catch(e){reject(e);return;}
+      req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains("files")){const s=db.createObjectStore("files",{keyPath:"id",autoIncrement:true});s.createIndex("fingerprint","fingerprint",{unique:false});}if(!db.objectStoreNames.contains("wasiFiles"))db.createObjectStore("wasiFiles",{keyPath:"path"});if(!db.objectStoreNames.contains("guestFiles"))db.createObjectStore("guestFiles",{keyPath:"path"});if(!db.objectStoreNames.contains("directoryHandles"))db.createObjectStore("directoryHandles");};
       req.onsuccess=()=>{req.result.onversionchange=()=>req.result.close();resolve(req.result);};req.onerror=()=>reject(req.error||new Error("Could not open local storage."));
     });
   }
@@ -2507,9 +2570,11 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
   }
   function renderCompat(){
     const counts={wasm:state.files.filter(f=>f.info.status==="inspectable").length,windows:state.files.filter(f=>/Windows/.test(f.info.platform)).length,linux:state.files.filter(f=>/Linux/.test(f.info.platform)).length,mac:state.files.filter(f=>/macOS/.test(f.info.platform)).length};
-    $("#windowBody").innerHTML=`<div class="card"><h3>What can this website run?</h3><p class="muted" style="margin:0">A website opened from disk runs inside a browser sandbox. It cannot ask the operating system to execute arbitrary local programs. This is a browser security boundary, not a LaunchBox limitation.</p></div><div class="section-title">Detected in your library</div><div class="grid2"><div class="card"><h3>🌐 WebAssembly</h3><div style="font-size:25px">${counts.wasm}</div><p class="muted tiny">Potentially browser-runnable modules. Each module still needs a compatible runtime and interface.</p></div><div class="card"><h3>🪟 Windows</h3><div style="font-size:25px">${counts.windows}</div><p class="muted tiny">PE / MZ executables cannot run natively in browser, Linux, or macOS.</p></div><div class="card"><h3>🐧 Linux</h3><div style="font-size:25px">${counts.linux}</div><p class="muted tiny">ELF binaries require a Linux environment or a compatible emulator.</p></div><div class="card"><h3>🍎 macOS</h3><div style="font-size:25px">${counts.mac}</div><p class="muted tiny">Mach-O binaries require macOS or a compatible emulation environment.</p></div></div><div class="section-title">Runtime roadmap</div><div class="file-list"><div class="file-row"><span class="file-icon">🌐</span><div class="file-main"><strong>WebAssembly / WASI Preview 1</strong><small>Command-line modules with console, clock, random, and restricted virtual /work file access.</small></div><span class="pill good">Browser capable</span></div><div class="file-row"><span class="file-icon">🕹️</span><div class="file-main"><strong>DOS programs</strong><small>DOSBox WebAssembly runtimes require worker and binary loading that mainstream browsers block from file:// pages. Supporting DOS requires relaxing the no-server constraint or a specially embedded runtime.</small></div><span class="pill warn">Planned</span></div><div class="file-row"><span class="file-icon">🪟</span><div class="file-main"><strong>Modern Windows programs</strong><small>Would require a substantial browser-based OS/CPU compatibility layer; not universal.</small></div><span class="pill warn">Research</span></div></div><div class="section-title">Windows installation media</div><div class="card"><h3>💿 ISO-backed Windows files</h3><p class="muted tiny">Open a Windows ISO locally. LaunchBox reads its ISO 9660/Joliet directory directly from the selected file without extracting the image. Large files such as install.wim are kept as range-readable data; WIM header and image-catalog inspection are supported; extraction, decompression, and ESD solid-resource decoding are not implemented yet.</p><div class="toolbar"><button class="primary" id="windowsIsoChoose">Open Windows ISO</button><button id="windowsIsoTests">Run ISO reader tests</button><span class="pill warn" id="windowsIsoStatus">No image loaded</span></div><input id="windowsIsoPicker" type="file" accept=".iso,application/x-iso9660-image" hidden><div id="windowsIsoBrowser" class="card" style="display:none;margin-top:10px"><div class="toolbar"><button id="windowsIsoUp">↑ Up</button><strong id="windowsIsoPath" style="min-width:0;overflow-wrap:anywhere">/</strong><span class="spacer"></span><span class="muted tiny" id="windowsIsoVolume"></span></div><div id="windowsIsoEntries" class="file-list"></div></div><div id="windowsIsoTestOutput" class="terminal-status" style="margin-top:8px" aria-live="polite">ISO reader tests have not run.</div></div><div class="section-title">x86 interpreter development</div><div class="card"><h3>🧠 32-bit x86 CPU foundation</h3><p class="muted tiny">The x86 interpreter and PE32 image-mapping foundation run inside a disposable Web Worker. Checks use synthetic fixtures; they do not execute imported Windows EXE files.</p><div class="toolbar"><button class="primary" id="x86TestRun">🧪 Run x86 CPU self-tests</button><span class="pill warn">Development harness</span></div><div id="x86TestSummary" class="terminal-status">Not tested in this session.</div><div class="terminal" style="margin-top:10px"><div class="terminal-head">x86 interpreter test output</div><pre id="x86TestOutput">Run the self-tests to check registers, arithmetic, flags, stack operations, branches, calls, returns, PE headers/sections, base relocations, and guest stack layout.</pre></div></div><div class="section-title">Your files</div><button id="backLibrary">Open library (${state.files.length})</button>`;
+    $("#windowBody").innerHTML=`<div class="card"><h3>What can this website run?</h3><p class="muted" style="margin:0">A website opened from disk runs inside a browser sandbox. It cannot ask the operating system to execute arbitrary local programs. This is a browser security boundary, not a LaunchBox limitation.</p></div><div class="section-title">Detected in your library</div><div class="grid2"><div class="card"><h3>🌐 WebAssembly</h3><div style="font-size:25px">${counts.wasm}</div><p class="muted tiny">Potentially browser-runnable modules. Each module still needs a compatible runtime and interface.</p></div><div class="card"><h3>🪟 Windows</h3><div style="font-size:25px">${counts.windows}</div><p class="muted tiny">PE / MZ executables cannot run natively in browser, Linux, or macOS.</p></div><div class="card"><h3>🐧 Linux</h3><div style="font-size:25px">${counts.linux}</div><p class="muted tiny">ELF binaries require a Linux environment or a compatible emulator.</p></div><div class="card"><h3>🍎 macOS</h3><div style="font-size:25px">${counts.mac}</div><p class="muted tiny">Mach-O binaries require macOS or a compatible emulation environment.</p></div></div><div class="section-title">Runtime roadmap</div><div class="file-list"><div class="file-row"><span class="file-icon">🌐</span><div class="file-main"><strong>WebAssembly / WASI Preview 1</strong><small>Command-line modules with console, clock, random, and restricted virtual /work file access.</small></div><span class="pill good">Browser capable</span></div><div class="file-row"><span class="file-icon">🕹️</span><div class="file-main"><strong>DOS programs</strong><small>DOSBox WebAssembly runtimes require worker and binary loading that mainstream browsers block from file:// pages. Supporting DOS requires relaxing the no-server constraint or a specially embedded runtime.</small></div><span class="pill warn">Planned</span></div><div class="file-row"><span class="file-icon">🪟</span><div class="file-main"><strong>Modern Windows programs</strong><small>Would require a substantial browser-based OS/CPU compatibility layer; not universal.</small></div><span class="pill warn">Research</span></div></div><div class="section-title">Workspace folder access</div><div class="card"><h3>📁 LaunchBox workspace</h3><p class="muted tiny">Connect the folder containing LaunchBox to let future tools read bundled runtime files and write large outputs directly there. The browser requires one folder selection; it cannot automatically grant access to the folder containing this HTML file.</p><div class="toolbar"><button class="primary" id="workspaceFolderConnect">Choose LaunchBox folder</button><span class="pill warn" id="workspaceFolderStatus">Not connected</span></div><div class="muted tiny" id="workspaceAccessHint" aria-live="polite">Folder access has not been configured.</div></div><div class="section-title">Windows installation media</div><div class="card"><h3>💿 ISO-backed Windows files</h3><p class="muted tiny">Open a Windows ISO locally. LaunchBox reads its ISO 9660/Joliet directory directly from the selected file without extracting the image. Large files such as install.wim are kept as range-readable data; WIM header and image-catalog inspection are supported; extraction, decompression, and ESD solid-resource decoding are not implemented yet.</p><div class="toolbar"><button class="primary" id="windowsIsoChoose">Open Windows ISO</button><button id="windowsIsoTests">Run ISO reader tests</button><span class="pill warn" id="windowsIsoStatus">No image loaded</span></div><input id="windowsIsoPicker" type="file" accept=".iso,application/x-iso9660-image" hidden><div id="windowsIsoBrowser" class="card" style="display:none;margin-top:10px"><div class="toolbar"><button id="windowsIsoUp">↑ Up</button><strong id="windowsIsoPath" style="min-width:0;overflow-wrap:anywhere">/</strong><span class="spacer"></span><span class="muted tiny" id="windowsIsoVolume"></span></div><div id="windowsIsoEntries" class="file-list"></div></div><div id="windowsIsoTestOutput" class="terminal-status" style="margin-top:8px" aria-live="polite">ISO reader tests have not run.</div></div><div class="section-title">x86 interpreter development</div><div class="card"><h3>🧠 32-bit x86 CPU foundation</h3><p class="muted tiny">The x86 interpreter and PE32 image-mapping foundation run inside a disposable Web Worker. Checks use synthetic fixtures; they do not execute imported Windows EXE files.</p><div class="toolbar"><button class="primary" id="x86TestRun">🧪 Run x86 CPU self-tests</button><span class="pill warn">Development harness</span></div><div id="x86TestSummary" class="terminal-status">Not tested in this session.</div><div class="terminal" style="margin-top:10px"><div class="terminal-head">x86 interpreter test output</div><pre id="x86TestOutput">Run the self-tests to check registers, arithmetic, flags, stack operations, branches, calls, returns, PE headers/sections, base relocations, and guest stack layout.</pre></div></div><div class="section-title">Your files</div><button id="backLibrary">Open library (${state.files.length})</button>`;
     $("#backLibrary").onclick=()=>openWindow("library");
     $("#x86TestRun").onclick=runX86SelfTests;
+    $("#workspaceFolderConnect").onclick=connectWorkspaceFolder;
+    updateWorkspaceStatus();
     $("#windowsIsoChoose").onclick=()=>$("#windowsIsoPicker").click();
     $("#windowsIsoPicker").onchange=async e=>{const file=e.target.files&&e.target.files[0];if(file)await openWindowsIso(file);e.target.value="";};
     $("#windowsIsoUp").onclick=()=>{const parts=windowsIsoPath.split("/").filter(Boolean);parts.pop();renderWindowsIsoDirectory(parts.join("/"));};
@@ -3056,7 +3121,7 @@ self.onmessage=async function(ev){try{
   document.addEventListener("pointerup",()=>{if(selecting){selecting=null;selectionBox.classList.add("hidden");}});
   // Window interaction handlers are attached to each independently managed window.
   function clock(){const d=new Date();$("#clock").innerHTML=d.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})+"<br>"+d.toLocaleDateString()}clock();setInterval(clock,30000);
-  (async()=>{try{state.db=await openDB();await loadFiles()}catch(e){state.memoryOnly=true;toast("Browser storage unavailable; files will only stay for this tab.")}openWindow("library")})();
+  (async()=>{try{state.db=await openDB();await loadFiles();await restoreWorkspacePermission()}catch(e){state.memoryOnly=true;toast("Browser storage unavailable; files will only stay for this tab.")}openWindow("library")})();
 })();
 </script>
 </body>

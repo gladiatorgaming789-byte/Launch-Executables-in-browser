@@ -59,6 +59,30 @@ int lb_wim_get_image_count(void)
 }
 
 EMSCRIPTEN_KEEPALIVE
+const char *lb_wim_get_image_name(int index)
+{
+	return source_wim ? wimlib_get_image_name(source_wim, index) : NULL;
+}
+
+EMSCRIPTEN_KEEPALIVE
+const char *lb_wim_get_image_edition(int index)
+{
+	return source_wim ? wimlib_get_image_property(source_wim, index, "EDITIONID") : NULL;
+}
+
+EMSCRIPTEN_KEEPALIVE
+const char *lb_wim_get_image_description(int index)
+{
+	return source_wim ? wimlib_get_image_description(source_wim, index) : NULL;
+}
+
+EMSCRIPTEN_KEEPALIVE
+const char *lb_wim_get_image_architecture(int index)
+{
+	return source_wim ? wimlib_get_image_property(source_wim, index, "ARCH") : NULL;
+}
+
+EMSCRIPTEN_KEEPALIVE
 int lb_wim_export_selected(const uint32_t *indices, uint32_t count)
 {
 	WIMStruct *destination = NULL;

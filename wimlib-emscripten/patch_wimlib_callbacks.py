@@ -27,7 +27,7 @@ header = p.read_text()
 anchor = header.rfind("wimlib_open_wim_with_progress(")
 if anchor < 0:
     raise SystemExit("callback open declaration: upstream prototype not found")
-line_start = header.rfind("\\n", 0, anchor) + 1
+line_start = header.rfind("\n", 0, anchor) + 1
 callback_decl = """/**
  * Open a WIM using random-access callbacks instead of a native file.
  * @p size is the exact source size.  @p callbacks->read_at is required;

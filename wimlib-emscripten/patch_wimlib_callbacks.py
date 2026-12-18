@@ -42,9 +42,17 @@ struct wimlib_io_callbacks {
 
 once("include/wimlib.h",
 '''WIMLIBAPI int
-wimlib_open_wim(const wimlib_tchar *wimfile, int open_flags, WIMStruct **wim_ret);''',
+wimlib_open_wim_with_progress(const wimlib_tchar *wim_file,
+                              int open_flags,
+                              WIMStruct **wim_ret,
+                              wimlib_progress_func_t progfunc,
+                              void *progctx);''',
 '''WIMLIBAPI int
-wimlib_open_wim(const wimlib_tchar *wimfile, int open_flags, WIMStruct **wim_ret);
+wimlib_open_wim_with_progress(const wimlib_tchar *wim_file,
+                              int open_flags,
+                              WIMStruct **wim_ret,
+                              wimlib_progress_func_t progfunc,
+                              void *progctx);
 
 /**
  * Open a WIM using random-access callbacks instead of a native file.

@@ -42,7 +42,7 @@ jobs:
           for source in src/file_io.c src/wim.c src/write.c src/xml.c; do
             emcc -c "/tmp/wimlib/$source" \
               -I/tmp/wimlib/include -I/tmp/wimlib/src \
-              -D_FILE_OFFSET_BITS=64 -DPACKAGE_VERSION=\\"1.14.5\\" -O2 \
+              -D_FILE_OFFSET_BITS=64 -DPACKAGE_VERSION='"1.14.5"' -O2 \
               -o "/tmp/$(basename "$source" .c).o"
           done
       - name: Compile LaunchBox WIM API wrapper

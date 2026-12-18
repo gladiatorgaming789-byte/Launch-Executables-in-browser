@@ -200,10 +200,10 @@ once("src/write.c",
 # Callback output must be closed even on failure; report close errors if the
 # main operation otherwise succeeded.
 once("src/write.c",
-'''\tout_cleanup:
+'''out_cleanup:
 \t(void)close_wim_writable(wim, write_flags);
 \treturn ret;''',
-'''\tout_cleanup:
+'''out_cleanup:
 \t{
 \t\tint close_ret = close_wim_writable(wim, write_flags);
 \t\tif (!ret && close_ret)

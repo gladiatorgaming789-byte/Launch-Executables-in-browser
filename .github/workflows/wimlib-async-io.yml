@@ -1,4 +1,4 @@
-name: WIM async I/O prototype
+name: WIM callback I/O integration
 
 on:
   push:
@@ -43,12 +43,17 @@ jobs:
           patch --dry-run -p1 -d /tmp/wimlib < wimlib-emscripten/wimlib-callback-io.patch
           patch -p1 -d /tmp/wimlib < wimlib-emscripten/wimlib-callback-io.patch
 
-      - name: Compile patched wimlib file I/O layer
+      - name: Apply checked public callback API integration
+        run: python3 wimlib-emscripten/patch_wimlib_callbacks.py /tmp/wimlib
+
+      - name: Compile all callback-modified wimlib translation units
         run: |
-          emcc -c /tmp/wimlib/src/file_io.c \
-            -I/tmp/wimlib/include -I/tmp/wimlib/src \
-            -D_FILE_OFFSET_BITS=64 -O2 \
-            -o /tmp/wimlib-file-io.o
+          for source in src/file_io.c src/wim.c src/write.c; do
+            emcc -c "/tmp/wimlib/$source" \
+              -I/tmp/wimlib/include -I/tmp/wimlib/src \
+              -D_FILE_OFFSET_BITS=64 -O2 \
+              -o "/tmp/$(basename "$source" .c).o"
+          done
 
       - name: Test browser bridge adapter
         run: node wimlib-emscripten/launchbox_wim_io_test.js

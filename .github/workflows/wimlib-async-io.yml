@@ -55,6 +55,12 @@ jobs:
               -o "/tmp/$(basename "$source" .c).o"
           done
 
+      - name: Compile LaunchBox WIM API wrapper
+        run: |
+          emcc -c wimlib-emscripten/launchbox_wimlib_api.c \
+            -I wimlib-emscripten -I /tmp/wimlib/include -I /tmp/wimlib/src \
+            -D_FILE_OFFSET_BITS=64 -O2 -o /tmp/launchbox_wimlib_api.o
+
       - name: Build patched wimlib and run public callback API integration test
         run: |
           cd /tmp/wimlib

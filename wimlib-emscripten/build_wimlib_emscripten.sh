@@ -13,7 +13,7 @@ fi
 git -C "$WORK" fetch --depth=1 origin "$PINNED_REV"
 git -C "$WORK" checkout --detach "$PINNED_REV"
 
-"$WORK/bootstrap"
+(cd "$WORK" && ./bootstrap)
 patch --dry-run -p1 -d "$WORK" < "$ROOT/wimlib-emscripten/wimlib-callback-io.patch"
 patch -p1 -d "$WORK" < "$ROOT/wimlib-emscripten/wimlib-callback-io.patch"
 python3 "$ROOT/wimlib-emscripten/patch_wimlib_callbacks.py" "$WORK"

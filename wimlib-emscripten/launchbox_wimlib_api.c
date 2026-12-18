@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <emscripten.h>
@@ -29,15 +30,20 @@ static const struct wimlib_io_callbacks output_callbacks = {
 };
 
 EMSCRIPTEN_KEEPALIVE
-int lb_wim_open_source(uint64_t size)
+int lb_wim_open_source(double source_size)
 {
 	int ret;
+	uint64_t size;
+	/* JS Number can represent file offsets exactly only through 2^53 - 1. */
+	if (!isfinite(source_size) || source_size <= 0 ||
+	    source_size > 9007199254740991.0 ||
+	    floor(source_size) != source_size)
+		return WIMLIB_ERR_INVALID_PARAM;
+	size = (uint64_t)source_size;
 	if (source_wim) {
 		wimlib_free(source_wim);
 		source_wim = NULL;
 	}
-	if (!size || size > INT64_MAX)
-		return WIMLIB_ERR_INVALID_PARAM;
 	ret = wimlib_open_wim_from_callbacks(&source_callbacks, NULL, size, 0,
 					     &source_wim);
 	return ret;

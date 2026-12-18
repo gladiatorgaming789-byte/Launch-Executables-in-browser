@@ -661,7 +661,18 @@ html{height:100%;-webkit-text-size-adjust:100%;text-size-adjust:100%}
     modulePromise=(async()=>{
       if(!workspaceHandle||typeof workspaceHandle.getDirectoryHandle!=="function")
         throw new Error("Connect the LaunchBox workspace folder first.");
-      const runtimeDir=await workspaceHandle.getDirectoryHandle("wimlib-runtime");
+      let runtimeDir,manifest=null;
+      try{
+        const manifestHandle=await workspaceHandle.getFileHandle("wimlib-runtime.json");
+        manifest=JSON.parse(await (await manifestHandle.getFile()).text());
+        if(!manifest||manifest.version!==1||typeof manifest.directory!=="string"||
+           !/^wimlib-runtime-[a-z0-9-]{8,80}$/.test(manifest.directory))
+          throw new Error("The installed WIM runtime manifest is invalid. Reinstall the runtime files.");
+        runtimeDir=await workspaceHandle.getDirectoryHandle(manifest.directory);
+      }catch(error){
+        if(error&&error.name==="NotFoundError")runtimeDir=await workspaceHandle.getDirectoryHandle("wimlib-runtime");
+        else throw error;
+      }
       const jsHandle=await runtimeDir.getFileHandle("wimlib-runtime.js");
       const wasmHandle=await runtimeDir.getFileHandle("wimlib-runtime.wasm");
       const jsFile=await jsHandle.getFile(),wasmFile=await wasmHandle.getFile();
@@ -671,8 +682,15 @@ html{height:100%;-webkit-text-size-adjust:100%;text-size-adjust:100%}
         throw new Error("wimlib-runtime.wasm is empty or exceeds the 256 MiB safety limit.");
       const wasmBinary=new Uint8Array(await wasmFile.arrayBuffer());
       const source=await jsFile.text();
-      if(!source.includes("createLaunchBoxWimModule"))
-        throw new Error("The selected WIM runtime JavaScript is not the expected LaunchBox build.");
+      if(!source.includes("createLaunchBoxWimModule")||!source.includes("lb_wim_open_source")||
+         !source.includes("lb_wim_export_selected"))
+        throw new Error("The selected WIM runtime JavaScript is not the expected LaunchBox callback-API build.");
+      const wasmHeader=new Uint8Array(await wasmFile.slice(0,8).arrayBuffer());
+      if(wasmHeader.length!==8||wasmHeader[0]!==0||wasmHeader[1]!==97||
+         wasmHeader[2]!==115||wasmHeader[3]!==109)
+        throw new Error("The selected WIM runtime WebAssembly file has an invalid header.");
+      if(manifest&&(manifest.jsSize!==jsFile.size||manifest.wasmSize!==wasmFile.size))
+        throw new Error("The installed WIM runtime files do not match their manifest. Reinstall both files.");
       if(typeof root.createLaunchBoxWimModule!=="function"){
         const url=URL.createObjectURL(new Blob([source],{type:"text/javascript"}));
         try{
@@ -780,7 +798,7 @@ html{height:100%;-webkit-text-size-adjust:100%;text-size-adjust:100%}
     }
   }
 
-  root.LaunchBoxWimExport=Object.freeze({createSession});
+  root.LaunchBoxWimExport=Object.freeze({createSession,resetRuntime(){modulePromise=null;}});
 })(typeof globalThis!=="undefined"?globalThis:self);
 
 
@@ -2717,6 +2735,82 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     const id=String(edition||"").trim().toUpperCase();
     return ({CORE:"Windows 11 Home",EDUCATION:"Windows 11 Education",PROFESSIONAL:"Windows 11 Pro"})[id]||"";
   }
+  async function writeWimRuntimeBlob(handle,blob,label){
+    const writable=await handle.createWritable({keepExistingData:false});
+    let reader=null,offset=0,closed=false;
+    try{
+      if(typeof blob.stream==="function"){
+        reader=blob.stream().getReader();
+        while(true){
+          const part=await reader.read();
+          if(part.done)break;
+          if(!(part.value instanceof Uint8Array))throw new Error(label+" returned an invalid data chunk.");
+          for(let start=0;start<part.value.byteLength;start+=8*1024*1024){
+            const chunk=part.value.subarray(start,Math.min(part.value.byteLength,start+8*1024*1024));
+            await writable.write({type:"write",position:offset,data:chunk});
+            offset+=chunk.byteLength;
+          }
+        }
+      }else{
+        for(let start=0;start<blob.size;start+=8*1024*1024){
+          const chunk=new Uint8Array(await blob.slice(start,Math.min(blob.size,start+8*1024*1024)).arrayBuffer());
+          await writable.write({type:"write",position:offset,data:chunk});
+          offset+=chunk.byteLength;
+        }
+      }
+      if(offset!==blob.size)throw new Error(label+" was copied incompletely ("+offset+" / "+blob.size+" bytes).");
+      await writable.close();closed=true;
+    }catch(error){
+      if(reader)try{await reader.cancel(error);}catch(_){}
+      if(!closed)try{await writable.abort(error);}catch(_){}
+      throw error;
+    }
+  }
+  async function installWimRuntimeFiles(fileList){
+    const files=Array.from(fileList||[]),jsFiles=files.filter(file=>file.name==="wimlib-runtime.js"),
+      wasmFiles=files.filter(file=>file.name==="wimlib-runtime.wasm");
+    const status=$("#wimRuntimeInstallStatus"),button=$("#wimRuntimeInstall");
+    if(!state.workspaceHandle)throw new Error("Choose the LaunchBox workspace folder first.");
+    if(await workspacePermission(state.workspaceHandle,false)!=="granted")
+      throw new Error("Reconnect the LaunchBox workspace and grant read/write permission first.");
+    if(files.length!==2||jsFiles.length!==1||wasmFiles.length!==1)
+      throw new Error("Select exactly wimlib-runtime.js and wimlib-runtime.wasm from the extracted launchbox-wimlib-runtime artifact.");
+    const jsFile=jsFiles[0],wasmFile=wasmFiles[0];
+    if(!jsFile.size||jsFile.size>32*1024*1024)throw new Error("wimlib-runtime.js must be between 1 byte and 32 MiB.");
+    if(!wasmFile.size||wasmFile.size>256*1024*1024)throw new Error("wimlib-runtime.wasm must be between 1 byte and 256 MiB.");
+    const jsSource=await jsFile.text();
+    if(!jsSource.includes("createLaunchBoxWimModule")||!jsSource.includes("lb_wim_open_source")||
+       !jsSource.includes("lb_wim_export_selected"))
+      throw new Error("The JavaScript file is not a LaunchBox callback-enabled wimlib runtime.");
+    const wasmHeader=new Uint8Array(await wasmFile.slice(0,8).arrayBuffer());
+    if(wasmHeader.length!==8||wasmHeader[0]!==0||wasmHeader[1]!==97||
+       wasmHeader[2]!==115||wasmHeader[3]!==109)
+      throw new Error("The WebAssembly file does not have a valid WASM header.");
+    const suffix=Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,10);
+    const directory="wimlib-runtime-"+suffix;
+    let runtimeDir=null;
+    if(button)button.disabled=true;
+    if(status)status.textContent="Installing runtime files…";
+    try{
+      runtimeDir=await state.workspaceHandle.getDirectoryHandle(directory,{create:true});
+      await writeWimRuntimeBlob(await runtimeDir.getFileHandle("wimlib-runtime.js",{create:true}),jsFile,"JavaScript runtime");
+      if(status)status.textContent="JavaScript installed · copying WebAssembly…";
+      await writeWimRuntimeBlob(await runtimeDir.getFileHandle("wimlib-runtime.wasm",{create:true}),wasmFile,"WebAssembly runtime");
+      const manifest={version:1,directory,jsSize:jsFile.size,wasmSize:wasmFile.size};
+      const manifestHandle=await state.workspaceHandle.getFileHandle("wimlib-runtime.json",{create:true});
+      const manifestStream=await manifestHandle.createWritable({keepExistingData:false});
+      try{await manifestStream.write(JSON.stringify(manifest));await manifestStream.close();}
+      catch(error){try{await manifestStream.abort(error);}catch(_){}throw error;}
+      window.LaunchBoxWimExport?.resetRuntime();
+      if(status)status.textContent="Installed · "+fmtSize(jsFile.size+wasmFile.size);
+      toast("WIM runtime installed in the LaunchBox workspace.");
+      return manifest;
+    }catch(error){
+      if(runtimeDir)try{await state.workspaceHandle.removeEntry(directory,{recursive:true});}catch(_){}
+      if(status)status.textContent="Install failed · "+(error.message||String(error));
+      throw error;
+    }finally{if(button)button.disabled=!state.workspaceHandle||state.workspacePermission!=="granted";}
+  }
   async function createWimOutputHandle(){
     if(!state.workspaceHandle)throw new Error("Connect the LaunchBox workspace folder before exporting.");
     const permission=await workspacePermission(state.workspaceHandle,false);
@@ -3083,6 +3177,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     if(!status)return;
     if(!("showDirectoryPicker" in window)){status.textContent="Folder access unsupported";hint.textContent="This browser does not provide the File System Access API.";button.textContent="Unavailable";button.disabled=true;return;}
     button.disabled=false;button.textContent=state.workspaceHandle?"Reconnect / change folder":"Choose LaunchBox folder";
+    const runtimeInstall=$("#wimRuntimeInstall");if(runtimeInstall)runtimeInstall.disabled=!state.workspaceHandle||state.workspacePermission!=="granted";
     if(!state.workspaceHandle){status.textContent="Not connected";hint.textContent="Choose the folder containing LaunchBox once. The browser cannot automatically expose the folder containing index.html.";return;}
     status.textContent=state.workspacePermission==="granted"?"Connected · read/write":state.workspacePermission==="denied"?"Permission denied":"Saved · permission needed";
     hint.textContent=state.workspacePermission==="granted"?"Folder handle saved. Access will be checked again when LaunchBox opens.":"A saved folder is available; read/write permission must be restored by a user action.";
@@ -3217,11 +3312,19 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
   }
   function renderCompat(){
     const counts={wasm:state.files.filter(f=>f.info.status==="inspectable").length,windows:state.files.filter(f=>/Windows/.test(f.info.platform)).length,linux:state.files.filter(f=>/Linux/.test(f.info.platform)).length,mac:state.files.filter(f=>/macOS/.test(f.info.platform)).length};
-    $("#windowBody").innerHTML=`<div class="card"><h3>What can this website run?</h3><p class="muted" style="margin:0">A website opened from disk runs inside a browser sandbox. It cannot ask the operating system to execute arbitrary local programs. This is a browser security boundary, not a LaunchBox limitation.</p></div><div class="section-title">Detected in your library</div><div class="grid2"><div class="card"><h3>🌐 WebAssembly</h3><div style="font-size:25px">${counts.wasm}</div><p class="muted tiny">Potentially browser-runnable modules. Each module still needs a compatible runtime and interface.</p></div><div class="card"><h3>🪟 Windows</h3><div style="font-size:25px">${counts.windows}</div><p class="muted tiny">PE / MZ executables cannot run natively in browser, Linux, or macOS.</p></div><div class="card"><h3>🐧 Linux</h3><div style="font-size:25px">${counts.linux}</div><p class="muted tiny">ELF binaries require a Linux environment or a compatible emulator.</p></div><div class="card"><h3>🍎 macOS</h3><div style="font-size:25px">${counts.mac}</div><p class="muted tiny">Mach-O binaries require macOS or a compatible emulation environment.</p></div></div><div class="section-title">Runtime roadmap</div><div class="file-list"><div class="file-row"><span class="file-icon">🌐</span><div class="file-main"><strong>WebAssembly / WASI Preview 1</strong><small>Command-line modules with console, clock, random, and restricted virtual /work file access.</small></div><span class="pill good">Browser capable</span></div><div class="file-row"><span class="file-icon">🕹️</span><div class="file-main"><strong>DOS programs</strong><small>DOSBox WebAssembly runtimes require worker and binary loading that mainstream browsers block from file:// pages. Supporting DOS requires relaxing the no-server constraint or a specially embedded runtime.</small></div><span class="pill warn">Planned</span></div><div class="file-row"><span class="file-icon">🪟</span><div class="file-main"><strong>Modern Windows programs</strong><small>Would require a substantial browser-based OS/CPU compatibility layer; not universal.</small></div><span class="pill warn">Research</span></div></div><div class="section-title">Workspace folder access</div><div class="card"><h3>📁 LaunchBox workspace</h3><p class="muted tiny">Connect the LaunchBox folder once. Place the generated wimlib-runtime folder (containing wimlib-runtime.js and wimlib-runtime.wasm) inside it; the browser loads both through the saved folder handle without fetch or a server. Exported WIM files are written separately into this workspace.</p><div class="toolbar"><button class="primary" id="workspaceFolderConnect">Choose LaunchBox folder</button><span class="pill warn" id="workspaceFolderStatus">Not connected</span></div><div class="muted tiny" id="workspaceAccessHint" aria-live="polite">Folder access has not been configured.</div></div><div class="section-title">Windows installation media</div><div class="card"><h3>💿 ISO-backed Windows files</h3><p class="muted tiny">Open a Windows ISO locally. LaunchBox reads its ISO 9660/Joliet directory directly from the selected file without extracting the image. Large files such as install.wim are kept as range-readable data; WIM header inspection and selected-image export are supported for standalone .wim files when the local wimlib runtime is installed in the workspace. ESD solid-resource and split-WIM export are not supported.</p><div class="toolbar"><button class="primary" id="windowsIsoChoose">Open Windows ISO</button><button id="windowsIsoTests">Run ISO reader tests</button><span class="pill warn" id="windowsIsoStatus">No image loaded</span></div><input id="windowsIsoPicker" type="file" accept=".iso,application/x-iso9660-image" hidden><div id="windowsIsoBrowser" class="card" style="display:none;margin-top:10px"><div class="toolbar"><button id="windowsIsoUp">↑ Up</button><strong id="windowsIsoPath" style="min-width:0;overflow-wrap:anywhere">/</strong><span class="spacer"></span><span class="muted tiny" id="windowsIsoVolume"></span></div><div id="windowsIsoEntries" class="file-list"></div></div><div id="windowsIsoTestOutput" class="terminal-status" style="margin-top:8px" aria-live="polite">ISO reader tests have not run.</div></div><div class="section-title">x86 interpreter development</div><div class="card"><h3>🧠 32-bit x86 CPU foundation</h3><p class="muted tiny">The x86 interpreter and PE32 image-mapping foundation run inside a disposable Web Worker. Checks use synthetic fixtures; they do not execute imported Windows EXE files.</p><div class="toolbar"><button class="primary" id="x86TestRun">🧪 Run x86 CPU self-tests</button><span class="pill warn">Development harness</span></div><div id="x86TestSummary" class="terminal-status">Not tested in this session.</div><div class="terminal" style="margin-top:10px"><div class="terminal-head">x86 interpreter test output</div><pre id="x86TestOutput">Run the self-tests to check registers, arithmetic, flags, stack operations, branches, calls, returns, PE headers/sections, base relocations, and guest stack layout.</pre></div></div><div class="section-title">Your files</div><button id="backLibrary">Open library (${state.files.length})</button>`;
+    $("#windowBody").innerHTML=`<div class="card"><h3>What can this website run?</h3><p class="muted" style="margin:0">A website opened from disk runs inside a browser sandbox. It cannot ask the operating system to execute arbitrary local programs. This is a browser security boundary, not a LaunchBox limitation.</p></div><div class="section-title">Detected in your library</div><div class="grid2"><div class="card"><h3>🌐 WebAssembly</h3><div style="font-size:25px">${counts.wasm}</div><p class="muted tiny">Potentially browser-runnable modules. Each module still needs a compatible runtime and interface.</p></div><div class="card"><h3>🪟 Windows</h3><div style="font-size:25px">${counts.windows}</div><p class="muted tiny">PE / MZ executables cannot run natively in browser, Linux, or macOS.</p></div><div class="card"><h3>🐧 Linux</h3><div style="font-size:25px">${counts.linux}</div><p class="muted tiny">ELF binaries require a Linux environment or a compatible emulator.</p></div><div class="card"><h3>🍎 macOS</h3><div style="font-size:25px">${counts.mac}</div><p class="muted tiny">Mach-O binaries require macOS or a compatible emulation environment.</p></div></div><div class="section-title">Runtime roadmap</div><div class="file-list"><div class="file-row"><span class="file-icon">🌐</span><div class="file-main"><strong>WebAssembly / WASI Preview 1</strong><small>Command-line modules with console, clock, random, and restricted virtual /work file access.</small></div><span class="pill good">Browser capable</span></div><div class="file-row"><span class="file-icon">🕹️</span><div class="file-main"><strong>DOS programs</strong><small>DOSBox WebAssembly runtimes require worker and binary loading that mainstream browsers block from file:// pages. Supporting DOS requires relaxing the no-server constraint or a specially embedded runtime.</small></div><span class="pill warn">Planned</span></div><div class="file-row"><span class="file-icon">🪟</span><div class="file-main"><strong>Modern Windows programs</strong><small>Would require a substantial browser-based OS/CPU compatibility layer; not universal.</small></div><span class="pill warn">Research</span></div></div><div class="section-title">Workspace folder access</div><div class="card"><h3>📁 LaunchBox workspace</h3><p class="muted tiny">Connect the LaunchBox folder once. Install the callback-enabled wimlib runtime here so LaunchBox can open install.wim directly from the selected ISO and write a separate reduced WIM. No server or full source-WIM copy is needed.</p><div class="toolbar"><button class="primary" id="workspaceFolderConnect">Choose LaunchBox folder</button><span class="pill warn" id="workspaceFolderStatus">Not connected</span></div><div class="muted tiny" id="workspaceAccessHint" aria-live="polite">Folder access has not been configured.</div><div class="toolbar" style="margin-top:10px"><button id="wimRuntimeInstall" disabled>Install wimlib runtime files</button><span class="muted tiny" id="wimRuntimeInstallStatus">Connect the workspace first.</span></div><input id="wimRuntimePicker" type="file" accept=".js,.wasm" multiple hidden><p class="tiny muted" style="margin:8px 0 0">Get the <a href="https://github.com/gladiatorgaming789-byte/Launch-Executables-in-browser/actions/workflows/wimlib-async-io.yml" target="_blank" rel="noopener">launchbox-wimlib-runtime build artifact</a>, extract it, then select both runtime files above.</p></div><div class="section-title">Windows installation media</div><div class="card"><h3>💿 ISO-backed Windows files</h3><p class="muted tiny">Open a Windows ISO locally. LaunchBox reads its ISO 9660/Joliet directory directly from the selected file without extracting the image. Large files such as install.wim are kept as range-readable data; WIM header inspection and selected-image export are supported for standalone .wim files when the local wimlib runtime is installed in the workspace. ESD solid-resource and split-WIM export are not supported.</p><div class="toolbar"><button class="primary" id="windowsIsoChoose">Open Windows ISO</button><button id="windowsIsoTests">Run ISO reader tests</button><span class="pill warn" id="windowsIsoStatus">No image loaded</span></div><input id="windowsIsoPicker" type="file" accept=".iso,application/x-iso9660-image" hidden><div id="windowsIsoBrowser" class="card" style="display:none;margin-top:10px"><div class="toolbar"><button id="windowsIsoUp">↑ Up</button><strong id="windowsIsoPath" style="min-width:0;overflow-wrap:anywhere">/</strong><span class="spacer"></span><span class="muted tiny" id="windowsIsoVolume"></span></div><div id="windowsIsoEntries" class="file-list"></div></div><div id="windowsIsoTestOutput" class="terminal-status" style="margin-top:8px" aria-live="polite">ISO reader tests have not run.</div></div><div class="section-title">x86 interpreter development</div><div class="card"><h3>🧠 32-bit x86 CPU foundation</h3><p class="muted tiny">The x86 interpreter and PE32 image-mapping foundation run inside a disposable Web Worker. Checks use synthetic fixtures; they do not execute imported Windows EXE files.</p><div class="toolbar"><button class="primary" id="x86TestRun">🧪 Run x86 CPU self-tests</button><span class="pill warn">Development harness</span></div><div id="x86TestSummary" class="terminal-status">Not tested in this session.</div><div class="terminal" style="margin-top:10px"><div class="terminal-head">x86 interpreter test output</div><pre id="x86TestOutput">Run the self-tests to check registers, arithmetic, flags, stack operations, branches, calls, returns, PE headers/sections, base relocations, and guest stack layout.</pre></div></div><div class="section-title">Your files</div><button id="backLibrary">Open library (${state.files.length})</button>`;
     $("#backLibrary").onclick=()=>openWindow("library");
     $("#x86TestRun").onclick=runX86SelfTests;
     $("#workspaceFolderConnect").onclick=connectWorkspaceFolder;
+    $("#wimRuntimeInstall").onclick=()=>$("#wimRuntimePicker").click();
+    $("#wimRuntimePicker").onchange=async e=>{
+      const files=e.target.files;
+      if(files&&files.length)try{await installWimRuntimeFiles(files);}
+      catch(error){$("#wimRuntimeInstallStatus").textContent="Install failed · "+(error.message||String(error));}
+      e.target.value="";
+    };
     updateWorkspaceStatus();
+    $("#wimRuntimeInstall").disabled=!state.workspaceHandle||state.workspacePermission!=="granted";
     $("#windowsIsoChoose").onclick=()=>$("#windowsIsoPicker").click();
     $("#windowsIsoPicker").onchange=async e=>{const file=e.target.files&&e.target.files[0];if(file)await openWindowsIso(file);e.target.value="";};
     $("#windowsIsoUp").onclick=()=>{const parts=windowsIsoPath.split("/").filter(Boolean);parts.pop();renderWindowsIsoDirectory(parts.join("/"));};

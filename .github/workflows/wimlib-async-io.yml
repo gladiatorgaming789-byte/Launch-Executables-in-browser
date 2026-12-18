@@ -1,0 +1,52 @@
+name: WIM async I/O prototype
+
+on:
+  push:
+    branches: [feature/iso-backed-windows-runtime]
+    paths:
+      - "wimlib-emscripten/**"
+      - ".github/workflows/wimlib-async-io.yml"
+  pull_request:
+    paths:
+      - "wimlib-emscripten/**"
+      - ".github/workflows/wimlib-async-io.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wimlib-async-io-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  async-io-smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 4.0.12
+
+      - name: Compile Asyncify I/O adapter
+        run: |
+          emcc wimlib-emscripten/async_io.c wimlib-emscripten/async_io_test.c \
+            -O2 -I wimlib-emscripten \
+            -sASYNCIFY \
+            -sEXIT_RUNTIME=1 \
+            -sASSERTIONS=2 \
+            -sENVIRONMENT=node \
+            -o wimlib-emscripten/async_io_test.js
+
+      - name: Run asynchronous random-access tests
+        run: |
+          node --require ./wimlib-emscripten/async_io_test_host.js \
+            ./wimlib-emscripten/async_io_test.js

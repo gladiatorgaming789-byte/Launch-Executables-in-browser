@@ -36,6 +36,9 @@ jobs:
         with:
           version: 4.0.12
 
+      - name: Test browser bridge adapter
+        run: node wimlib-emscripten/launchbox_wim_io_test.js
+
       - name: Compile Asyncify I/O adapter
         run: |
           emcc wimlib-emscripten/async_io.c wimlib-emscripten/async_io_test.c \

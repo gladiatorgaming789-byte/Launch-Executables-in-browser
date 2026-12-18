@@ -36,6 +36,13 @@ jobs:
         with:
           version: 4.0.12
 
+      - name: Validate wimlib callback I/O patch
+        run: |
+          git clone --filter=blob:none https://github.com/ebiggers/wimlib.git /tmp/wimlib
+          git -C /tmp/wimlib checkout cd5e231c348c255ae5088873b5a66ee0eb96fa07
+          patch --dry-run -p1 -d /tmp/wimlib < wimlib-emscripten/wimlib-callback-io.patch
+          patch -p1 -d /tmp/wimlib < wimlib-emscripten/wimlib-callback-io.patch
+
       - name: Test browser bridge adapter
         run: node wimlib-emscripten/launchbox_wim_io_test.js
 

@@ -13,6 +13,8 @@
  * close the shared JS bridge before the destination WIM has been written.
  */
 static WIMStruct *source_wim;
+static uint32_t source_image_count;
+#define LB_WIM_ERR_NO_SOURCE (-2147483647)
 
 static const struct wimlib_io_callbacks source_callbacks = {
 	.read_at = launchbox_wim_callback_read_at,
@@ -35,6 +37,7 @@ int lb_wim_open_source(double source_size)
 {
 	int ret;
 	uint64_t size;
+	WIMStruct *opened = NULL;
 	/* JS Number can represent file offsets exactly only through 2^53 - 1. */
 	if (!isfinite(source_size) || source_size <= 0 ||
 	    source_size > 9007199254740991.0 ||
@@ -45,27 +48,32 @@ int lb_wim_open_source(double source_size)
 		wimlib_free(source_wim);
 		source_wim = NULL;
 	}
+	source_image_count = 0;
 	ret = wimlib_open_wim_from_callbacks(&source_callbacks, NULL, size, 0,
-					     &source_wim);
-	return ret;
+					     &opened);
+	if (ret)
+		return ret;
+	if (!opened)
+		return WIMLIB_ERR_INVALID_PARAM;
+	source_wim = opened;
+	source_image_count = source_wim->hdr.image_count;
+	return 0;
 }
 
 EMSCRIPTEN_KEEPALIVE
 int lb_wim_get_image_count(void)
 {
-	uint32_t image_count;
 	if (!source_wim)
-		return -1;
-
-	/*
-	 * The header count is validated against the XML/metadata during open.
-	 * Read it directly rather than using the public metadata accessor, whose
-	 * native-file assumptions are unnecessary for this callback-backed WIM.
-	 */
-	image_count = source_wim->hdr.image_count;
-	if (image_count > INT32_MAX)
+		return LB_WIM_ERR_NO_SOURCE;
+	if (source_image_count > INT32_MAX)
 		return -WIMLIB_ERR_INVALID_PARAM;
-	return (int)image_count;
+	return (int)source_image_count;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int lb_wim_has_source(void)
+{
+	return source_wim != NULL;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -149,5 +157,6 @@ int lb_wim_close_source(void)
 		wimlib_free(source_wim);
 		source_wim = NULL;
 	}
+	source_image_count = 0;
 	return 0;
 }

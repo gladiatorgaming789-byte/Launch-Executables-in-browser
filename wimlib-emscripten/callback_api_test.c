@@ -152,7 +152,9 @@ main(void)
 	}
 	memset(&info, 0, sizeof(info));
 	ret = wimlib_get_wim_info(opened, &info);
-	if (ret || info.image_count != 1 ||\n\t    strcmp(wimlib_get_image_name(opened, 1),\n\t\t   "Callback round-trip fixture") != 0) {
+	if (ret || info.image_count != 1 ||
+	    strcmp(wimlib_get_image_name(opened, 1),
+		   "Callback round-trip fixture") != 0) {
 		fprintf(stderr, "reopened callback WIM metadata is invalid: %d\n", ret);
 		wimlib_free(opened);
 		free(output.data);

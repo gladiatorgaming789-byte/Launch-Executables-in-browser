@@ -49,6 +49,21 @@ int main(void)
   if (launchbox_wim_io_flush() != 0)
     return fail("flush");
 
-  puts("PASS: Asyncify random-access I/O above 4 GiB");
+  /* The wimlib filedes callback ABI is 0 on success, not a byte count. */
+  if (launchbox_wim_callback_read_at(NULL, high_offset, output,
+                                     sizeof(output)) != 0)
+    return fail("wimlib callback read adapter");
+  if (launchbox_wim_callback_write_at(NULL, high_offset + 8192, output,
+                                      sizeof(output)) != 0)
+    return fail("wimlib callback write adapter");
+  if (launchbox_wim_callback_flush(NULL) != 0)
+    return fail("wimlib callback flush adapter");
+  if (launchbox_wim_callback_truncate(NULL,
+          high_offset + 8192 + sizeof(output)) != 0)
+    return fail("wimlib callback truncate adapter");
+  if (launchbox_wim_callback_close(NULL) != 0)
+    return fail("wimlib callback close adapter");
+
+  puts("PASS: Asyncify random-access I/O and wimlib callback ABI above 4 GiB");
   return 0;
 }

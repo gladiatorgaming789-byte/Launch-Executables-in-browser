@@ -24,6 +24,23 @@
     throw new TypeError("Storage reads must return an ArrayBuffer or byte view.");
   }
 
+  function createIsoWimSource(isoReader, entry) {
+    if (!isoReader || typeof isoReader.readRange !== "function")
+      throw new TypeError("A Windows ISO reader with readRange() is required.");
+    if (!entry || entry.directory || !Number.isSafeInteger(entry.size) || entry.size < 0)
+      throw new TypeError("A valid non-directory ISO entry is required.");
+    return Object.freeze({
+      size: entry.size,
+      readAt(offset, length) {
+        integer(offset, "ISO WIM read offset");
+        integer(length, "ISO WIM read length");
+        if (offset > entry.size || length > entry.size - offset)
+          throw new RangeError("WIM read is outside the ISO entry.");
+        return isoReader.readRange(entry, offset, length);
+      }
+    });
+  }
+
   function createWimStorageBridge(options) {
     if (!options || !options.source || typeof options.source.readAt !== "function")
       throw new TypeError("A source with an asynchronous readAt(offset, length) method is required.");
@@ -236,6 +253,7 @@
   }
 
   root.LaunchBoxWimStorage = Object.freeze({
+    createIsoWimSource,
     createWimStorageBridge,
     runWimStorageBridgeTests,
     DEFAULT_MAX_TRANSFER

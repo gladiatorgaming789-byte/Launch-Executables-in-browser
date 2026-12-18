@@ -1,0 +1,211 @@
+diff --git a/include/wimlib/file_io.h b/include/wimlib/file_io.h
+index 0000000..0000000 100644
+--- a/include/wimlib/file_io.h
++++ b/include/wimlib/file_io.h
+@@ -5,13 +5,31 @@
+ #include <stdbool.h>
+ #include <stddef.h>
++#include <stdint.h>
+ #include <sys/types.h>
+ 
++/*
++ * Optional random-access backend for environments where a native file
++ * descriptor is unavailable.  Each callback must complete the entire
++ * requested transfer or return nonzero.  The caller splits transfers into
++ * bounded chunks before invoking these callbacks.
++ */
++struct filedes_callbacks {
++	int (*read_at)(void *ctx, uint64_t offset, void *buf, size_t count);
++	int (*write_at)(void *ctx, uint64_t offset, const void *buf, size_t count);
++	int (*truncate)(void *ctx, uint64_t size);
++	int (*flush)(void *ctx);
++	int (*close)(void *ctx);
++};
++
+ /* Wrapper around a file descriptor that keeps track of offset (including in
+  * pipes, which don't support lseek()) and a cached flag that tells whether the
+  * file descriptor is a pipe or not.  */
+ struct filedes {
+ 	int fd;
+ 	unsigned int is_pipe : 1;
++	unsigned int is_callback : 1;
+ 	off_t offset;
++	const struct filedes_callbacks *callbacks;
++	void *callback_ctx;
+ };
+@@ -38,20 +56,42 @@ bool
+ filedes_is_seekable(struct filedes *fd);
+ 
+ static inline void filedes_init(struct filedes *fd, int raw_fd)
+ {
+ 	fd->fd = raw_fd;
+ 	fd->offset = 0;
+ 	fd->is_pipe = 0;
++	fd->is_callback = 0;
++	fd->callbacks = NULL;
++	fd->callback_ctx = NULL;
++}
++
++static inline void
++filedes_init_callbacks(struct filedes *fd,
++		       const struct filedes_callbacks *callbacks, void *ctx)
++{
++	fd->fd = -1;
++	fd->offset = 0;
++	fd->is_pipe = 0;
++	fd->is_callback = 1;
++	fd->callbacks = callbacks;
++	fd->callback_ctx = ctx;
+ }
+ 
+ static inline void filedes_invalidate(struct filedes *fd)
+ {
+ 	fd->fd = -1;
++	fd->is_pipe = 0;
++	fd->is_callback = 0;
++	fd->offset = 0;
++	fd->callbacks = NULL;
++	fd->callback_ctx = NULL;
+ }
+ 
+-#define filedes_close(f) close((f)->fd)
++int filedes_close(struct filedes *fd);
++int filedes_truncate(struct filedes *fd, off_t size);
++int filedes_flush(struct filedes *fd);
+ 
+ static inline bool
+ filedes_valid(const struct filedes *fd)
+ {
+-	return fd->fd != -1;
++	return fd->is_callback || fd->fd != -1;
+ }
+ 
+ #endif /* _WIMLIB_FILE_IO_H */
+diff --git a/src/file_io.c b/src/file_io.c
+index 0000000..0000000 100644
+--- a/src/file_io.c
++++ b/src/file_io.c
+@@ -43,6 +43,14 @@
+ int
+ full_read(struct filedes *fd, void *buf, size_t count)
+ {
++	if (fd->is_callback) {
++		int ret = full_pread(fd, buf, count, fd->offset);
++		if (!ret)
++			fd->offset += count;
++		return ret;
++	}
++
+ 	while (count) {
+ 		ssize_t ret = read(fd->fd, buf, count);
+@@ -102,6 +110,21 @@ full_pread(struct filedes *fd, void *buf, size_t count, off_t offset)
+ {
++	if (fd->is_callback) {
++		while (count) {
++			size_t chunk = count > 8u * 1024u * 1024u ?
++				       8u * 1024u * 1024u : count;
++			if (offset < 0 ||
++			    fd->callbacks->read_at(fd->callback_ctx,
++						   (uint64_t)offset, buf, chunk)) {
++				errno = EIO;
++				return WIMLIB_ERR_READ;
++			}
++			buf += chunk;
++			count -= chunk;
++			offset += chunk;
++		}
++		return 0;
++	}
++
+ 	if (fd->is_pipe)
+ 		goto is_pipe;
+@@ -151,6 +174,14 @@ full_write(struct filedes *fd, const void *buf, size_t count)
+ int
+ full_write(struct filedes *fd, const void *buf, size_t count)
+ {
++	if (fd->is_callback) {
++		int ret = full_pwrite(fd, buf, count, fd->offset);
++		if (!ret)
++			fd->offset += count;
++		return ret;
++	}
++
+ 	while (count) {
+ 		ssize_t ret = write(fd->fd, buf, count);
+@@ -185,6 +216,21 @@ full_pwrite(struct filedes *fd, const void *buf, size_t count, off_t offset)
+ int
+ full_pwrite(struct filedes *fd, const void *buf, size_t count, off_t offset)
+ {
++	if (fd->is_callback) {
++		while (count) {
++			size_t chunk = count > 8u * 1024u * 1024u ?
++				       8u * 1024u * 1024u : count;
++			if (offset < 0 ||
++			    fd->callbacks->write_at(fd->callback_ctx,
++						    (uint64_t)offset, buf, chunk)) {
++				errno = EIO;
++				return WIMLIB_ERR_WRITE;
++			}
++			buf += chunk;
++			count -= chunk;
++			offset += chunk;
++		}
++		return 0;
++	}
++
+ 	while (count) {
+ 		ssize_t ret = pwrite(fd->fd, buf, count, offset);
+@@ -203,6 +249,12 @@ off_t filedes_seek(struct filedes *fd, off_t offset)
+ {
++	if (fd->is_callback) {
++		if (offset < 0) {
++			errno = EINVAL;
++			return -1;
++		}
++		fd->offset = offset;
++		return offset;
++	}
+ 	if (fd->is_pipe) {
+ 		errno = ESPIPE;
+@@ -215,5 +267,39 @@ bool filedes_is_seekable(struct filedes *fd)
+ {
++	if (fd->is_callback)
++		return true;
+ 	return !fd->is_pipe && lseek(fd->fd, 0, SEEK_CUR) != -1;
+ }
++
++int filedes_close(struct filedes *fd)
++{
++	if (fd->is_callback) {
++		if (fd->callbacks && fd->callbacks->close)
++			return fd->callbacks->close(fd->callback_ctx);
++		return 0;
++	}
++	return close(fd->fd);
++}
++
++int filedes_truncate(struct filedes *fd, off_t size)
++{
++	if (size < 0) {
++		errno = EINVAL;
++		return -1;
++	}
++	if (fd->is_callback) {
++		if (!fd->callbacks || !fd->callbacks->truncate) {
++			errno = EINVAL;
++			return -1;
++		}
++		return fd->callbacks->truncate(fd->callback_ctx, (uint64_t)size);
++	}
++	return ftruncate(fd->fd, size);
++}
++
++int filedes_flush(struct filedes *fd)
++{
++	if (fd->is_callback) {
++		if (!fd->callbacks || !fd->callbacks->flush)
++			return 0;
++		return fd->callbacks->flush(fd->callback_ctx);
++	}
++	return fsync(fd->fd);
++}

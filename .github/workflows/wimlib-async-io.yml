@@ -43,6 +43,13 @@ jobs:
           patch --dry-run -p1 -d /tmp/wimlib < wimlib-emscripten/wimlib-callback-io.patch
           patch -p1 -d /tmp/wimlib < wimlib-emscripten/wimlib-callback-io.patch
 
+      - name: Compile patched wimlib file I/O layer
+        run: |
+          emcc -c /tmp/wimlib/src/file_io.c \
+            -I/tmp/wimlib/include -I/tmp/wimlib/src \
+            -D_FILE_OFFSET_BITS=64 -O2 \
+            -o /tmp/wimlib-file-io.o
+
       - name: Test browser bridge adapter
         run: node wimlib-emscripten/launchbox_wim_io_test.js
 

@@ -82,12 +82,17 @@
       if (writable) return;
       if (!outputHandle || typeof outputHandle.createWritable !== "function")
         throw new TypeError("A writable FileSystemFileHandle is required for output.");
-      writable = await outputHandle.createWritable({ keepExistingData: false });
-      if (!writable || typeof writable.write !== "function" ||
-          typeof writable.close !== "function" || typeof writable.abort !== "function") {
-        writable = null;
-        throw new Error("The browser did not provide a seekable writable file stream.");
+      const candidate = await outputHandle.createWritable({ keepExistingData: false });
+      if (!candidate || typeof candidate.write !== "function" ||
+          typeof candidate.close !== "function" || typeof candidate.abort !== "function" ||
+          typeof candidate.truncate !== "function") {
+        const invalid = new Error("The browser did not provide a seekable writable file stream.");
+        if (candidate && typeof candidate.abort === "function") {
+          try { await candidate.abort(invalid); } catch (_) {}
+        }
+        throw invalid;
       }
+      writable = candidate;
     }
 
     function enqueueWrite(operation) {
@@ -219,6 +224,29 @@
         };
       }
     };
+
+    const deferred = createWimStorageBridge({ source, maxTransfer: 1024 });
+    let deferredClosed = false;
+    let deferredWrites = 0;
+    let deferredAborts = 0;
+    let deferredHandle = {
+      async createWritable() {
+        return {
+          async write() { deferredWrites++; },
+          async truncate() {},
+          async close() { deferredClosed = true; },
+          async abort() { deferredAborts++; }
+        };
+      }
+    };
+    deferred.setOutputHandle(deferredHandle);
+    await deferred.writeAt(0, new Uint8Array([5, 6]));
+    let replacementRejected = false;
+    try { deferred.setOutputHandle(deferredHandle); } catch (error) { replacementRejected = /cannot be changed/i.test(error.message); }
+    assert(replacementRejected, "Output destination cannot be swapped after writing begins.");
+    await deferred.close();
+    assert(deferredWrites === 1 && deferredClosed && deferredAborts === 0,
+      "A deferred output handle is opened lazily and closed exactly once.");
 
     const bridge = createWimStorageBridge({ source, outputHandle, maxTransfer: 1024 });
     const highOffset = 4 * 1024 * 1024 * 1024 + 37;

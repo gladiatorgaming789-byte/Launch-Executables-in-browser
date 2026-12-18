@@ -4,7 +4,7 @@
 #include <string.h>
 #include <emscripten.h>
 #include "wimlib.h"
-#include "wim.h" /* Internal WIMStruct fields for callback-backed metadata access. */
+#include "wimlib/wim.h" /* Internal WIMStruct fields for callback-backed metadata access. */
 #include "async_io.h"
 
 /*

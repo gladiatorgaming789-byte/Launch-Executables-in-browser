@@ -1,0 +1,119 @@
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <emscripten.h>
+#include "wimlib.h"
+#include "async_io.h"
+
+/*
+ * A single source WIM is kept open while selected images are exported.
+ * Input close is intentionally NULL: closing the read-only source must not
+ * close the shared JS bridge before the destination WIM has been written.
+ */
+static WIMStruct *source_wim;
+
+static const struct wimlib_io_callbacks source_callbacks = {
+	.read_at = launchbox_wim_callback_read_at,
+	.write_at = NULL,
+	.truncate = NULL,
+	.flush = NULL,
+	.close = NULL
+};
+
+static const struct wimlib_io_callbacks output_callbacks = {
+	.read_at = NULL,
+	.write_at = launchbox_wim_callback_write_at,
+	.truncate = launchbox_wim_callback_truncate,
+	.flush = launchbox_wim_callback_flush,
+	.close = launchbox_wim_callback_close
+};
+
+EMSCRIPTEN_KEEPALIVE
+int lb_wim_open_source(uint64_t size)
+{
+	int ret;
+	if (source_wim) {
+		wimlib_free(source_wim);
+		source_wim = NULL;
+	}
+	if (!size || size > INT64_MAX)
+		return WIMLIB_ERR_INVALID_PARAM;
+	ret = wimlib_open_wim_from_callbacks(&source_callbacks, NULL, size, 0,
+					     &source_wim);
+	return ret;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int lb_wim_get_image_count(void)
+{
+	struct wimlib_wim_info info;
+	int ret;
+	if (!source_wim)
+		return -1;
+	ret = wimlib_get_wim_info(source_wim, &info);
+	if (ret)
+		return -ret;
+	if (info.image_count > INT32_MAX)
+		return -WIMLIB_ERR_INVALID_PARAM;
+	return (int)info.image_count;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int lb_wim_export_selected(const uint32_t *indices, uint32_t count)
+{
+	WIMStruct *destination = NULL;
+	struct wimlib_wim_info source_info;
+	int ret;
+	uint32_t i, j;
+
+	if (!source_wim || !indices || count == 0 || count > 10000)
+		return WIMLIB_ERR_INVALID_PARAM;
+
+	ret = wimlib_get_wim_info(source_wim, &source_info);
+	if (ret)
+		return ret;
+
+	for (i = 0; i < count; i++) {
+		if (indices[i] == 0 || indices[i] > source_info.image_count)
+			return WIMLIB_ERR_INVALID_IMAGE;
+		for (j = 0; j < i; j++)
+			if (indices[j] == indices[i])
+				return WIMLIB_ERR_INVALID_PARAM;
+	}
+
+	ret = wimlib_create_new_wim(
+		(enum wimlib_compression_type)source_info.compression_type,
+		&destination);
+	if (ret)
+		return ret;
+
+	for (i = 0; i < count; i++) {
+		ret = wimlib_export_image(source_wim, (int)indices[i],
+					  destination, NULL, NULL, 0);
+		if (ret)
+			goto out;
+	}
+
+	/*
+	 * Single-threaded output is mandatory: Asyncify callbacks must never be
+	 * invoked by wimlib compression worker threads.  FSYNC maps to the
+	 * browser bridge's serialized flush operation.
+	 */
+	ret = wimlib_write_to_callbacks(destination, &output_callbacks, NULL,
+					WIMLIB_ALL_IMAGES,
+					WIMLIB_WRITE_FLAG_NOT_PIPABLE |
+					WIMLIB_WRITE_FLAG_FSYNC, 1);
+out:
+	wimlib_free(destination);
+	return ret;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int lb_wim_close_source(void)
+{
+	if (source_wim) {
+		wimlib_free(source_wim);
+		source_wim = NULL;
+	}
+	return 0;
+}

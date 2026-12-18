@@ -20,14 +20,36 @@ def once(path, old, new, label):
 
 # Public, stable callback ABI.  The callbacks perform complete transfers and
 # return 0 on success.  The context and callback table must outlive the WIM.
-# Insert before the last (actual declaration) occurrence.  Upstream's
-# prototype formatting varies slightly between supported release snapshots.
+once("include/wimlib.h",
+'''#include <stdint.h>
+#include <time.h>''',
+'''#include <stdint.h>
+#include <time.h>
+
+/*
+ * Random-access I/O callbacks for browser-backed or other virtual storage.
+ * read_at/write_at must transfer the complete requested range or fail.
+ * close is called by wimlib when the corresponding WIM operation finishes.
+ */
+struct wimlib_io_callbacks {
+	int (*read_at)(void *ctx, uint64_t offset, void *buf, size_t count);
+	int (*write_at)(void *ctx, uint64_t offset, const void *buf, size_t count);
+	int (*truncate)(void *ctx, uint64_t size);
+	int (*flush)(void *ctx);
+	int (*close)(void *ctx);
+};''',
+"public callback ABI")
+
+# Insert before WIMLIBAPI's return type, not between it and the function name.
 p = ROOT / "include/wimlib.h"
 header = p.read_text()
 anchor = header.rfind("wimlib_open_wim_with_progress(")
 if anchor < 0:
     raise SystemExit("callback open declaration: upstream prototype not found")
-line_start = header.rfind("\n", 0, anchor) + 1
+api_start = header.rfind("WIMLIBAPI int", 0, anchor)
+if api_start < 0 or header[api_start:anchor].strip() != "WIMLIBAPI int":
+    raise SystemExit("callback open declaration: cannot locate prototype return type")
+line_start = header.rfind("\n", 0, api_start) + 1
 callback_decl = """/**
  * Open a WIM using random-access callbacks instead of a native file.
  * @p size is the exact source size.  @p callbacks->read_at is required;
@@ -42,8 +64,6 @@ wimlib_open_wim_from_callbacks(const struct wimlib_io_callbacks *callbacks,
 """
 header = header[:line_start] + callback_decl + header[line_start:]
 p.write_text(header)
-
-
 
 once("include/wimlib.h",
 '''wimlib_write_to_fd(WIMStruct *wim,

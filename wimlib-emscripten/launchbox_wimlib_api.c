@@ -4,6 +4,7 @@
 #include <string.h>
 #include <emscripten.h>
 #include "wimlib.h"
+#include "wim.h" /* Internal WIMStruct fields for callback-backed metadata access. */
 #include "async_io.h"
 
 /*
@@ -52,16 +53,19 @@ int lb_wim_open_source(double source_size)
 EMSCRIPTEN_KEEPALIVE
 int lb_wim_get_image_count(void)
 {
-	struct wimlib_wim_info info;
-	int ret;
+	uint32_t image_count;
 	if (!source_wim)
 		return -1;
-	ret = wimlib_get_wim_info(source_wim, &info);
-	if (ret)
-		return -ret;
-	if (info.image_count > INT32_MAX)
+
+	/*
+	 * The header count is validated against the XML/metadata during open.
+	 * Read it directly rather than using the public metadata accessor, whose
+	 * native-file assumptions are unnecessary for this callback-backed WIM.
+	 */
+	image_count = source_wim->hdr.image_count;
+	if (image_count > INT32_MAX)
 		return -WIMLIB_ERR_INVALID_PARAM;
-	return (int)info.image_count;
+	return (int)image_count;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -92,19 +96,19 @@ EMSCRIPTEN_KEEPALIVE
 int lb_wim_export_selected(const uint32_t *indices, uint32_t count)
 {
 	WIMStruct *destination = NULL;
-	struct wimlib_wim_info source_info;
+	uint32_t source_image_count;
+	enum wimlib_compression_type source_compression_type;
 	int ret;
 	uint32_t i, j;
 
 	if (!source_wim || !indices || count == 0 || count > 10000)
 		return WIMLIB_ERR_INVALID_PARAM;
 
-	ret = wimlib_get_wim_info(source_wim, &source_info);
-	if (ret)
-		return ret;
+	source_image_count = source_wim->hdr.image_count;
+	source_compression_type = source_wim->compression_type;
 
 	for (i = 0; i < count; i++) {
-		if (indices[i] == 0 || indices[i] > source_info.image_count)
+		if (indices[i] == 0 || indices[i] > source_image_count)
 			return WIMLIB_ERR_INVALID_IMAGE;
 		for (j = 0; j < i; j++)
 			if (indices[j] == indices[i])
@@ -112,7 +116,7 @@ int lb_wim_export_selected(const uint32_t *indices, uint32_t count)
 	}
 
 	ret = wimlib_create_new_wim(
-		(enum wimlib_compression_type)source_info.compression_type,
+		source_compression_type,
 		&destination);
 	if (ret)
 		return ret;

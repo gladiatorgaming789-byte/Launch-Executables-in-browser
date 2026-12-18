@@ -31,6 +31,7 @@ python3 "$ROOT/wimlib-emscripten/patch_wimlib_callbacks.py" "$WORK"
     "$ROOT/wimlib-emscripten/async_io.c" \
     "$ROOT/wimlib-emscripten/launchbox_wimlib_api.c" \
     .libs/libwim.a \
+    -lm \
     -I"$ROOT/wimlib-emscripten" \
     -I"$WORK/include" -I"$WORK/src" \
     -O2 -D_FILE_OFFSET_BITS=64 \

@@ -22,7 +22,7 @@ concurrency:
 jobs:
   async-io-smoke-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -91,3 +91,16 @@ jobs:
         run: |
           node --require ./wimlib-emscripten/async_io_test_host.js \
             ./wimlib-emscripten/async_io_test.js
+
+      - name: Build modularized browser WIM runtime
+        run: |
+          bash wimlib-emscripten/build_wimlib_emscripten.sh \
+            /tmp/wimlib-emscripten /tmp/wimlib-runtime
+
+      - name: Upload browser WIM runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: launchbox-wimlib-runtime
+          path: /tmp/wimlib-runtime/
+          if-no-files-found: error
+          retention-days: 30

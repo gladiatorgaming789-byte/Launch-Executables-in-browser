@@ -89,9 +89,14 @@
       const openResult=await module._lb_wim_open_source(entry.size);
       if(openResult!==0)throw new Error("Could not open install.wim: "+textError(openResult,module));
       sourceOpen=true;
+      if(typeof module._lb_wim_has_source!=="function"||module._lb_wim_has_source()!==1)
+        throw new Error("wimlib reported a successful open but did not retain the source WIM handle. This is an internal runtime state error, not a write-lock error.");
       const count=module._lb_wim_get_image_count();
-      if(!Number.isInteger(count)||count<0)
-        throw new Error("Could not read the WIM image count: "+textError(count,module));
+      if(!Number.isInteger(count)||count<0){
+        if(count===-2147483647)
+          throw new Error("The WIM source handle disappeared after opening. The runtime's source-handle state is inconsistent.");
+        throw new Error("Could not read the WIM image count (wimlib status "+count+"): "+textError(count,module));
+      }
       const images=[];
       for(let index=1;index<=count;index++){
         const readString=fn=>{

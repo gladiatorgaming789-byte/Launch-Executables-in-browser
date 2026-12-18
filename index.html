@@ -2820,6 +2820,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     }catch(error){panel.innerHTML='<div class="runtime-warning">'+esc(error.message||String(error))+'</div>';status.textContent="WIM inspection failed";}
   }
   async function openWindowsIso(file){
+    if(activeWimExportSession){try{await activeWimExportSession.abort(new Error("A different ISO was opened."));}catch(_){}activeWimExportSession=null;}
     windowsIsoReader=null;windowsIsoFile=null;windowsIsoPath="";
     $("#windowsIsoBrowser").style.display="none";$("#windowsIsoStatus").textContent="Opening…";
     let stage="initializing UDF/ISO reader";

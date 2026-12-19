@@ -2616,6 +2616,19 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
         else switch(op){
           case 0x90:break;
           case 0x88:case 0x8a:{const m=this._modrm();if(op===0x88)m.write8(this._get8(m.reg));else this._set8(m.reg,m.read8());break;}
+          case 0x00:case 0x02:case 0x08:case 0x0a:case 0x10:case 0x12:case 0x18:case 0x1a:case 0x20:case 0x22:case 0x28:case 0x2a:case 0x30:case 0x32:case 0x38:case 0x3a:{
+            const m=this._modrm(),toRm=(op&2)===0,group=op&0x38,kind=group===0x00?"add":group===0x08?"or":group===0x10?"adc":group===0x18?"sbb":group===0x20?"and":group===0x28?"sub":group===0x30?"xor":"cmp";
+            const left=toRm?m.read8():this._get8(m.rm),right=toRm?this._get8(m.reg):m.read8(),carryIn=(kind==="adc"||kind==="sbb")&&(this.registers.FLAGS&VirtualRealModeCPU.FLAGS.CF)?1:0;
+            let raw,result,carry=false,overflow=false;
+            if(kind==="add"||kind==="adc"){raw=left+right+carryIn;result=raw&255;carry=raw>255;overflow=!!(~(left^right)&(left^result)&0x80);}
+            else if(kind==="sub"||kind==="sbb"||kind==="cmp"){raw=left-right-carryIn;result=raw&255;carry=left<right+carryIn;overflow=!!((left^right)&(left^result)&0x80);}
+            else if(kind==="or"){result=left|right;}
+            else if(kind==="and"){result=left&right;}
+            else {result=left^right;}
+            this._flagsWidth(result,carry,overflow,8);
+            if(kind!=="cmp"){if(toRm)m.write8(result);else this._set8(m.reg,result);}
+            break;
+          }
           case 0x89:case 0x8b:{const m=this._modrm();if(op===0x89)m.write(this._get16(m.reg));else this._set16(m.reg,m.read());break;}
           case 0x8c:{const m=this._modrm(),seg=VirtualRealModeCPU.SEGMENTS[m.reg];if(!seg)throw new Error("Invalid MOV from segment register encoding /"+m.reg+" (#UD).");m.write(this.registers[seg]);break;}
           case 0x8e:{const m=this._modrm(),seg=VirtualRealModeCPU.SEGMENTS[m.reg];if(!seg||seg==="CS")throw new Error("Invalid MOV to segment register encoding /"+m.reg+" (#UD).");this.registers[seg]=m.read()&0xffff;break;}

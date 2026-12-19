@@ -2614,6 +2614,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       if(this.cpl!==0)throw new Error("LTR requires CPL 0 (#GP).");
       const d=this._readProtectedDescriptor(selector);
       if(!d.system||(d.type!==1&&d.type!==9))throw new Error("LTR requires an available 16-bit or 32-bit TSS descriptor (#GP).");
+      if((selector&3)>d.dpl)throw new Error("LTR selector RPL exceeds TSS descriptor DPL (#GP).");
       if(!d.present)throw new Error("TSS descriptor is not present (#NP).");
       if(d.type===9&&d.limit<0x67)throw new Error("32-bit TSS descriptor limit is too small (#TS).");
       if(d.type===1&&d.limit<0x2b)throw new Error("16-bit TSS descriptor limit is too small (#TS).");
@@ -2698,7 +2699,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       if(message.includes("#SS"))return 12;
       if(message.includes("#GP"))return 13;
       if(message.includes("#PF"))return 14;
-      if(/divide|division by zero/i.test(message))return 0;
+      if(/#DE|divide|division by zero/i.test(message))return 0;
       if(/Unsupported .*opcode|Invalid .*opcode|#UD/.test(message))return 6;
       return null;
     }

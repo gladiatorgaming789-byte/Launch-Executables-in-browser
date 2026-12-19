@@ -2894,7 +2894,7 @@ self.onmessage=async function(ev){try{
     let added=0,duplicates=0,failed=0;
     for(const file of files){
       const relative=(file.webkitRelativePath||file.name).replace(/\\/g,"/").split("/").filter(Boolean);
-      const folder=relative.length>1?relative[relative.length-2]:"";
+      const folder=relative.length>1?relative[0]:"";
       const displayName=folder&&folder.toLowerCase()!=="operatingsystems"?folder:file.name.replace(/\.iso$/i,"");
       const id=[relative.join("/"),file.size,file.lastModified||0].join("|");
       if(state.operatingSystems.some(item=>item.id===id)){duplicates++;continue;}

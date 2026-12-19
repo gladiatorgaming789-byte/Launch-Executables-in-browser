@@ -2545,7 +2545,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     snapshot(){return {index:this.index,architecture:"x86-16-real-mode",state:this.state,instructionsRetired:this.instructionsRetired,lastError:this.lastError,a20Enabled:this.a20Enabled,registers:{...this.registers}};}
     physical(segment,offset){const linear=((segment&0xffff)<<4)+(offset&0xffff);return this.a20Enabled?linear:linear&0xfffff;}
     _get16(n){return this.registers[VirtualRealModeCPU.REG16[n&7]]&0xffff;}
-    _set16(n,v){this.registers[VirtualRealModeCPU.REG16[n&7]]=v&0xffff;}
+    _set16(n,v){const name=VirtualRealModeCPU.REG16[n&7],wide=["EAX","ECX","EDX","EBX","ESP","EBP","ESI","EDI"][n&7];this.registers[name]=v&0xffff;this.registers[wide]=((this.registers[wide]&0xffff0000)|(v&0xffff))>>>0;}
     _get32(n){return this.registers[["EAX","ECX","EDX","EBX","ESP","EBP","ESI","EDI"][n&7]]>>>0;}
     _set32(n,v){this.registers[["EAX","ECX","EDX","EBX","ESP","EBP","ESI","EDI"][n&7]]=v>>>0;this._set16(n,v);}
     _read32(seg,off){return (this._read16(seg,off)|(this._read16(seg,(off+2)&0xffff)<<16))>>>0;}
@@ -2553,7 +2553,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     _push32(v){this.registers.SP=(this.registers.SP-4)&0xffff;this._write32(this.registers.SS,this.registers.SP,v);}
     _pop32(){const v=this._read32(this.registers.SS,this.registers.SP);this.registers.SP=(this.registers.SP+4)&0xffff;return v;}
     _get8(n){const r=VirtualRealModeCPU.REG16[(n&3)];return (this.registers[r]>>>((n&4)?8:0))&255;}
-    _set8(n,v){const r=VirtualRealModeCPU.REG16[(n&3)],shift=(n&4)?8:0;this.registers[r]=(this.registers[r]&~(255<<shift))|((v&255)<<shift);}
+    _set8(n,v){const index=n&3,r=VirtualRealModeCPU.REG16[index],wide=["EAX","ECX","EDX","EBX"][index],shift=(n&4)?8:0;this.registers[r]=(this.registers[r]&~(255<<shift))|((v&255)<<shift);this.registers[wide]=((this.registers[wide]&~(255<<shift))|((v&255)<<shift))>>>0;}
     _read8(seg,off){return this.memory.read(this.physical(seg,off),1)[0];}
     _write8(seg,off,v){this.memory.write(this.physical(seg,off),new Uint8Array([v&255]));}
     _read16(seg,off){return this._read8(seg,off)|(this._read8(seg,(off+1)&0xffff)<<8);}

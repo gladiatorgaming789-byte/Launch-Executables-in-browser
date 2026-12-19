@@ -354,7 +354,7 @@ body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sa
         <div class="boot-list" id="bootList" role="listbox" aria-label="Operating system images">
           <div class="bios-empty" id="osEmpty"><strong>No operating systems have been added.</strong><span>Add an ISO image or select your OperatingSystems folder to populate this list.</span></div>
         </div>
-        <div class="bios-actions"><label class="bios-add-button" for="osIsoPicker" role="button" tabindex="0">＋ Add operating system</label><label class="bios-folder-button" for="osFolderPicker" role="button" tabindex="0">▰ Import OperatingSystems folder</label></div>
+        <div class="bios-actions"><button type="button" class="bios-add-button" id="connectProjectButton">▣ Grant project access</button><label class="bios-add-button" for="osIsoPicker" role="button" tabindex="0">＋ Add operating system</label><label class="bios-folder-button" for="osFolderPicker" role="button" tabindex="0">▰ Import OperatingSystems folder</label></div><p id="projectAccessStatus" class="tiny muted" aria-live="polite">Project access not connected. Grant access to scan OperatingSystems automatically.</p>
         <div class="bios-device-note"><span class="bios-device-icon">▣</span><span><b>Boot source</b><small>Locally selected operating system image</small></span><span class="bios-device-value">LOCAL</span></div>
       </section>
       <aside class="bios-help" aria-label="Item help">
@@ -2119,7 +2119,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     const offset=(appWindows.size%6)*28;w.style.left="calc(50% - 390px + "+offset+"px)";w.style.top="calc(50% - 270px + "+offset+"px)";w.style.transform="none";
     appWindows.set(key,w);attachWindow(w);return w;
   }
-  const state = { view:"library", files:[], operatingSystems:[], wasiFiles:[], guestFiles:[], wasmArgs:[], wasmEnv:[], selected:null, db:null, memoryOnly:false, toastTimer:0, dragDepth:0, wasmFile:null, wasmWorker:null, wasmWorkerUrl:null, wasmTimer:0, wasmTimeoutMs:30000, x86Worker:null, x86WorkerUrl:null, x86Timer:0 };
+  const state = { view:"library", files:[], operatingSystems:[], wasiFiles:[], guestFiles:[], wasmArgs:[], wasmEnv:[], selected:null, db:null, memoryOnly:false, toastTimer:0, dragDepth:0, wasmFile:null, wasmWorker:null, wasmWorkerUrl:null, wasmTimer:0, wasmTimeoutMs:30000, x86Worker:null, x86WorkerUrl:null, x86Timer:0, projectDirectoryHandle:null, projectScanBusy:false };
   const dbName = "launchbox-local-library";
   const fmtSize = n => n < 1024 ? n+" B" : n < 1048576 ? (n/1024).toFixed(1)+" KB" : n < 1073741824 ? (n/1048576).toFixed(2)+" MB" : (n/1073741824).toFixed(2)+" GB";
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -2242,8 +2242,8 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
   function openDB(){
     return new Promise((resolve,reject)=>{
       if(!("indexedDB" in window)){reject(new Error("IndexedDB unavailable"));return;}
-      let req; try{req=indexedDB.open(dbName,4)}catch(e){reject(e);return;}
-      req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains("files")){const s=db.createObjectStore("files",{keyPath:"id",autoIncrement:true});s.createIndex("fingerprint","fingerprint",{unique:false});}if(!db.objectStoreNames.contains("wasiFiles"))db.createObjectStore("wasiFiles",{keyPath:"path"});if(!db.objectStoreNames.contains("guestFiles"))db.createObjectStore("guestFiles",{keyPath:"path"});if(!db.objectStoreNames.contains("operatingSystems"))db.createObjectStore("operatingSystems",{keyPath:"id"});};
+      let req; try{req=indexedDB.open(dbName,5)}catch(e){reject(e);return;}
+      req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains("files")){const s=db.createObjectStore("files",{keyPath:"id",autoIncrement:true});s.createIndex("fingerprint","fingerprint",{unique:false});}if(!db.objectStoreNames.contains("wasiFiles"))db.createObjectStore("wasiFiles",{keyPath:"path"});if(!db.objectStoreNames.contains("guestFiles"))db.createObjectStore("guestFiles",{keyPath:"path"});if(!db.objectStoreNames.contains("operatingSystems"))db.createObjectStore("operatingSystems",{keyPath:"id"});if(!db.objectStoreNames.contains("projectAccess"))db.createObjectStore("projectAccess",{keyPath:"key"});};
       req.onsuccess=()=>{req.result.onversionchange=()=>req.result.close();resolve(req.result);};req.onerror=()=>reject(req.error||new Error("Could not open local storage."));
     });
   }
@@ -2905,6 +2905,118 @@ self.onmessage=async function(ev){try{
   document.addEventListener("click",e=>{if(!e.target.closest("#startMenu")&&!e.target.closest("#startButton")){$("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");}});
   document.addEventListener("keydown",e=>{if(e.key==="Escape"){$("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");if(activeWindow)hideWindow(activeWindow);}});
 
+  // Project-wide File System Access. The user explicitly chooses the project root
+  // and grants read/write access; browsers never allow silent filesystem access.
+  const projectButton=document.getElementById("connectProjectButton");
+  const projectStatus=document.getElementById("projectAccessStatus");
+  const projectAccessSupported=typeof window.showDirectoryPicker==="function";
+  function setProjectStatus(message){if(projectStatus)projectStatus.textContent=message;}
+  async function saveProjectHandle(handle){
+    if(!state.db)return false;
+    await new Promise((resolve,reject)=>{
+      let t;try{t=state.db.transaction(["projectAccess"],"readwrite");t.objectStore("projectAccess").put({key:"project-root",handle,savedAt:Date.now()});}
+      catch(error){reject(error);return;}
+      t.oncomplete=resolve;t.onerror=()=>reject(t.error||new Error("Could not save project access."));t.onabort=()=>reject(t.error||new Error("Saving project access was aborted."));
+    });return true;
+  }
+  async function getSavedProjectHandle(){
+    if(!state.db)return null;
+    return tx("projectAccess","readonly",store=>store.get("project-root"));
+  }
+  async function permissionState(handle,request){
+    if(!handle||typeof handle.queryPermission!=="function")return "unsupported";
+    let result=await handle.queryPermission({mode:"readwrite"});
+    if(result!=="granted"&&request&&typeof handle.requestPermission==="function")result=await handle.requestPermission({mode:"readwrite"});
+    return result;
+  }
+  async function walkProjectOsDirectory(rootHandle){
+    const osRoot=await rootHandle.getDirectoryHandle("OperatingSystems");
+    const found=[];
+    async function walk(dir,relativeParts,depth){
+      if(depth>12)throw new Error("OperatingSystems contains folders nested more than 12 levels deep.");
+      for await(const [name,handle] of dir.entries()){
+        if(name==="."||name==="..")continue;
+        if(handle.kind==="directory")await walk(handle,[...relativeParts,name],depth+1);
+        else if(handle.kind==="file"&&/\\.iso$/i.test(name)){
+          const file=await handle.getFile();
+          if(file.size<=0)continue;
+          const folder=relativeParts[0]||name.replace(/\\.iso$/i,"");
+          const relativePath=["OperatingSystems",...relativeParts,name].join("/");
+          found.push({file,handle,folder,relativePath});
+        }
+      }
+    }
+    await walk(osRoot,[],0);
+    return found;
+  }
+  async function writeProjectManifest(rootHandle,entries){
+    const manifest={format:"LaunchBox project index",version:1,updatedAt:new Date().toISOString(),operatingSystems:entries.map(x=>({name:x.name,folder:x.folder,relativePath:x.relativePath,size:x.size,lastModified:x.lastModified}))};
+    const fileHandle=await rootHandle.getFileHandle("LaunchBox.project.json",{create:true});
+    const writable=await fileHandle.createWritable();
+    try{await writable.write(JSON.stringify(manifest,null,2)+"\\n");await writable.close();}
+    catch(error){try{await writable.abort();}catch(_){}throw error;}
+  }
+  async function scanProjectDirectory(rootHandle){
+    if(state.projectScanBusy)return;
+    state.projectScanBusy=true;
+    try{
+      const found=await walkProjectOsDirectory(rootHandle);
+      const discovered=new Set();
+      let added=0,updated=0;
+      for(const item of found){
+        const id="project:"+item.relativePath;
+        discovered.add(id);
+        const old=state.operatingSystems.find(x=>x.id===id);
+        const file=item.file;
+        const record={id,name:file.name,displayName:item.folder,folder:item.folder,size:file.size,type:file.type||"application/x-iso9660-image",imageFormat:"iso",lastModified:file.lastModified||0,relativePath:item.relativePath,blob:file,fileHandle:item.handle,source:"project",addedAt:old?.addedAt||Date.now()};
+        if(!old||old.size!==record.size||old.lastModified!==record.lastModified){if(old)updated++;else added++;await saveOperatingSystemRecord(record);}
+        else if(!old.fileHandle){await saveOperatingSystemRecord(record);updated++;}
+        const index=state.operatingSystems.findIndex(x=>x.id===id);
+        if(index>=0)state.operatingSystems[index]=record;else state.operatingSystems.push(record);
+      }
+      const stale=state.operatingSystems.filter(x=>x.source==="project"&&!discovered.has(x.id));
+      for(const item of stale){
+        state.operatingSystems=state.operatingSystems.filter(x=>x.id!==item.id);
+        if(!state.memoryOnly&&state.db)await tx("operatingSystems","readwrite",store=>store.delete(item.id));
+      }
+      await writeProjectManifest(rootHandle,found.map(x=>({name:x.file.name,folder:x.folder,relativePath:x.relativePath,size:x.file.size,lastModified:x.file.lastModified||0})));
+      renderOperatingSystems();
+      setProjectStatus("Connected to project folder · "+found.length+" ISO image(s) detected · read/write access granted. LaunchBox.project.json is updated in the project root.");
+      toast("Project scan complete: "+found.length+" operating system ISO(s) detected.");
+    }catch(error){
+      if(error&&error.name==="NotFoundError")setProjectStatus("Project access is connected, but no OperatingSystems folder was found in the selected project root.");
+      else setProjectStatus("Project scan failed: "+(error?.message||String(error)));
+      console.error("Project operating-system scan failed:",error);
+      toast("Project scan failed: "+(error?.message||String(error)));
+    }finally{state.projectScanBusy=false;}
+  }
+  async function connectProjectFolder(){
+    if(!projectAccessSupported){setProjectStatus("This browser does not support project-wide folder access. Use the folder import fallback.");toast("Project-wide access requires a Chromium browser with File System Access support.");return;}
+    if(projectButton)projectButton.disabled=true;
+    try{
+      let handle=await window.showDirectoryPicker({id:"launchbox-project-root",mode:"readwrite"});
+      const permission=await permissionState(handle,true);
+      if(permission!=="granted")throw new Error("Read/write permission was not granted.");
+      state.projectDirectoryHandle=handle;
+      await saveProjectHandle(handle);
+      await scanProjectDirectory(handle);
+    }catch(error){
+      if(error?.name==="AbortError")setProjectStatus("Project folder selection cancelled.");
+      else{setProjectStatus("Could not connect project folder: "+(error?.message||String(error)));toast("Project access failed: "+(error?.message||String(error)));}
+    }finally{if(projectButton)projectButton.disabled=false;}
+  }
+  async function restoreProjectAccess(){
+    if(!projectAccessSupported){if(projectButton)projectButton.disabled=true;setProjectStatus("Project-wide access is not supported in this browser; use the folder import fallback.");return;}
+    try{
+      const saved=await getSavedProjectHandle();
+      if(!saved?.handle)return;
+      state.projectDirectoryHandle=saved.handle;
+      const permission=await permissionState(saved.handle,false);
+      if(permission==="granted")await scanProjectDirectory(saved.handle);
+      else setProjectStatus("Project folder remembered. Click Grant project access to re-authorize read/write access and rescan.");
+    }catch(error){setProjectStatus("Saved project access could not be restored: "+(error?.message||String(error)));}
+  }
+  if(projectButton)projectButton.addEventListener("click",connectProjectFolder);
   // Operating-system ISO library and firmware boot-list interaction.
   const osList=document.getElementById("bootList");
   const osEmpty=document.getElementById("osEmpty");
@@ -3036,7 +3148,7 @@ self.onmessage=async function(ev){try{
   document.addEventListener("pointerup",()=>{if(selecting){selecting=null;selectionBox.classList.add("hidden");}});
   // Window interaction handlers are attached to each independently managed window.
   function clock(){const d=new Date();$("#clock").innerHTML=d.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})+"<br>"+d.toLocaleDateString()}clock();setInterval(clock,30000);
-  (async()=>{try{state.db=await openDB();await loadFiles();renderOperatingSystems();}catch(e){state.memoryOnly=true;toast("Browser storage unavailable; added ISO files will only stay in this tab.");renderOperatingSystems();}})();
+  (async()=>{try{state.db=await openDB();await loadFiles();renderOperatingSystems();await restoreProjectAccess();}catch(e){state.memoryOnly=true;toast("Browser storage unavailable; project access and ISO metadata may not persist.");renderOperatingSystems();setProjectStatus("Browser storage is unavailable; project access cannot be remembered.");}})();
 })();
 </script>
 </body>

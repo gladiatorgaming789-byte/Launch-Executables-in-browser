@@ -2578,13 +2578,30 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       this.state="running";const startCS=this.registers.CS,startIP=this.registers.IP;
       try{const op=this._fetch8();
         if(op===0x66){
-          const wide=this._fetch8();
+          let wide=this._fetch8(),repeatPrefix=0;
+          while(wide===0xf2||wide===0xf3){repeatPrefix=wide;wide=this._fetch8();}
           if(wide>=0xb8&&wide<=0xbf){const v=(this._fetch16()|(this._fetch16()<<16))>>>0;this._set32(wide-0xb8,v);}
           else if(wide>=0x50&&wide<=0x57)this._push32(this._get32(wide-0x50));
           else if(wide>=0x58&&wide<=0x5f)this._set32(wide-0x58,this._pop32());
           else if(wide===0x89||wide===0x8b){const m=this._modrm();if(wide===0x89){if(m.address===undefined)this._set32(m.rm,this._get32(m.reg));else this._write32(m.segment,m.address,this._get32(m.reg));}else{const v=m.address===undefined?this._get32(m.rm):this._read32(m.segment,m.address);this._set32(m.reg,v);}}
           else if(wide===0x05||wide===0x2d||wide===0x3d){const a=this._get32(0),b=(this._fetch16()|(this._fetch16()<<16))>>>0,v=wide===0x05?(a+b)>>>0:(a-b)>>>0;if(wide!==0x3d)this._set32(0,v);this._flagsWidth(v,wide===0x05?a+b>0xffffffff:a<b,wide===0x05?!!(~(a^b)&(a^v)&0x80000000):!!((a^b)&(a^v)&0x80000000),32);}
           else if(wide===0x90){}
+          else if([0xa4,0xa5,0xaa,0xab,0xac,0xad,0xa6,0xa7,0xae,0xaf].includes(wide)){
+            const isDword=[0xa5,0xab,0xad,0xa7,0xaf].includes(wide),size=isDword?4:1,rep=repeatPrefix!==0;
+            if(repeatPrefix===0xf2&&![0xa6,0xa7,0xae,0xaf].includes(wide))throw new Error("REPNE prefix is only supported for string comparison/scan instructions.");
+            let count=rep?this.registers.CX:1,iterations=0;
+            while(count>0){
+              const si=this.registers.SI,di=this.registers.DI,srcSeg=this.registers.DS,delta=(this.registers.FLAGS&VirtualRealModeCPU.FLAGS.DF)?-size:size;
+              if(wide===0xa4||wide===0xa5){const value=isDword?this._read32(srcSeg,si):this._read8(srcSeg,si);if(isDword)this._write32(this.registers.ES,di,value);else this._write8(this.registers.ES,di,value);this.registers.SI=(si+delta)&0xffff;this.registers.DI=(di+delta)&0xffff;}
+              else if(wide===0xaa||wide===0xab){const value=isDword?this._get32(0):this._get8(0);if(isDword)this._write32(this.registers.ES,di,value);else this._write8(this.registers.ES,di,value);this.registers.DI=(di+delta)&0xffff;}
+              else if(wide===0xac||wide===0xad){const value=isDword?this._read32(srcSeg,si):this._read8(srcSeg,si);if(isDword)this._set32(0,value);else this._set8(0,value);this.registers.SI=(si+delta)&0xffff;}
+              else if(wide===0xa6||wide===0xa7){const left=isDword?this._read32(srcSeg,si):this._read8(srcSeg,si),right=isDword?this._read32(this.registers.ES,di):this._read8(this.registers.ES,di),result=isDword?(left-right)>>>0:(left-right)&255;this._flagsWidth(result,isDword?left<right:left<right,isDword?!!((left^right)&(left^result)&0x80000000):!!((left^right)&(left^result)&0x80),isDword?32:8);this.registers.SI=(si+delta)&0xffff;this.registers.DI=(di+delta)&0xffff;}
+              else {const value=isDword?this._get32(0):this._get8(0),right=isDword?this._read32(this.registers.ES,di):this._read8(this.registers.ES,di),result=isDword?(value-right)>>>0:(value-right)&255;this._flagsWidth(result,value<right,isDword?!!((value^right)&(value^result)&0x80000000):!!((value^right)&(value^result)&0x80),isDword?32:8);this.registers.DI=(di+delta)&0xffff;}
+              count--;iterations++;if(rep)this.registers.CX=count&0xffff;
+              if((wide===0xa6||wide===0xa7||wide===0xae||wide===0xaf)&&rep&&((repeatPrefix===0xf3&&!(this.registers.FLAGS&VirtualRealModeCPU.FLAGS.ZF))||(repeatPrefix===0xf2&&(this.registers.FLAGS&VirtualRealModeCPU.FLAGS.ZF))))break;
+              if(iterations>0xffff)throw new Error("REP string instruction exceeded the 16-bit iteration limit.");
+            }
+          }
           else throw new Error("Unsupported 32-bit operand-size instruction 0x"+wide.toString(16).padStart(2,"0")+".");
         }
         else if(op>=0xb8&&op<=0xbf)this._set16(op-0xb8,this._fetch16());

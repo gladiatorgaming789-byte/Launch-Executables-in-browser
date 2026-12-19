@@ -2213,8 +2213,10 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
           if(d.direction.includes("s"))height=d.height+dy;
           if(d.direction.includes("w")){width=d.width-dx;left=d.left+dx;}
           if(d.direction.includes("n")){height=d.height-dy;top=d.top+dy;}
-          width=Math.max(minW,Math.min(width,innerWidth-8-Math.max(8,left)));
-          height=Math.max(minH,Math.min(height,innerHeight-8-Math.max(8,top)));
+          const maxW=Math.max(1,d.direction.includes("w")?d.left+d.width-8:innerWidth-8-Math.max(8,left));
+          const maxH=Math.max(1,d.direction.includes("n")?d.top+d.height-8:innerHeight-8-Math.max(8,top));
+          width=Math.max(Math.min(minW,maxW),Math.min(width,maxW));
+          height=Math.max(Math.min(minH,maxH),Math.min(height,maxH));
           if(d.direction.includes("w"))left=d.left+d.width-width;
           if(d.direction.includes("n"))top=d.top+d.height-height;
           left=Math.max(8,Math.min(left,innerWidth-width-8));

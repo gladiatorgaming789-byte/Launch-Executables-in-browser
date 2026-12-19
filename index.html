@@ -2631,17 +2631,18 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       const page=this.memory.pageSize,codeBase=0x10000,codeLength=Math.ceil(code.length/page)*page;
       const stackLength=0xf000,stackTop=this.memory.sizeBytes-page,stackBase=stackTop-stackLength;
       if(codeBase+codeLength>=stackBase)throw new RangeError("Program is too large for the configured guest RAM layout.");
-      let codeMapped=false,stackMapped=false;
+      const mapGaps=(start,length,permissions)=>{const end=start+length,covered=this.memory.regions.filter(r=>r.end>start&&r.start<end).sort((a,b)=>a.start-b.start);let cursor=start;const added=[];for(const region of covered){if(region.start>cursor){const gapEnd=Math.min(end,region.start);this.memory.map(cursor,gapEnd-cursor,permissions);added.push({start:cursor,length:gapEnd-cursor});}cursor=Math.max(cursor,Math.min(end,region.end));}if(cursor<end){this.memory.map(cursor,end-cursor,permissions);added.push({start:cursor,length:end-cursor});}return added;};
+      let codeMapped=[],stackMapped=[];
       try{
-        this.memory.map(codeBase,codeLength,"rwx");codeMapped=true;
-        this.memory.map(stackBase,stackLength,"rw");stackMapped=true;
+        codeMapped=mapGaps(codeBase,codeLength,"rwx");
+        stackMapped=mapGaps(stackBase,stackLength,"rw");
         this.memory.write(codeBase,code);
         this.memory.protect(codeBase,codeLength,"rx");
         cpu.reset();cpu.registers.EIP=(codeBase+entryOffset)>>>0;cpu.registers.ESP=stackTop>>>0;cpu.state="ready";
         return {cpu:cpu.snapshot(),codeBase,codeSize:code.length,stackBase,stackTop};
       }catch(error){
-        if(stackMapped)this.memory.unmap(stackBase,stackLength);
-        if(codeMapped)this.memory.unmap(codeBase,codeLength);
+        for(const region of stackMapped)this.memory.unmap(region.start,region.length);
+        for(const region of codeMapped)this.memory.unmap(region.start,region.length);
         cpu.reset();
         throw new Error("Could not prepare virtual CPU "+index+": "+(error?.message||String(error)));
       }

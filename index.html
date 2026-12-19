@@ -2538,10 +2538,10 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       if(!Number.isInteger(index)||index<0)throw new RangeError("Invalid real-mode CPU index.");
       if(!(memory instanceof VirtualMemory))throw new TypeError("Real-mode CPU requires virtual memory.");
       this.index=index;this.memory=memory;this.registers={AX:0,CX:0,DX:0,BX:0,SP:0,BP:0,SI:0,DI:0,EAX:0,ECX:0,EDX:0,EBX:0,ESP:0,EBP:0,ESI:0,EDI:0,CS:0,DS:0,ES:0,SS:0,FS:0,GS:0,IP:0,FLAGS:2};
-      this.a20Enabled=false;this.state="reset";this.instructionsRetired=0;this.lastError=null;this.interruptHandlers=new Map();this.pendingInterrupt=null;
+      this.a20Enabled=false;this.state="reset";this.instructionsRetired=0;this.lastError=null;this.interruptHandlers=new Map();this.pendingInterrupt=null;this.recentInstructions=[];
       if(!this.memory.regions.some(r=>r.start===0&&r.end>=Math.min(0x100000,this.memory.sizeBytes)))this.memory.map(0,Math.min(0x100000,this.memory.sizeBytes),"rwx");
     }
-    reset(){for(const k of Object.keys(this.registers))this.registers[k]=k==="FLAGS"?2:0;this.state="reset";this.instructionsRetired=0;this.lastError=null;this.pendingInterrupt=null;}
+    reset(){for(const k of Object.keys(this.registers))this.registers[k]=k==="FLAGS"?2:0;this.state="reset";this.instructionsRetired=0;this.lastError=null;this.pendingInterrupt=null;this.recentInstructions=[];}
     snapshot(){return {index:this.index,architecture:"x86-16-real-mode",state:this.state,instructionsRetired:this.instructionsRetired,lastError:this.lastError,a20Enabled:this.a20Enabled,registers:{...this.registers}};}
     physical(segment,offset){const linear=((segment&0xffff)<<4)+(offset&0xffff);return this.a20Enabled?linear:linear&0xfffff;}
     _get16(n){return this.registers[VirtualRealModeCPU.REG16[n&7]]&0xffff;}
@@ -2706,11 +2706,11 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
           case 0xf4:this.state="halted";break;
           default:throw new Error("Unsupported real-mode opcode 0x"+op.toString(16).padStart(2,"0")+".");
         }
-        this.instructionsRetired++;if(this.state!=="halted")this.state="ready";this.lastError=null;return {cs:startCS,ip:startIP,nextCS:this.registers.CS,nextIP:this.registers.IP,halted:this.state==="halted"};
+        this.instructionsRetired++;if(this.state!=="halted")this.state="ready";this.lastError=null;const trace={cs:startCS,ip:startIP,opcode:op,nextCS:this.registers.CS,nextIP:this.registers.IP,halted:this.state==="halted"};this.recentInstructions.push(trace);if(this.recentInstructions.length>24)this.recentInstructions.shift();return trace;
       }catch(error){this.state="faulted";this.lastError={cs:startCS,ip:startIP,message:error?.message||String(error)};throw new Error("Real-mode CPU "+this.index+" fault at "+startCS.toString(16).padStart(4,"0")+":"+startIP.toString(16).padStart(4,"0")+": "+(error?.message||String(error)));}
     }
     run(options={}){const budget=options.maxInstructions===undefined?100000:Number(options.maxInstructions);if(!Number.isSafeInteger(budget)||budget<1||budget>1000000)throw new RangeError("Instruction budget must be between 1 and 1,000,000.");if(this.state==="faulted")throw new Error("Real-mode CPU is faulted; reset it before execution.");let executed=0;while(executed<budget&&this.state!=="halted"){this.step();executed++;if(this.pendingInterrupt)throw new Error("Guest invoked an asynchronous BIOS service; use runAsync().");}if(this.state!=="halted")this.state="paused";return {state:this.state,executed,totalInstructions:this.instructionsRetired,cs:this.registers.CS,ip:this.registers.IP,registers:{...this.registers}};}
-    async runAsync(options={}){const budget=options.maxInstructions===undefined?100000:Number(options.maxInstructions);if(!Number.isSafeInteger(budget)||budget<1||budget>1000000)throw new RangeError("Instruction budget must be between 1 and 1,000,000.");if(this.state==="faulted")throw new Error("Real-mode CPU is faulted; reset it before execution.");let executed=0;while(executed<budget&&this.state!=="halted"){this.step();executed++;if(this.pendingInterrupt)await this.pendingInterrupt;if((executed&4095)===0)await new Promise(resolve=>setTimeout(resolve,0));}if(this.state!=="halted")this.state="paused";return {state:this.state,executed,totalInstructions:this.instructionsRetired,cs:this.registers.CS,ip:this.registers.IP,registers:{...this.registers}};}
+    async runAsync(options={}){const budget=options.maxInstructions===undefined?100000:Number(options.maxInstructions);if(!Number.isSafeInteger(budget)||budget<1||budget>1000000)throw new RangeError("Instruction budget must be between 1 and 1,000,000.");if(this.state==="faulted")throw new Error("Real-mode CPU is faulted; reset it before execution.");let executed=0;const addressCounts=new Map();while(executed<budget&&this.state!=="halted"){const trace=this.step();executed++;if(trace&&!trace.halted){const key=trace.cs.toString(16).padStart(4,"0")+":"+trace.ip.toString(16).padStart(4,"0");addressCounts.set(key,(addressCounts.get(key)||0)+1);}if(this.pendingInterrupt)await this.pendingInterrupt;if((executed&4095)===0)await new Promise(resolve=>setTimeout(resolve,0));}if(this.state!=="halted")this.state="paused";const hotspots=[...addressCounts].filter(([,count])=>count>1).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([address,count])=>({address,count}));return {state:this.state,executed,totalInstructions:this.instructionsRetired,cs:this.registers.CS,ip:this.registers.IP,registers:{...this.registers},hotspots,recentInstructions:this.recentInstructions.slice()};}
   }
   // Read-only, ISO-backed block device. ISO-9660 uses 2048-byte logical blocks.
   class VirtualIsoBlockDevice{
@@ -2735,19 +2735,19 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       cpu.registerInterrupt(0x13,async c=>{
         const ah=(c.registers.AX>>>8)&255,drive=c.registers.DX&255;
         if(!this.blockDevice||drive!==0xe0){fail(0x01);return;}
-        if([0x00,0x09,0x0c,0x0d,0x10,0x11,0x14,0x16].includes(ah)){this.diskStatus=0;finish(false,0);return;}
+        this.note("BIOS INT 13h: AH="+ah.toString(16).padStart(2,"0")+"h DL="+drive.toString(16).padStart(2,"0")+"h AX="+c.registers.AX.toString(16).padStart(4,"0")+"h BX="+c.registers.BX.toString(16).padStart(4,"0")+"h CX="+c.registers.CX.toString(16).padStart(4,"0")+"h DS:SI="+c.registers.DS.toString(16).padStart(4,"0")+":"+c.registers.SI.toString(16).padStart(4,"0")+".");if(ah===0x00){this.diskStatus=0;finish(false,0);this.note("BIOS INT 13h AH=00h reset: success.");return;}
         if(ah===0x01){const status=this.diskStatus;finish(!!status,status);return;}
         if(ah===0x43){this.diskStatus=0x03;finish(true,0x03);return;}
         if(ah===0x41){
           if((c.registers.BX&65535)!==0x55aa){fail(0x01);return;}
-          c.registers.BX=0xaa55;c.registers.CX=0x0007;this.diskStatus=0;finish(false,0x30);return;
+          c.registers.BX=0xaa55;c.registers.CX=0x0001;this.diskStatus=0;finish(false,0x30);this.note("BIOS INT 13h EDD check: extended read supported (CX=0001h).");return;
         }
         if(ah===0x42){
           let completed=0;
           try{
             const dapAddress=c.physical(c.registers.DS,c.registers.SI),dap=this.hw.memory.read(dapAddress,16);
             const view=new DataView(dap.buffer,dap.byteOffset,dap.byteLength),size=dap[0],count=view.getUint16(2,true),offset=view.getUint16(4,true),segment=view.getUint16(6,true);
-            const lba=Number(view.getBigUint64(8,true));
+            const lba=Number(view.getBigUint64(8,true));this.note("BIOS INT 13h AH=42h read request: LBA="+lba+", blocks="+count+", buffer="+segment.toString(16).padStart(4,"0")+":"+offset.toString(16).padStart(4,"0")+".");
             if(size<0x10||dap[1]!==0||!count||count>127||!Number.isSafeInteger(lba))throw Object.assign(new Error("Invalid Disk Address Packet."),{biosStatus:0x01});
             const total=count*this.blockDevice.blockSize;
             if(lba>=this.blockDevice.blockCount||lba+count>this.blockDevice.blockCount)throw Object.assign(new Error("Requested LBA range is outside the CD-ROM."),{biosStatus:0x01});
@@ -2760,7 +2760,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
           }catch(error){
             const status=error?.biosStatus||0x0c;
             try{const dapAddress=c.physical(c.registers.DS,c.registers.SI),updated=this.hw.memory.read(dapAddress,16);new DataView(updated.buffer).setUint16(2,completed,true);this.hw.memory.write(dapAddress,updated);}catch(_){}
-            this.note("INT 13h AH=42h failed: "+(error?.message||error));fail(status);
+            this.note("BIOS INT 13h AH=42h read failed (status "+status.toString(16).padStart(2,"0")+"h): "+(error?.message||error));fail(status);
           }
           return;
         }
@@ -2775,7 +2775,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
           }catch(error){fail(error?.biosStatus||0x01);}
           return;
         }
-        fail(0x01);
+        this.note("BIOS INT 13h unsupported function AH="+ah.toString(16).padStart(2,"0")+"h; returning status 01h.");fail(0x01);
       });
       this.note("BIOS: INT 13h extensions installed for CD-ROM drive E0h (2048-byte blocks).");
     }
@@ -2794,7 +2794,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       if(this.state==="booting")throw Error("VM is already booting.");this.hw.bus.unregister("boot-cdrom");this.blockDevice=null;this.disk=null;this.diskStatus=0;this.state="booting";this.log=[];this.output="";this.bootInfo=null;this.isoProgress={phase:"Opening ISO image…",bytesRead:0,totalBytes:0};
       try{if(!record||record.imageFormat!=="iso")throw Error("Select an ISO image first.");this.note("POST: initializing virtual CPU, RAM and devices.");this.hw.reset();this.cpu=this.hw.realModeCpus[0];const file=await this.getFile(record);this.isoProgress={phase:"Scanning ISO volume descriptors…",bytesRead:0,totalBytes:file.size};this.reportProgress(this.isoProgress.phase,0,file.size);this.note("BIOS: scanning ISO volume descriptors.");const boot=await this.findBootImage(file);const physical=this.cpu.physical(boot.segment,boot.offset);this.hw.memory.write(physical,boot.image);this.cpu.reset();Object.assign(this.cpu.registers,{CS:boot.segment,IP:boot.offset,DS:0,ES:0,SS:0,SP:0x7c00,DX:0x00e0,FLAGS:2});this.cpu.state="ready";this.disk=file;this.blockDevice=new VirtualIsoBlockDevice(file,(phase,bytes)=>this.reportProgress(phase,bytes,file.size));this.hw.bus.register({id:"boot-cdrom",type:"block-storage",model:"El Torito ISO CD-ROM",capacityBytes:file.size,blockSize:2048,blockCount:this.blockDevice.blockCount,status:"ready",device:this.blockDevice});this.installDiskServices();this.bootInfo={name:osEntryName(record),fileSize:file.size,catalogLba:boot.catalogLba,imageLba:boot.imageLba,sectorCount:boot.sectorCount,byteLength:boot.byteLength,segment:boot.segment,offset:0,physical};this.state="booted";this.note("POST: complete. Loaded "+boot.byteLength+" bytes at "+boot.segment.toString(16)+":0000.");this.note("BIOS: transferring control to guest boot code.");return this.snapshot();}catch(e){this.state="failed";this.note("BOOT FAILURE: "+(e.message||e));throw e;}
     }
-    async run(budget=50000){if(!["booted","paused"].includes(this.state))throw Error("Power on a boot image first.");if(this.state==="running")throw Error("The virtual CPU is already running.");this.state="running";try{const r=await this.cpu.runAsync({maxInstructions:budget});this.state=r.state==="halted"?"halted":"paused";this.note("CPU "+this.state+" after "+r.executed+" instruction(s), CS:IP "+r.cs.toString(16)+":"+r.ip.toString(16)+".");return r;}catch(error){this.state="failed";this.note("CPU FAULT: "+(error?.message||error));throw error;}}
+    async run(budget=50000){if(!["booted","paused"].includes(this.state))throw Error("Power on a boot image first.");if(this.state==="running")throw Error("The virtual CPU is already running.");this.state="running";try{const r=await this.cpu.runAsync({maxInstructions:budget});this.state=r.state==="halted"?"halted":"paused";this.note("CPU "+this.state+" after "+r.executed+" instruction(s), CS:IP "+r.cs.toString(16).padStart(4,"0")+":"+r.ip.toString(16).padStart(4,"0")+". Total retired: "+r.totalInstructions+".");if(r.hotspots?.length)this.note("Execution hotspots this batch: "+r.hotspots.map(x=>x.address+" ("+x.count+" visits)").join(", ")+".");const q=r.registers;this.note("CPU registers: AX="+q.AX.toString(16).padStart(4,"0")+" BX="+q.BX.toString(16).padStart(4,"0")+" CX="+q.CX.toString(16).padStart(4,"0")+" DX="+q.DX.toString(16).padStart(4,"0")+" SI="+q.SI.toString(16).padStart(4,"0")+" DI="+q.DI.toString(16).padStart(4,"0")+" BP="+q.BP.toString(16).padStart(4,"0")+" SP="+q.SP.toString(16).padStart(4,"0")+" FLAGS="+q.FLAGS.toString(16).padStart(4,"0")+".");this.note("Recent instructions: "+(r.recentInstructions||[]).slice(-12).map(x=>x.cs.toString(16).padStart(4,"0")+":"+x.ip.toString(16).padStart(4,"0")+" op="+x.opcode.toString(16).padStart(2,"0")+"→"+x.nextCS.toString(16).padStart(4,"0")+":"+x.nextIP.toString(16).padStart(4,"0")).join(" | ")+".");return r;}catch(error){this.state="failed";this.note("CPU FAULT: "+(error?.message||error));throw error;}}
     snapshot(){return {state:this.state,bootInfo:this.bootInfo,isoProgress:{...this.isoProgress},log:this.log.slice(),output:this.output,cpu:this.cpu.snapshot(),diskAttached:!!this.disk,blockDevice:this.blockDevice?{id:this.blockDevice.id,model:this.blockDevice.model,blockSize:this.blockDevice.blockSize,blockCount:this.blockDevice.blockCount,status:this.blockDevice.status}:null,limitations:["El Torito no-emulation entries only","BIOS INT 13h EDD reset, status, extension check, parameter query and extended reads for CD-ROM drive E0h","Keyboard and display BIOS services are not yet connected"]};}
   }
   class VirtualDeviceBus {

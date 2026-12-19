@@ -2532,12 +2532,12 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
   // it is deliberately separate from the x86-32 execution backend.
   class VirtualRealModeCPU {
     static REG16=["AX","CX","DX","BX","SP","BP","SI","DI"];
-    static SEGMENTS=["ES","CS","SS","DS"];
+    static SEGMENTS=["ES","CS","SS","DS","FS","GS",null,null];
     static FLAGS={CF:1,PF:4,AF:16,ZF:64,SF:128,TF:256,IF:512,DF:1024,OF:2048};
     constructor(index,memory){
       if(!Number.isInteger(index)||index<0)throw new RangeError("Invalid real-mode CPU index.");
       if(!(memory instanceof VirtualMemory))throw new TypeError("Real-mode CPU requires virtual memory.");
-      this.index=index;this.memory=memory;this.registers={AX:0,CX:0,DX:0,BX:0,SP:0,BP:0,SI:0,DI:0,CS:0,DS:0,ES:0,SS:0,IP:0,FLAGS:2};
+      this.index=index;this.memory=memory;this.registers={AX:0,CX:0,DX:0,BX:0,SP:0,BP:0,SI:0,DI:0,CS:0,DS:0,ES:0,SS:0,FS:0,GS:0,IP:0,FLAGS:2};
       this.a20Enabled=false;this.state="reset";this.instructionsRetired=0;this.lastError=null;this.interruptHandlers=new Map();
       if(!this.memory.regions.some(r=>r.start===0&&r.end>=Math.min(0x100000,this.memory.sizeBytes)))this.memory.map(0,Math.min(0x100000,this.memory.sizeBytes),"rwx");
     }
@@ -2581,8 +2581,8 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
           case 0x90:break;
           case 0x88:case 0x8a:{const b=this._fetch8(),mod=b>>>6,reg=(b>>>3)&7,rm=b&7;if(mod!==3)throw new Error("Real-mode byte memory MOV addressing is not implemented yet.");if(op===0x88)this._set8(rm,this._get8(reg));else this._set8(reg,this._get8(rm));break;}
           case 0x89:case 0x8b:{const m=this._modrm();if(op===0x89)m.write(this._get16(m.reg));else this._set16(m.reg,m.read());break;}
-          case 0x8c:{const m=this._modrm(),seg=VirtualRealModeCPU.SEGMENTS[m.reg];if(!seg)throw new Error("Invalid segment register encoding.");m.write(this.registers[seg]);break;}
-          case 0x8e:{const m=this._modrm(),seg=VirtualRealModeCPU.SEGMENTS[m.reg];if(!seg||seg==="CS")throw new Error("Invalid MOV to segment register.");this.registers[seg]=m.read()&0xffff;break;}
+          case 0x8c:{const m=this._modrm(),seg=VirtualRealModeCPU.SEGMENTS[m.reg];if(!seg)throw new Error("Invalid MOV from segment register encoding /"+m.reg+" (#UD).");m.write(this.registers[seg]);break;}
+          case 0x8e:{const m=this._modrm(),seg=VirtualRealModeCPU.SEGMENTS[m.reg];if(!seg||seg==="CS")throw new Error("Invalid MOV to segment register encoding /"+m.reg+" (#UD).");this.registers[seg]=m.read()&0xffff;break;}
           case 0x8d:{const m=this._modrm();if(m.segment===undefined)throw new Error("LEA requires a memory operand.");this._set16(m.reg,m.address);break;}
           case 0x31:case 0x33:{const m=this._modrm(),v=op===0x31?(m.read()^this._get16(m.reg)):(this._get16(m.reg)^m.read());if(op===0x31)m.write(v);else this._set16(m.reg,v);this._flags(v,false,false);break;}
           case 0x01:case 0x03:case 0x29:case 0x2b:case 0x39:case 0x3b:{const m=this._modrm(),a=op===0x01||op===0x29||op===0x39?m.read():this._get16(m.reg),b=op===0x01||op===0x29||op===0x39?this._get16(m.reg):m.read(),sub=op===0x29||op===0x2b||op===0x39||op===0x3b,v=sub?(a-b)&0xffff:(a+b)&0xffff;this._flags(v,sub?a<b:a+b>0xffff,sub?!!((a^b)&(a^v)&0x8000):!!(~(a^b)&(a^v)&0x8000));if(op!==0x39&&op!==0x3b){if(op===0x01||op===0x29)m.write(v);else this._set16(m.reg,v);}break;}

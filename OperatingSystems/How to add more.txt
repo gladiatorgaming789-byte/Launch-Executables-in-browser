@@ -1,0 +1,14 @@
+If you want more operating systems you have to do a few things.
+	1. Create a new folder. Name it anything you want.
+	2. Go on the internet and search the operating system you want, for example, Windows 7.
+	3. You will want to find a download for an iso file. Which will end with .iso
+	4. Download it and put it into the folder you created.
+	5. Refresh or reopen the .html file.
+	6. Find a button with the same text as the name of the folder you created.
+	7. Double click it.
+
+Tips:
+	A larger file size usually means that the OS has more quality, but it usually also means that it will run much slower.
+	Not all operating systems support the same files. Windows supports .exe files, which most, if not all apps will have support for. Linux based operating systems like Ubuntu, ReactOS, and more, can use different type of app types like .deb, .rpm, .pkg.tar.zst, and .apk. ReactOS can support some files from Windows XP, legacy 16-bit software, and a bit more, but not all windows apps will work.
+	Operating systems like Ubuntu, are GPU intensive, relying on acceleration from it. This can likely cause it to not work or be broken.
+	Try to keep in mind memory usage. Trying to run windows will likely be painful due to it eating computer memory/ram for breakfast, lunch, and dinner. Running out of memory will likely crash the website.

@@ -407,6 +407,24 @@ body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sa
 </div>
 <script>
 "use strict";
+(()=>{
+ const native={log:console.log.bind(console),info:console.info.bind(console),warn:console.warn.bind(console),error:console.error.bind(console),debug:console.debug.bind(console)};
+ const entries=[],limit=1200;let panel,output,count,toggle;
+ const fmt=v=>{if(v instanceof Error)return v.stack||v.message;if(typeof v==="string")return v;try{return JSON.stringify(v,(k,x)=>x instanceof File?{name:x.name,size:x.size,type:x.type,lastModified:x.lastModified,webkitRelativePath:x.webkitRelativePath}:x,2)??String(v)}catch(_){return String(v)}};
+ const add=(level,args)=>{const item={time:new Date().toLocaleTimeString(),level,text:args.map(fmt).join(" ")};entries.push(item);if(entries.length>limit)entries.shift();if(output){const row=document.createElement("div");row.className="debug-line debug-"+level;for(const [tag,value] of [["time",item.time],["b",level.toUpperCase()],["span",item.text]]){const el=document.createElement(tag);el.textContent=value;row.append(el)}output.append(row);while(output.childElementCount>limit)output.firstElementChild.remove();output.scrollTop=output.scrollHeight;if(count)count.textContent=entries.length+" entries"}};
+ for(const level of Object.keys(native))console[level]=(...args)=>{native[level](...args);add(level,args)};
+ const init=()=>{if(document.getElementById("launchboxDebugConsole"))return;const css=document.createElement("style");css.textContent=`
+ #launchboxDebugToggle{position:fixed;right:16px;bottom:60px;z-index:100001;background:#252525;color:#fff;border:1px solid #555;border-radius:4px;padding:8px 13px;font:600 12px "Segoe UI",sans-serif;box-shadow:0 3px 14px #0008}
+ #launchboxDebugToggle:hover{background:#383838;border-color:#60cdff}
+ #launchboxDebugConsole{position:fixed;z-index:100000;left:0;right:0;bottom:0;height:min(38vh,300px);min-height:150px;background:#101010;color:#ddd;border-top:1px solid #555;display:none;flex-direction:column;font:12px/1.4 Consolas,monospace;box-shadow:0 -8px 30px #0008}
+ #launchboxDebugConsole.open{display:flex}.debug-head{height:34px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:#202020;border-bottom:1px solid #444}.debug-head strong{color:#60cdff}.debug-head span{color:#aaa}.debug-head button{margin-left:auto;padding:3px 9px;background:#303030;color:#fff;border:1px solid #555;border-radius:3px}.debug-head button+button{margin-left:0}
+ #launchboxDebugOutput{overflow:auto;padding:7px 10px;flex:1}#launchboxDebugOutput .debug-line{display:grid;grid-template-columns:82px 58px minmax(0,1fr);gap:8px;padding:2px 0;border-bottom:1px solid #ffffff0b;white-space:pre-wrap;overflow-wrap:anywhere}#launchboxDebugOutput time{color:#888}#launchboxDebugOutput b{color:#9acbff}#launchboxDebugOutput .debug-warn b{color:#ffd27a}#launchboxDebugOutput .debug-error b{color:#ff8585}
+ @media(max-width:700px){#launchboxDebugToggle{right:9px;bottom:60px}#launchboxDebugConsole{height:42vh}}`;
+ document.head.append(css);panel=document.createElement("section");panel.id="launchboxDebugConsole";panel.setAttribute("aria-label","LaunchBox debug console");const head=document.createElement("div");head.className="debug-head";const title=document.createElement("strong");title.textContent="LaunchBox Console";count=document.createElement("span");count.textContent="0 entries";const clear=document.createElement("button");clear.textContent="Clear";clear.addEventListener("click",()=>{entries.length=0;output.replaceChildren();count.textContent="0 entries"});const close=document.createElement("button");close.textContent="Close";close.addEventListener("click",()=>{panel.classList.remove("open");toggle.setAttribute("aria-expanded","false")});head.append(title,count,clear,close);output=document.createElement("div");output.id="launchboxDebugOutput";panel.append(head,output);toggle=document.createElement("button");toggle.id="launchboxDebugToggle";toggle.textContent="Console";toggle.setAttribute("aria-controls",panel.id);toggle.setAttribute("aria-expanded","false");toggle.addEventListener("click",()=>{const open=!panel.classList.contains("open");panel.classList.toggle("open",open);toggle.setAttribute("aria-expanded",String(open));if(open)output.scrollTop=output.scrollHeight});document.body.append(panel,toggle);for(const e of entries)add(e.level,[e.time,e.text]);console.info("[LaunchBox] Console ready; browser logs and runtime errors are captured.")};
+ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init,{once:true});else init();
+ window.addEventListener("error",e=>console.error("[window error]",e.message,e.filename+":"+e.lineno+":"+e.colno,e.error||""));
+ window.addEventListener("unhandledrejection",e=>console.error("[unhandled rejection]",e.reason));
+})();
 const X86_WORKER_SOURCE = String.raw`"use strict";
 const REG=["EAX","ECX","EDX","EBX","ESP","EBP","ESI","EDI"];
 class X86CPU {
@@ -3141,10 +3159,12 @@ self.onmessage=async function(ev){try{
     catch(error){try{await writable.abort();}catch(_){}throw error;}
   }
   async function scanProjectDirectory(rootHandle){
-    if(state.projectScanBusy)return;
-    state.projectScanBusy=true;
+    if(state.projectScanBusy){console.warn("[LaunchBox OS scan] Skipped: scan already running.");return;}
+    state.projectScanBusy=true;console.groupCollapsed("[LaunchBox OS scan] Scanning project folder");
+    console.info("Root:",{name:rootHandle?.name,kind:rootHandle?.kind});
     try{
       const found=await walkProjectOsDirectory(rootHandle);
+      console.info("Walk results:",{count:found.length,files:found.map(x=>({name:x.file?.name,path:x.relativePath,folder:x.folder,size:x.file?.size}))});
       const discovered=new Set();
       let added=0,updated=0;
       for(const item of found){
@@ -3178,12 +3198,14 @@ self.onmessage=async function(ev){try{
       hideProjectPermissionGate();
       setProjectStatus("Connected to project folder · "+found.length+" ISO image(s) detected · read/write access granted. "+manifestStatus);
       toast("Project scan complete: "+found.length+" operating system ISO(s) detected.");
+      console.info("Scan summary:",{found:found.length,added,updated,total:state.operatingSystems.length});
     }catch(error){
+      console.error("[LaunchBox OS scan] Failed:",error);
       if(error&&error.name==="NotFoundError")setProjectStatus("Project access is connected, but no OperatingSystems folder was found in the selected project root.");
       else setProjectStatus("Project scan failed: "+(error?.message||String(error)));
       console.error("Project operating-system scan failed:",error);
       toast("Project scan failed: "+(error?.message||String(error)));
-    }finally{state.projectScanBusy=false;}
+    }finally{state.projectScanBusy=false;console.groupEnd();}
   }
   async function connectProjectFolder(){
     if(!projectAccessSupported){
@@ -3299,16 +3321,18 @@ self.onmessage=async function(ev){try{
     });
   }
   async function addOperatingSystemFiles(fileList){
-    // Adding an image to the boot list is a file-library operation, not an ISO
-    // filesystem parsing operation. Validate the selection by name/size only;
-    // parsing the image here incorrectly rejected otherwise valid OS ISOs.
+    console.groupCollapsed("[LaunchBox OS import] Processing selected files");
+    try{
+    console.info("FileList details:",{constructor:fileList?.constructor?.name,length:fileList?.length,isArray:Array.isArray(fileList)});
     const selected=Array.from(fileList||[]).filter(file=>file&&typeof file.name==="string");
+    console.info("Browser-selected files:",selected.map(file=>({name:file.name,size:file.size,type:file.type,lastModified:file.lastModified,webkitRelativePath:file.webkitRelativePath||""})));
     const files=selected.filter(file=>/\.iso$/i.test(file.name)&&Number.isFinite(file.size)&&file.size>0);
     const ignored=selected.length-files.length;
+    console.info("ISO filter result:",{selected:selected.length,accepted:files.length,ignored});
     if(!files.length){
-      toast(selected.length?"No non-empty .iso files were selected.":"No files were selected.");
-      setProjectStatus("Import received "+selected.length+" file(s), but found no non-empty .iso files.");
-      return;
+      const reason=selected.length?"No non-empty .iso files were selected.":"The browser returned an empty FileList.";
+      console.error("[LaunchBox OS import]",reason);
+      toast(reason);setProjectStatus("Import received "+selected.length+" file(s), but found no non-empty .iso files.");return;
     }
     let added=0,duplicates=0,failed=0,sessionOnly=0;
     for(const file of files){
@@ -3342,6 +3366,9 @@ self.onmessage=async function(ev){try{
       (ignored?" · "+ignored+" unsupported/empty file(s) ignored":"");
     setProjectStatus("ISO import finished: "+added+" added, "+duplicates+" duplicate(s), "+failed+" storage failure(s). Boot list currently contains "+state.operatingSystems.length+" image(s).");
     toast(message+".");
+    console.info("Import completed:",{added,duplicates,failed,sessionOnly,ignored,bootListCount:state.operatingSystems.length,indexedDB:!!state.db,memoryOnly:!!state.memoryOnly});
+    }catch(error){console.error("[LaunchBox OS import] Processing exception:",error);throw error;}
+    finally{console.groupEnd();}
   }
   async function removeOperatingSystem(id){
     const record=state.operatingSystems.find(item=>item.id===id);if(!record)return;
@@ -3376,6 +3403,9 @@ self.onmessage=async function(ev){try{
       });
     }
     const bindPicker=picker=>{
+      console.info("[LaunchBox OS import] Picker initialized:",{id:picker.id,accept:picker.accept,multiple:picker.multiple,webkitdirectory:picker.hasAttribute("webkitdirectory"),disabled:picker.disabled,connected:picker.isConnected});
+      picker.addEventListener("click",()=>console.info("[LaunchBox OS import] Picker opened:",picker.id));
+      picker.addEventListener("input",()=>console.info("[LaunchBox OS import] Input event:",picker.id,"file count:",picker.files?.length));
       picker.addEventListener("change",async event=>{
         const files=Array.from(event.currentTarget.files||[]);
         console.info("[LaunchBox OS import] picker change",picker.id,{

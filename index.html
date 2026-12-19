@@ -393,7 +393,8 @@ body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sa
  .window:not(.maximized)::after{display:none}
  .firmware-screen.bios-shell .bios-titlebar{cursor:default;touch-action:pan-y}
 }
-</style>
+
+.virtual-hardware-panel{margin-top:18px;padding:13px 14px;border:1px solid #334663;background:#111c2e;color:var(--text);border-radius:10px}.virtual-hardware-heading{display:flex;align-items:center;justify-content:space-between;font-weight:700;margin-bottom:9px}.virtual-hardware-badge{font:600 10px/1.5 ui-monospace,monospace;letter-spacing:.08em;color:#8ce6ba;border:1px solid #386d58;border-radius:20px;padding:2px 7px}.virtual-hardware-summary{font-size:12px;color:var(--muted);margin-bottom:10px}.virtual-hardware-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.virtual-hardware-controls label{display:grid;gap:5px;color:var(--muted);font-size:11px}.virtual-hardware-controls select{min-width:0;width:100%;padding:7px 6px;background:#0b1423;color:var(--text);border:1px solid #334663;border-radius:6px}.virtual-hardware-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.virtual-hardware-actions button{font-size:11px;padding:7px 9px}.virtual-hardware-note{margin:9px 0 0;font-size:11px;color:var(--muted)}@media(max-width:760px){.virtual-hardware-controls{grid-template-columns:1fr}.virtual-hardware-panel{margin-top:12px}}</style>
 </head>
 <body>
 <div id="projectPermissionGate" tabindex="0" role="dialog" aria-modal="false" aria-labelledby="projectPermissionTitle" style="position:fixed;inset:0;z-index:99999;display:none;align-items:flex-start;justify-content:center;padding:18px 24px;background:rgba(8,12,24,.24);font:13px Tahoma,Arial,sans-serif;color:#18213d;pointer-events:none">
@@ -416,6 +417,17 @@ body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sa
         </div>
         <div class="bios-actions"><label class="bios-add-button" for="osIsoPicker" role="button" tabindex="0">＋ Add operating system</label><label class="bios-folder-button" for="osFolderPicker" role="button" tabindex="0">▰ Import OperatingSystems folder</label></div><div class="bios-entry-actions" aria-label="Boot entry actions"><button type="button" id="renameOsEntry" disabled>Rename</button><button type="button" id="moveOsEntryUp" disabled>Move up</button><button type="button" id="moveOsEntryDown" disabled>Move down</button></div><p id="projectAccessStatus" class="tiny muted" aria-live="polite">Checking project read/write access…</p>
         <div class="bios-device-note"><span class="bios-device-icon">▣</span><span><b>Boot source</b><small>Locally selected operating system image</small></span><span class="bios-device-value">LOCAL</span></div>
+        <section class="virtual-hardware-panel" id="virtualHardwarePanel" aria-labelledby="virtualHardwareHeading">
+          <div class="virtual-hardware-heading"><span id="virtualHardwareHeading">Virtual Hardware</span><span class="virtual-hardware-badge" id="hardwareReadyBadge">CONFIGURED</span></div>
+          <div class="virtual-hardware-summary" id="hardwareSummary" aria-live="polite">Loading virtual hardware profile…</div>
+          <div class="virtual-hardware-controls">
+            <label>Virtual CPUs<select id="hardwareCpuCount"><option value="1">1 core</option><option value="2">2 cores</option><option value="4">4 cores</option><option value="6">6 cores</option><option value="8">8 cores</option></select></label>
+            <label>RAM<select id="hardwareRam"><option value="256">256 MB</option><option value="512">512 MB</option><option value="1024">1 GB</option><option value="2048">2 GB</option><option value="4096">4 GB</option></select></label>
+            <label>Virtual disk<select id="hardwareDisk"><option value="4">4 GB</option><option value="8">8 GB</option><option value="16">16 GB</option><option value="32">32 GB</option><option value="64">64 GB</option><option value="128">128 GB</option></select></label>
+          </div>
+          <div class="virtual-hardware-actions"><button type="button" id="saveHardwareProfile" class="primary">Apply hardware profile</button><button type="button" id="resetHardwareProfile">Restore defaults</button></div>
+          <p class="virtual-hardware-note" id="hardwareStatus" role="status">Hardware settings are saved locally. Devices are virtual definitions; guest execution is a later milestone.</p>
+        </section>
       </section>
       <aside class="bios-help" aria-label="Item help">
         <div class="bios-help-heading">Item Specific Help</div>
@@ -2288,6 +2300,58 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     const offset=(appWindows.size%6)*28;w.style.left="calc(50% - 390px + "+offset+"px)";w.style.top="calc(50% - 270px + "+offset+"px)";w.style.transform="none";
     appWindows.set(key,w);attachWindow(w);return w;
   }
+  // Stage 2: virtual hardware foundation. Memory is sparse/page-backed so a large
+  // configured RAM size never allocates that amount of host memory up front.
+  const VIRTUAL_HARDWARE_KEY="launchbox-virtual-hardware-v1";
+  const DEFAULT_HARDWARE=Object.freeze({architecture:"x86-32",cpuCores:2,ramMiB:512,diskGiB:16});
+  function validateHardwareProfile(input){
+    const p={architecture:"x86-32",cpuCores:Number(input?.cpuCores),ramMiB:Number(input?.ramMiB),diskGiB:Number(input?.diskGiB)};
+    if(![1,2,4,6,8].includes(p.cpuCores))throw new RangeError("CPU core count must be 1, 2, 4, 6, or 8.");
+    if(![256,512,1024,2048,4096].includes(p.ramMiB))throw new RangeError("RAM must be between 256 MB and 4 GB using a supported size.");
+    if(![4,8,16,32,64,128].includes(p.diskGiB))throw new RangeError("Virtual disk must be between 4 GB and 128 GB using a supported size.");
+    return Object.freeze(p);
+  }
+  class VirtualMemory {
+    constructor(sizeMiB){
+      if(!Number.isSafeInteger(sizeMiB)||sizeMiB<1||sizeMiB>4096)throw new RangeError("Invalid virtual memory size.");
+      this.sizeBytes=sizeMiB*1024*1024;this.pageSize=4096;this.pages=new Map();this.regions=[];
+    }
+    check(address,length=1){address=Number(address);length=Number(length);if(!Number.isSafeInteger(address)||!Number.isSafeInteger(length)||address<0||length<0||address+length>this.sizeBytes)throw new RangeError("Virtual memory access is outside configured RAM.");return address;}
+    map(address,length,permissions="rw"){
+      this.check(address,length);if(!length||!/^(r|rw|rx|rwx|x)$/.test(permissions))throw new TypeError("Invalid memory region or permissions.");
+      const end=address+length;if(this.regions.some(r=>address<r.end&&end>r.start))throw new Error("Virtual memory regions cannot overlap.");
+      const region={start:address,end,permissions};this.regions.push(region);return region;
+    }
+    unmap(address,length){this.check(address,length);const end=address+length;this.regions=this.regions.filter(r=>r.end<=address||r.start>=end);const first=Math.floor(address/this.pageSize),last=Math.ceil(end/this.pageSize);for(let p=first;p<last;p++)this.pages.delete(p);}
+    protect(address,length,permissions){this.check(address,length);if(!/^(r|rw|rx|rwx|x)$/.test(permissions))throw new TypeError("Invalid memory permissions.");const end=address+length;let covered=0;for(const r of this.regions){const a=Math.max(address,r.start),b=Math.min(end,r.end);if(b>a){r.permissions=permissions;covered+=b-a;}}if(covered!==length)throw new Error("Cannot protect unmapped memory.");}
+    access(address,length,mode){this.check(address,length);const end=address+length;let cursor=address;for(const r of this.regions.filter(x=>x.end>address&&x.start<end).sort((a,b)=>a.start-b.start)){if(r.start>cursor||!r.permissions.includes(mode))throw new Error("Virtual memory access violation ("+mode+").");cursor=Math.max(cursor,Math.min(end,r.end));if(cursor===end)return;}if(length===0)return;throw new Error("Virtual memory access violation ("+mode+").");}
+    transfer(address,bytes,write){this.access(address,bytes.length,write?"w":"r");let offset=0;while(offset<bytes.length){const at=address+offset,page=Math.floor(at/this.pageSize),within=at%this.pageSize,count=Math.min(bytes.length-offset,this.pageSize-within);let data=this.pages.get(page);if(!data){if(!write)bytes.fill(0,offset,offset+count);else{data=new Uint8Array(this.pageSize);this.pages.set(page,data);}}if(write)data.set(bytes.subarray(offset,offset+count),within);else if(data)bytes.set(data.subarray(within,within+count),offset);offset+=count;}return bytes;}
+    read(address,length){if(!Number.isSafeInteger(length)||length<0||length>16*1024*1024)throw new RangeError("Read length is invalid or exceeds the 16 MiB safety limit.");return this.transfer(address,new Uint8Array(length),false);}
+    write(address,bytes){if(!(bytes instanceof Uint8Array))throw new TypeError("Memory writes require Uint8Array data.");this.transfer(address,bytes,false);this.transfer(address,bytes,true);return bytes.length;}
+    stats(){return {sizeBytes:this.sizeBytes,residentPages:this.pages.size,residentBytes:this.pages.size*this.pageSize,regions:this.regions.length};}
+  }
+  class VirtualCPU {
+    constructor(index,architecture="x86-32"){if(!Number.isInteger(index)||index<0)throw new RangeError("Invalid virtual CPU index.");if(architecture!=="x86-32")throw new Error("Unsupported virtual CPU architecture.");this.index=index;this.architecture=architecture;this.registers={EAX:0,EBX:0,ECX:0,EDX:0,ESI:0,EDI:0,EBP:0,ESP:0,EIP:0,EFLAGS:2};this.state="reset";this.instructionsRetired=0;}
+    reset(){for(const key of Object.keys(this.registers))this.registers[key]=key==="EFLAGS"?2:0;this.instructionsRetired=0;this.state="reset";}
+    snapshot(){return {index:this.index,architecture:this.architecture,state:this.state,instructionsRetired:this.instructionsRetired,registers:{...this.registers}};}
+  }
+  class VirtualDeviceBus {
+    constructor(){this.devices=new Map();}
+    register(device){if(!device||typeof device.id!=="string"||!device.id||this.devices.has(device.id))throw new Error("Virtual device requires a unique ID.");this.devices.set(device.id,Object.freeze({...device}));return this.devices.get(device.id);}
+    get(id){return this.devices.get(id)||null;}
+    list(){return [...this.devices.values()].map(x=>({...x}));}
+  }
+  class VirtualMachineHardware {
+    constructor(profile){this.configure(profile);}
+    configure(profile){const p=validateHardwareProfile(profile);this.profile=p;this.memory=new VirtualMemory(p.ramMiB);this.cpus=Array.from({length:p.cpuCores},(_,i)=>new VirtualCPU(i,p.architecture));this.bus=new VirtualDeviceBus();this.bus.register({id:"primary-display",type:"display",model:"LaunchBox virtual framebuffer",status:"defined"});this.bus.register({id:"keyboard",type:"input",model:"PS/2-compatible keyboard",status:"defined"});this.bus.register({id:"pointer",type:"input",model:"USB HID pointer",status:"defined"});this.bus.register({id:"primary-disk",type:"block-storage",model:"Virtual disk",capacityBytes:p.diskGiB*1024**3,status:"unformatted"});return this;}
+    reset(){this.cpus.forEach(cpu=>cpu.reset());}
+    snapshot(){return {profile:{...this.profile},cpus:this.cpus.map(cpu=>cpu.snapshot()),memory:this.memory.stats(),devices:this.bus.list()};}
+  }
+  function loadHardwareProfile(){try{const raw=localStorage.getItem(VIRTUAL_HARDWARE_KEY);return validateHardwareProfile(raw?JSON.parse(raw):DEFAULT_HARDWARE);}catch(error){console.warn("[Virtual hardware] Ignoring invalid saved profile:",error);return validateHardwareProfile(DEFAULT_HARDWARE);}}
+  let virtualMachineHardware=new VirtualMachineHardware(loadHardwareProfile());
+  function renderHardwareProfile(){const p=virtualMachineHardware.profile;const summary=document.getElementById("hardwareSummary");if(summary)summary.textContent=p.architecture.toUpperCase()+" · "+p.cpuCores+" virtual CPU core(s) · "+(p.ramMiB>=1024?(p.ramMiB/1024)+" GB":p.ramMiB+" MB")+" RAM · "+p.diskGiB+" GB virtual disk";for(const [id,value] of [["hardwareCpuCount",p.cpuCores],["hardwareRam",p.ramMiB],["hardwareDisk",p.diskGiB]]){const el=document.getElementById(id);if(el)el.value=String(value);}const badge=document.getElementById("hardwareReadyBadge");if(badge)badge.textContent="PROFILE READY";}
+  function applyHardwareProfile(){const status=document.getElementById("hardwareStatus");try{const next=validateHardwareProfile({cpuCores:document.getElementById("hardwareCpuCount")?.value,ramMiB:document.getElementById("hardwareRam")?.value,diskGiB:document.getElementById("hardwareDisk")?.value});const replacement=new VirtualMachineHardware(next);try{localStorage.setItem(VIRTUAL_HARDWARE_KEY,JSON.stringify(next));}catch(storageError){console.warn("[Virtual hardware] Could not persist profile:",storageError);if(status)status.textContent="Profile applied for this session, but browser storage rejected saving it: "+(storageError.message||storageError);}virtualMachineHardware=replacement;renderHardwareProfile();if(status&&!status.textContent.startsWith("Profile applied"))status.textContent="Hardware profile applied. Virtual CPUs and sparse RAM are initialized; the virtual disk is currently a device definition, not a formatted disk image.";console.info("[Virtual hardware] Profile applied:",virtualMachineHardware.snapshot());}catch(error){if(status)status.textContent="Could not apply profile: "+(error.message||String(error));console.error("[Virtual hardware] Profile rejected:",error);}}
+  function resetHardwareProfile(){const status=document.getElementById("hardwareStatus");try{localStorage.removeItem(VIRTUAL_HARDWARE_KEY);}catch(error){console.warn("[Virtual hardware] Could not clear saved profile:",error);}virtualMachineHardware=new VirtualMachineHardware(DEFAULT_HARDWARE);renderHardwareProfile();if(status)status.textContent="Default hardware profile restored. No guest state or disk data was changed."}
   const state = { view:"library", files:[], operatingSystems:[], wasiFiles:[], guestFiles:[], wasmArgs:[], wasmEnv:[], selected:null, db:null, memoryOnly:false, toastTimer:0, dragDepth:0, wasmFile:null, wasmWorker:null, wasmWorkerUrl:null, wasmTimer:0, wasmTimeoutMs:30000, x86Worker:null, x86WorkerUrl:null, x86Timer:0, projectDirectoryHandle:null, projectScanBusy:false };
   const dbName = "launchbox-local-library";
   const fmtSize = n => n < 1024 ? n+" B" : n < 1048576 ? (n/1024).toFixed(1)+" KB" : n < 1073741824 ? (n/1048576).toFixed(2)+" MB" : (n/1073741824).toFixed(2)+" GB";
@@ -3793,6 +3857,9 @@ self.onmessage=async function(ev){try{
   }
   // Window interaction handlers are attached to each independently managed window.
   function clock(){const d=new Date();$("#clock").innerHTML=d.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})+"<br>"+d.toLocaleDateString()}clock();setInterval(clock,30000);
+  const applyHardwareButton=document.getElementById("saveHardwareProfile");if(applyHardwareButton)applyHardwareButton.addEventListener("click",applyHardwareProfile);
+  const resetHardwareButton=document.getElementById("resetHardwareProfile");if(resetHardwareButton)resetHardwareButton.addEventListener("click",resetHardwareProfile);
+  renderHardwareProfile();
   (async()=>{try{state.db=await openDB();await loadFiles();renderOperatingSystems();await updateStorageDiagnostics();await restoreProjectAccess();}catch(e){state.memoryOnly=true;console.error("[LaunchBox storage] Initialization failed:",e);toast("Browser storage unavailable; project access and ISO metadata may not persist.");renderOperatingSystems();setProjectStatus("Browser storage is unavailable; project access cannot be remembered.");await updateStorageDiagnostics();}})();
 })();
 </script>

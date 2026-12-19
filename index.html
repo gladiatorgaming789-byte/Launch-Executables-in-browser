@@ -361,19 +361,16 @@ body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sa
 @media(max-width:700px){
   .window-resize-handle{display:none!important}
 }
-/* Shared classic beveled frame, chamfered corners, and visible resize affordances. */
+/* Flat window frames: keep the soft elevation shadow, but remove bevels and chamfered corners. */
 .window:not(.maximized),.firmware-screen.bios-shell{
   position:absolute;box-sizing:border-box;
-  border:3px outset #d7d9df;
-  box-shadow:0 18px 60px #000b,inset 1px 1px 0 #fff,inset -1px -1px 0 #555b68;
-  clip-path:polygon(9px 0,calc(100% - 9px) 0,100% 9px,100% calc(100% - 9px),calc(100% - 9px) 100%,9px 100%,0 calc(100% - 9px),0 9px);
+  border:1px solid #4b5568;
+  border-radius:0;
+  box-shadow:0 18px 60px #000b;
+  clip-path:none;
 }
-.window:not(.maximized)::after,.firmware-screen.bios-shell::after{
-  content:"";position:absolute;inset:0;z-index:60;pointer-events:none;
-  border-top:2px solid #fff;border-left:2px solid #fff;
-  border-right:2px solid #555b68;border-bottom:2px solid #555b68;
-  clip-path:polygon(9px 0,calc(100% - 9px) 0,100% 9px,100% calc(100% - 9px),calc(100% - 9px) 100%,9px 100%,0 calc(100% - 9px),0 9px);
-}
+.window:not(.maximized)::after,.firmware-screen.bios-shell::after{display:none!important;content:none!important}
+.window:not(.maximized),.firmware-screen.bios-shell{border-radius:0;clip-path:none}
 .window:not(.maximized) .titlebar{cursor:move;touch-action:none}
 .firmware-screen.bios-shell{inset:auto;left:50%;top:50%;transform:translate(-50%,-50%);width:min(calc(100% - 64px),1400px);height:min(88vh,820px);height:min(88dvh,820px);min-height:440px;max-height:900px}
 .firmware-screen.bios-shell .bios-titlebar{cursor:move;touch-action:none;user-select:none;-webkit-user-select:none}

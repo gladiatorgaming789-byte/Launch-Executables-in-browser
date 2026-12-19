@@ -2417,9 +2417,116 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     stats(){return {sizeBytes:this.sizeBytes,residentPages:this.pages.size,residentBytes:this.pages.size*this.pageSize,regions:this.regions.length};}
   }
   class VirtualCPU {
-    constructor(index,architecture="x86-32"){if(!Number.isInteger(index)||index<0)throw new RangeError("Invalid virtual CPU index.");if(architecture!=="x86-32")throw new Error("Unsupported virtual CPU architecture.");this.index=index;this.architecture=architecture;this.registers={EAX:0,EBX:0,ECX:0,EDX:0,ESI:0,EDI:0,EBP:0,ESP:0,EIP:0,EFLAGS:2};this.state="reset";this.instructionsRetired=0;}
-    reset(){for(const key of Object.keys(this.registers))this.registers[key]=key==="EFLAGS"?2:0;this.instructionsRetired=0;this.state="reset";}
-    snapshot(){return {index:this.index,architecture:this.architecture,state:this.state,instructionsRetired:this.instructionsRetired,registers:{...this.registers}};}
+    static REGISTER_NAMES=["EAX","ECX","EDX","EBX","ESP","EBP","ESI","EDI"];
+    static FLAG={CF:1,PF:4,AF:16,ZF:64,SF:128,IF:512,DF:1024,OF:2048};
+    constructor(index,architecture="x86-32"){
+      if(!Number.isInteger(index)||index<0)throw new RangeError("Invalid virtual CPU index.");
+      if(architecture!=="x86-32")throw new Error("Unsupported virtual CPU architecture.");
+      this.index=index;this.architecture=architecture;this.registers={EAX:0,EBX:0,ECX:0,EDX:0,ESI:0,EDI:0,EBP:0,ESP:0,EIP:0,EFLAGS:2};
+      this.state="reset";this.instructionsRetired=0;this.lastError=null;
+    }
+    reset(){for(const key of Object.keys(this.registers))this.registers[key]=key==="EFLAGS"?2:0;this.instructionsRetired=0;this.lastError=null;this.state="reset";}
+    snapshot(){return {index:this.index,architecture:this.architecture,state:this.state,instructionsRetired:this.instructionsRetired,lastError:this.lastError,registers:{...this.registers}};}
+    _reg(index){return this.registers[VirtualCPU.REGISTER_NAMES[index&7]]>>>0;}
+    _setReg(index,value){this.registers[VirtualCPU.REGISTER_NAMES[index&7]]=value>>>0;}
+    _flag(bit){return (this.registers.EFLAGS&bit)!==0;}
+    _setFlags(mask,bits){this.registers.EFLAGS=((this.registers.EFLAGS&~mask)|bits|2)>>>0;}
+    _parity(value){let x=value&255;x^=x>>>4;x&=15;return ((0x6996>>>x)&1)===0;}
+    _logicFlags(value){value>>>=0;let bits=(value===0?64:0)|(value&0x80000000?128:0)|(this._parity(value)?4:0);this._setFlags(1|4|16|64|128|2048,bits);return value;}
+    _add(a,b){a>>>=0;b>>>=0;const wide=a+b,result=wide>>>0;let bits=(wide>0xffffffff?1:0)|(result===0?64:0)|(result&0x80000000?128:0)|(this._parity(result)?4:0)|((~(a^b)&(a^result)&0x80000000)?2048:0);this._setFlags(1|4|16|64|128|2048,bits);return result;}
+    _sub(a,b){a>>>=0;b>>>=0;const result=(a-b)>>>0;let bits=(a<b?1:0)|(result===0?64:0)|(result&0x80000000?128:0)|(this._parity(result)?4:0)|(((a^b)&(a^result)&0x80000000)?2048:0);this._setFlags(1|4|16|64|128|2048,bits);return result;}
+    _fetch8(memory){const at=this.registers.EIP>>>0;memory.access(at,1,"x");const value=memory.read(at,1)[0];this.registers.EIP=(at+1)>>>0;return value;}
+    _fetch32(memory){const a=this._fetch8(memory),b=this._fetch8(memory),c=this._fetch8(memory),d=this._fetch8(memory);return (a|(b<<8)|(c<<16)|(d<<24))>>>0;}
+    _signed8(memory){const n=this._fetch8(memory);return n&128?n-256:n;}
+    _signed32(memory){return this._fetch32(memory)|0;}
+    _read32(memory,address){const b=memory.read(address>>>0,4);return (b[0]|(b[1]<<8)|(b[2]<<16)|(b[3]<<24))>>>0;}
+    _write32(memory,address,value){const n=value>>>0;memory.write(address>>>0,new Uint8Array([n&255,(n>>>8)&255,(n>>>16)&255,(n>>>24)&255]));}
+    _push(memory,value){const next=(this.registers.ESP-4)>>>0;this._write32(memory,next,value);this.registers.ESP=next;}
+    _pop(memory){const at=this.registers.ESP>>>0,value=this._read32(memory,at);this.registers.ESP=(at+4)>>>0;return value;}
+    _decodeModRM(memory){
+      const byte=this._fetch8(memory),mod=byte>>>6,reg=(byte>>>3)&7,rm=byte&7;
+      if(mod===3)return {reg,read:()=>this._reg(rm),write:v=>this._setReg(rm,v),isRegister:true};
+      let base=0,index=0,scale=1,disp=0;
+      if(rm===4){
+        const sib=this._fetch8(memory),ss=sib>>>6,idx=(sib>>>3)&7,b=sib&7;scale=1<<ss;
+        if(idx!==4)index=this._reg(idx);
+        if(!(mod===0&&b===5))base=this._reg(b);else disp=this._signed32(memory);
+      }else if(!(mod===0&&rm===5))base=this._reg(rm);else disp=this._signed32(memory);
+      if(mod===1)disp+=this._signed8(memory);else if(mod===2)disp+=this._signed32(memory);
+      const address=(base+index*scale+disp)>>>0;
+      return {reg, address, read:()=>this._read32(memory,address),write:v=>this._write32(memory,address,v),isRegister:false};
+    }
+    _condition(code){
+      const cf=this._flag(1),zf=this._flag(64),sf=this._flag(128),of=this._flag(2048),pf=this._flag(4);
+      switch(code&15){case 0:return of;case 1:return !of;case 2:return cf;case 3:return !cf;case 4:return zf;case 5:return !zf;case 6:return cf||zf;case 7:return !cf&&!zf;case 8:return sf;case 9:return !sf;case 10:return pf;case 11:return !pf;case 12:return sf!==of;case 13:return sf===of;case 14:return zf||(sf!==of);case 15:return !zf&&(sf===of);default:return false;}
+    }
+    step(memory){
+      if(!(memory instanceof VirtualMemory))throw new TypeError("CPU execution requires VirtualMemory.");
+      if(this.state==="halted")return {halted:true};
+      if(this.state==="faulted")throw new Error("CPU is faulted; reset it before execution.");
+      this.state="running";
+      const start=this.registers.EIP>>>0;
+      try{
+        let op=this._fetch8(memory);
+        // Operand-size, address-size, REP, segment and lock prefixes are deliberately
+        // rejected until their architectural semantics are implemented.
+        if(op===0x66||op===0x67||op===0xf0||op===0xf2||op===0xf3||op===0x2e||op===0x36||op===0x3e||op===0x26||op===0x64||op===0x65)throw new Error("Unsupported instruction prefix 0x"+op.toString(16).padStart(2,"0")+".");
+        if(op>=0xb8&&op<=0xbf){this._setReg(op-0xb8,this._fetch32(memory));}
+        else if(op>=0x50&&op<=0x57){this._push(memory,this._reg(op-0x50));}
+        else if(op>=0x58&&op<=0x5f){this._setReg(op-0x58,this._pop(memory));}
+        else if(op>=0x40&&op<=0x47){const cf=this.registers.EFLAGS&1;this._setReg(op-0x40,this._add(this._reg(op-0x40),1));this._setFlags(1,cf);}
+        else if(op>=0x48&&op<=0x4f){const cf=this.registers.EFLAGS&1;this._setReg(op-0x48,this._sub(this._reg(op-0x48),1));this._setFlags(1,cf);}
+        else if(op>=0x70&&op<=0x7f){const d=this._signed8(memory);if(this._condition(op&15))this.registers.EIP=(this.registers.EIP+d)>>>0;}
+        else switch(op){
+          case 0x90:break;
+          case 0x05:this.registers.EAX=this._add(this.registers.EAX,this._fetch32(memory));break;
+          case 0x2d:this.registers.EAX=this._sub(this.registers.EAX,this._fetch32(memory));break;
+          case 0x3d:this._sub(this.registers.EAX,this._fetch32(memory));break;
+          case 0x35:this.registers.EAX=this._logicFlags(this.registers.EAX^this._fetch32(memory));break;
+          case 0x25:this.registers.EAX=this._logicFlags(this.registers.EAX&this._fetch32(memory));break;
+          case 0x0d:this.registers.EAX=this._logicFlags(this.registers.EAX|this._fetch32(memory));break;
+          case 0x89:{const m=this._decodeModRM(memory);m.write(this._reg(m.reg));break;}
+          case 0x8b:{const m=this._decodeModRM(memory);this._setReg(m.reg,m.read());break;}
+          case 0x8d:{const m=this._decodeModRM(memory);if(m.isRegister)throw new Error("LEA requires a memory operand.");this._setReg(m.reg,m.address);break;}
+          case 0x31:{const m=this._decodeModRM(memory);m.write(this._logicFlags(m.read()^this._reg(m.reg)));break;}
+          case 0x33:{const m=this._decodeModRM(memory);this._setReg(m.reg,this._logicFlags(this._reg(m.reg)^m.read()));break;}
+          case 0x01:{const m=this._decodeModRM(memory);m.write(this._add(m.read(),this._reg(m.reg)));break;}
+          case 0x03:{const m=this._decodeModRM(memory);this._setReg(m.reg,this._add(this._reg(m.reg),m.read()));break;}
+          case 0x29:{const m=this._decodeModRM(memory);m.write(this._sub(m.read(),this._reg(m.reg)));break;}
+          case 0x2b:{const m=this._decodeModRM(memory);this._setReg(m.reg,this._sub(this._reg(m.reg),m.read()));break;}
+          case 0x39:{const m=this._decodeModRM(memory);this._sub(m.read(),this._reg(m.reg));break;}
+          case 0x3b:{const m=this._decodeModRM(memory);this._sub(this._reg(m.reg),m.read());break;}
+          case 0x85:{const m=this._decodeModRM(memory);this._logicFlags(m.read()&this._reg(m.reg));break;}
+          case 0x81:case 0x83:{const m=this._decodeModRM(memory),subop=m.reg,imm=op===0x81?this._fetch32(memory):this._signed8(memory);switch(subop){case 0:m.write(this._add(m.read(),imm));break;case 1:m.write(this._logicFlags(m.read()|imm));break;case 4:m.write(this._logicFlags(m.read()&imm));break;case 5:m.write(this._sub(m.read(),imm));break;case 6:m.write(this._logicFlags(m.read()^imm));break;case 7:this._sub(m.read(),imm);break;default:throw new Error("Unsupported 0x"+op.toString(16)+" immediate group operation /"+subop+".");}break;}
+          case 0xc7:{const m=this._decodeModRM(memory);if(m.reg!==0)throw new Error("Unsupported MOV immediate group operation.");m.write(this._fetch32(memory));break;}
+          case 0xff:{const m=this._decodeModRM(memory),v=m.read();switch(m.reg){case 2:this._push(this.registers.EIP);this.registers.EIP=v;break;case 4:this.registers.EIP=v;break;case 6:this._push(v);break;default:throw new Error("Unsupported FF group operation /"+m.reg+".");}break;}
+          case 0xe8:{const d=this._signed32(memory);this._push(this.registers.EIP);this.registers.EIP=(this.registers.EIP+d)>>>0;break;}
+          case 0xe9:{const d=this._signed32(memory);this.registers.EIP=(this.registers.EIP+d)>>>0;break;}
+          case 0xeb:{const d=this._signed8(memory);this.registers.EIP=(this.registers.EIP+d)>>>0;break;}
+          case 0xc3:this.registers.EIP=this._pop(memory);break;
+          case 0xc2:{const amount=this._fetch8(memory)|(this._fetch8(memory)<<8);this.registers.EIP=this._pop(memory);this.registers.ESP=(this.registers.ESP+amount)>>>0;break;}
+          case 0x68:this._push(memory,this._fetch32(memory));break;
+          case 0x6a:this._push(memory,this._signed8(memory));break;
+          case 0xc9:this.registers.ESP=this.registers.EBP>>>0;this.registers.EBP=this._pop(memory);break;
+          case 0x9c:this._push(memory,this.registers.EFLAGS);break;
+          case 0x9d:this.registers.EFLAGS=(this._pop(memory)|2)>>>0;break;
+          case 0x0f:{const second=this._fetch8(memory);if(second>=0x80&&second<=0x8f){const d=this._signed32(memory);if(this._condition(second&15))this.registers.EIP=(this.registers.EIP+d)>>>0;}else throw new Error("Unsupported two-byte opcode 0x0f 0x"+second.toString(16).padStart(2,"0")+".");break;}
+          case 0xf4:this.state="halted";break;
+          default:throw new Error("Unsupported opcode 0x"+op.toString(16).padStart(2,"0")+".");
+        }
+        this.instructionsRetired++;if(this.state!=="halted")this.state="ready";this.lastError=null;
+        return {eip:start,nextEip:this.registers.EIP>>>0,halted:this.state==="halted"};
+      }catch(error){this.state="faulted";this.lastError={eip:start,message:error?.message||String(error)};throw new Error("Virtual CPU "+this.index+" fault at EIP 0x"+start.toString(16)+": "+(error?.message||String(error)));}
+    }
+    run(memory,options={}){
+      const budget=options.maxInstructions===undefined?100000:Number(options.maxInstructions);
+      if(!Number.isSafeInteger(budget)||budget<1||budget>1000000)throw new RangeError("Instruction budget must be between 1 and 1,000,000.");
+      if(this.state==="faulted")throw new Error("CPU is faulted; reset it before execution.");
+      let retired=0;
+      while(retired<budget&&this.state!=="halted"){this.step(memory);retired++;}
+      if(this.state!=="halted")this.state="paused";
+      return {state:this.state,executed:retired,totalInstructions:this.instructionsRetired,eip:this.registers.EIP>>>0,registers:{...this.registers}};
+    }
   }
   class VirtualDeviceBus {
     constructor(){this.devices=new Map();}

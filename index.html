@@ -2890,7 +2890,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     step(){
       if(this.state==="halted")return {halted:true};if(this.state==="faulted")throw new Error("Real-mode CPU is faulted; reset it before execution.");
       this.state="running";const startCS=this.registers.CS,startIP=this._code32()?this.registers.EIP>>>0:this.registers.IP;
-      try{let op=this._fetch8();this.segmentOverride=null;let operand32=this._code32(),repeatPrefix=0;this.addressSizeOverride=this._code32();
+      let faultOpcode=0;try{let op=this._fetch8();faultOpcode=op;this.segmentOverride=null;let operand32=this._code32(),repeatPrefix=0;this.addressSizeOverride=this._code32();
         while(true){
           if([0x26,0x2e,0x36,0x3e,0x64,0x65].includes(op)){this.segmentOverride=({0x26:"ES",0x2e:"CS",0x36:"SS",0x3e:"DS",0x64:"FS",0x65:"GS"})[op];op=this._fetch8();continue;}
           if(op===0x66){operand32=!operand32;op=this._fetch8();continue;}
@@ -3113,7 +3113,7 @@ case 0x06:this._push(this.registers.ES);break;
           case 0xf4:this.state="halted";break;
           default:throw new Error("Unsupported real-mode opcode 0x"+op.toString(16).padStart(2,"0")+".");
         }
-        this.segmentOverride=null;this.addressSizeOverride=false;this.instructionsRetired++;if(this.state!=="halted")this.state="ready";this.lastError=null;const trace={cs:startCS,ip:startIP,eip:this.registers.EIP>>>0,opcode:op,nextCS:this.registers.CS,nextIP:this.registers.IP,nextEIP:this.registers.EIP>>>0,interruptVector:op===0xcd?this.lastInterruptVector:null,halted:this.state==="halted"};if(this.registers.CS!==startCS||(this.registers.IP!==((startIP+1)&0xffff)&&[0xe8,0xe9,0xea,0xeb,0xc3,0xcb,0xcf,0xcd,0xcc,0xce,0xe0,0xe1,0xe2,0xe3].includes(op))){this.recentControlFlow.push({cs:startCS,ip:startIP,opcode:op,nextCS:this.registers.CS,nextIP:this.registers.IP,interruptVector:trace.interruptVector});if(this.recentControlFlow.length>48)this.recentControlFlow.shift();}this.recentInstructions.push(trace);if(this.recentInstructions.length>24)this.recentInstructions.shift();return trace;
+        this.segmentOverride=null;this.addressSizeOverride=false;this.instructionsRetired++;if(this.state!=="halted")this.state="ready";this.lastError=null;const trace={cs:startCS,ip:startIP,eip:this.registers.EIP>>>0,opcode:faultOpcode,nextCS:this.registers.CS,nextIP:this.registers.IP,nextEIP:this.registers.EIP>>>0,interruptVector:op===0xcd?this.lastInterruptVector:null,halted:this.state==="halted"};if(this.registers.CS!==startCS||(this.registers.IP!==((startIP+1)&0xffff)&&[0xe8,0xe9,0xea,0xeb,0xc3,0xcb,0xcf,0xcd,0xcc,0xce,0xe0,0xe1,0xe2,0xe3].includes(op))){this.recentControlFlow.push({cs:startCS,ip:startIP,opcode:op,nextCS:this.registers.CS,nextIP:this.registers.IP,interruptVector:trace.interruptVector});if(this.recentControlFlow.length>48)this.recentControlFlow.shift();}this.recentInstructions.push(trace);if(this.recentInstructions.length>24)this.recentInstructions.shift();return trace;
       }catch(error){
         this.segmentOverride=null;this.addressSizeOverride=false;
         const exceptionVector=this.protectedMode?this._exceptionVectorForError(error):null;

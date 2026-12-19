@@ -3360,41 +3360,45 @@ self.onmessage=async function(ev){try{
     if(help&&record)help.textContent=osEntryName(record)+" · "+fmtSize(record.size)+" · ISO image selected. The VM boot engine will be connected in the next integration stage.";
     if(focus)entry.focus();
   }
-  // Use the same explicit picker activation pattern as the working
-  // iso-backed-windows-runtime branch.
-  const addOperatingSystemButton=document.getElementById("addOperatingSystemButton");
-  const importOperatingSystemsFolderButton=document.getElementById("importOperatingSystemsFolderButton");
-  if(!addOperatingSystemButton||!importOperatingSystemsFolderButton||!osPicker||!osFolderPicker){
-    console.error("LaunchBox OS import controls are missing from the document.");
-    setProjectStatus("Import controls failed to initialize. Reload LaunchBox.");
+  // The visible controls are labels, not buttons with IDs. Validate the
+  // actual file inputs instead of looking up obsolete button IDs (the old
+  // check incorrectly reported initialization failure on every page load).
+  if(!osList||!osEmpty||!osPicker||!osFolderPicker){
+    const missing=["bootList","osEmpty","osIsoPicker","osFolderPicker"]
+      .filter(id=>!document.getElementById(id));
+    const message="OS import cannot initialize; missing element(s): "+missing.join(", ");
+    console.error("[LaunchBox OS import] "+message);
+    setProjectStatus(message);
   }else{
-    // Native label[for] activation opens the associated file input without
-    // inline JavaScript, so it also works under a restrictive script CSP.
     for(const label of document.querySelectorAll(".bios-actions label[role='button']")){
       label.addEventListener("keydown",event=>{
         if(event.key==="Enter"||event.key===" "){event.preventDefault();label.click();}
       });
     }
+    const bindPicker=picker=>{
+      picker.addEventListener("change",async event=>{
+        const files=Array.from(event.currentTarget.files||[]);
+        console.info("[LaunchBox OS import] picker change",picker.id,{
+          count:files.length,
+          files:files.slice(0,30).map(file=>({name:file.name,size:file.size,path:file.webkitRelativePath||""}))
+        });
+        setProjectStatus("Import picker returned "+files.length+" file(s). Processing…");
+        try{
+          await addOperatingSystemFiles(files);
+        }catch(error){
+          const detail=error?.message||String(error);
+          console.error("[LaunchBox OS import] Import failed:",error);
+          setProjectStatus("Import failed: "+detail);
+          toast("Import failed: "+detail);
+        }finally{
+          picker.value="";
+        }
+      });
+      picker.addEventListener("cancel",()=>{picker.value="";});
+    };
+    bindPicker(osPicker);
+    bindPicker(osFolderPicker);
   }
-  async function handleOsPickerChange(event){
-    const picker=event.currentTarget;
-    const files=Array.from(picker.files||[]);
-    console.info("[LaunchBox OS import] picker change",picker.id,"files:",files.map(file=>({name:file.name,size:file.size,path:file.webkitRelativePath||""})));
-    setProjectStatus("Import picker returned "+files.length+" file(s). Processing…");
-    try{
-      await addOperatingSystemFiles(files);
-    }catch(error){
-      console.error("Operating system import failed:",error);
-      setProjectStatus("Import failed: "+(error&&error.message?error.message:String(error)));
-      toast("Import failed: "+(error&&error.message?error.message:"unknown error"));
-    }finally{
-      picker.value="";
-    }
-  }
-  osPicker.onchange=handleOsPickerChange;
-  osFolderPicker.onchange=handleOsPickerChange;
-  osPicker.addEventListener("cancel",()=>{osPicker.value="";});
-  osFolderPicker.addEventListener("cancel",()=>{osFolderPicker.value="";});
   osList.addEventListener("pointermove",event=>{const entry=event.target.closest(".boot-entry");if(entry)selectOsEntry(entry,false);});
   osList.addEventListener("click",event=>{const entry=event.target.closest(".boot-entry");if(!entry)return;selectOsEntry(entry,false);});
   osList.addEventListener("keydown",event=>{

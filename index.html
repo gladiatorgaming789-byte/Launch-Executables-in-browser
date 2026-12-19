@@ -2991,7 +2991,7 @@ self.onmessage=async function(ev){try{
     }finally{state.projectScanBusy=false;}
   }
   async function connectProjectFolder(){
-    if(!projectAccessSupported){setProjectStatus("This browser does not support project-wide folder access. Use the folder import fallback.");toast("Project-wide access requires a Chromium browser with File System Access support.");return;}
+    if(!projectAccessSupported){setProjectStatus("Project-wide folder access is unavailable here. Opening the compatible folder importer.");toast("Choose your OperatingSystems folder.");osFolderPicker.click();return;}
     if(projectButton)projectButton.disabled=true;
     try{
       let handle=await window.showDirectoryPicker({id:"launchbox-project-root",mode:"readwrite"});
@@ -3017,6 +3017,18 @@ self.onmessage=async function(ev){try{
     }catch(error){setProjectStatus("Saved project access could not be restored: "+(error?.message||String(error)));}
   }
   if(projectButton)projectButton.addEventListener("click",connectProjectFolder);
+  // Browsers block directory pickers on page load. Ask at the first user gesture instead.
+  let projectPromptAttempted=false;
+  function promptForProjectOnFirstGesture(event){
+    if(projectPromptAttempted)return;
+    if(event?.target?.closest?.("#osIsoPicker,#osFolderPicker"))return;
+    projectPromptAttempted=true;
+    window.removeEventListener("pointerdown",promptForProjectOnFirstGesture,true);
+    window.removeEventListener("keydown",promptForProjectOnFirstGesture,true);
+    if(!state.projectDirectoryHandle)connectProjectFolder();
+  }
+  window.addEventListener("pointerdown",promptForProjectOnFirstGesture,true);
+  window.addEventListener("keydown",promptForProjectOnFirstGesture,true);
   // Operating-system ISO library and firmware boot-list interaction.
   const osList=document.getElementById("bootList");
   const osEmpty=document.getElementById("osEmpty");
@@ -3071,7 +3083,7 @@ self.onmessage=async function(ev){try{
     const selected=Array.from(fileList||[]).filter(file=>file&&file.name);
     const files=selected.filter(file=>/\.iso$/i.test(file.name));
     const ignored=selected.length-files.length;
-    if(!files.length){toast(selected.length?"No ISO files were found in that selection. Choose the OperatingSystems folder or an OS subfolder.":"No files were selected.");return;}
+    if(!files.length){toast(selected.length?"No ISO files were found. Select the folder containing your .iso files, or choose ISO files directly.":"No files were selected.");return;}
     let added=0,duplicates=0,failed=0,sessionOnly=0;
     for(const file of files){
       const info=getOsFolderInfo(file);

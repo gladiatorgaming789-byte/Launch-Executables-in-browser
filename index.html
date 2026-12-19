@@ -2746,7 +2746,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       this.registers.EIP=targetEip>>>0;
     }
     _pagingEnabled(){return !!((this.controlRegisters.CR0&0x80000000)&&(this.controlRegisters.CR0&1));}
-    _pageFault(linear,access,present,reason){const user=this.cpl===3,write=access==="write",code=(present?1:0)|(write?2:0)|(user?4:0);const error=new Error("Page fault (#PF): "+reason+" at linear address 0x"+(linear>>>0).toString(16)+".");error.pageFault={linear:linear>>>0,errorCode:code,access,reason};throw error;}
+    _pageFault(linear,access,present,reason,reserved=false){const user=this.cpl===3,write=access==="write",code=(present?1:0)|(write?2:0)|(user?4:0)|(reserved?8:0);const error=new Error("Page fault (#PF): "+reason+" at linear address 0x"+(linear>>>0).toString(16)+".");error.pageFault={linear:linear>>>0,errorCode:code,access,reason};throw error;}
     _readPhysical32(address){try{const b=this.memory.read(address>>>0,4);return (b[0]|(b[1]<<8)|(b[2]<<16)|(b[3]<<24))>>>0;}catch(error){throw new Error("Page-table physical read failed: "+error.message);}}
     _writePhysical32(address,value){const n=value>>>0;this.memory.write(address>>>0,new Uint8Array([n&255,(n>>>8)&255,(n>>>16)&255,(n>>>24)&255]));}
     _translateLinear(linear,access="read"){
@@ -2755,7 +2755,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       const address=linear>>>0,cr3=this.controlRegisters.CR3>>>0,pdeAddress=(cr3&0xfffff000)+((address>>>22)&0x3ff)*4;
       let pde;try{pde=this._readPhysical32(pdeAddress);}catch(error){this._pageFault(address,access,false,"page directory is unavailable");}
       if(!(pde&1))this._pageFault(address,access,false,"page-directory entry is not present");
-      if(pde&0x80)this._pageFault(address,access,true,"4 MiB pages are not supported");
+      if(pde&0x80)this._pageFault(address,access,true,"4 MiB pages require CR4.PSE support",true);
       const pteAddress=(pde&0xfffff000)+((address>>>12)&0x3ff)*4;
       let pte;try{pte=this._readPhysical32(pteAddress);}catch(error){this._pageFault(address,access,false,"page table is unavailable");}
       if(!(pte&1))this._pageFault(address,access,false,"page-table entry is not present");

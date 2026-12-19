@@ -3198,7 +3198,6 @@ self.onmessage=async function(ev){try{
       let added=0,updated=0;
       for(const item of found){
         const id="project:"+item.relativePath;
-        discovered.add(id);
         const old=state.operatingSystems.find(x=>x.id===id);
         const file=item.file;
         const validation=await inspectIsoFile(file);
@@ -3207,6 +3206,7 @@ self.onmessage=async function(ev){try{
           console.warn("Skipping invalid project ISO:",item.relativePath,validation.message);
           continue;
         }
+        discovered.add(id);
         // Keep project ISOs on disk. Persist the lightweight file handle and metadata,
         // never the multi-gigabyte ISO blob (which can exceed IndexedDB quota).
         const record={id,name:file.name,displayName:item.folder,folder:item.folder,size:file.size,type:file.type||"application/x-iso9660-image",imageFormat:"iso",lastModified:file.lastModified||0,validation,relativePath:item.relativePath,fileHandle:item.handle,source:"project",addedAt:old?.addedAt||Date.now()};
@@ -3338,7 +3338,7 @@ self.onmessage=async function(ev){try{
         if(type===0&&ascii(i+7,32).toUpperCase().includes("EL TORITO SPECIFICATION"))bootRecord=true;
         if(type===255){terminator=true;break;}
       }
-      const marker=ascii(i,5);
+      const marker=ascii(i+1,5);
       if(marker==="BEA01"||marker==="NSR02"||marker==="NSR03"||marker==="TEA01")udf=true;
     }
     if(!primary&&!udf)return {status:"invalid",message:"No valid ISO-9660 primary volume descriptor or recognized UDF marker was found at the expected descriptor location.",descriptors};

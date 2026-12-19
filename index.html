@@ -354,7 +354,7 @@ body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sa
         <div class="boot-list" id="bootList" role="listbox" aria-label="Operating system images">
           <div class="bios-empty" id="osEmpty"><strong>No operating systems have been added.</strong><span>Add an ISO image or select your OperatingSystems folder to populate this list.</span></div>
         </div>
-        <div class="bios-actions"><button type="button" class="bios-add-button" id="connectProjectButton">▣ Grant project access</button><label class="bios-add-button" for="osIsoPicker" role="button" tabindex="0">＋ Add operating system</label><label class="bios-folder-button" for="osFolderPicker" role="button" tabindex="0">▰ Import OperatingSystems folder</label></div><p id="projectAccessStatus" class="tiny muted" aria-live="polite">Project access not connected. Grant access to scan OperatingSystems automatically.</p>
+        <div class="bios-actions"><button type="button" class="bios-add-button" id="connectProjectButton">▣ Grant project read/write access</button><label class="bios-add-button" for="osIsoPicker" role="button" tabindex="0">＋ Add operating system</label><label class="bios-folder-button" for="osFolderPicker" role="button" tabindex="0">▰ Import OperatingSystems folder</label></div><p id="projectAccessStatus" class="tiny muted" aria-live="polite">Project access not connected. Grant access to scan OperatingSystems automatically.</p>
         <div class="bios-device-note"><span class="bios-device-icon">▣</span><span><b>Boot source</b><small>Locally selected operating system image</small></span><span class="bios-device-value">LOCAL</span></div>
       </section>
       <aside class="bios-help" aria-label="Item help">
@@ -3000,7 +3000,11 @@ self.onmessage=async function(ev){try{
     }finally{state.projectScanBusy=false;}
   }
   async function connectProjectFolder(){
-    if(!projectAccessSupported){setProjectStatus("Project-wide folder access is unavailable here. Opening the compatible folder importer.");toast("Choose your OperatingSystems folder.");osFolderPicker.click();return;}
+    if(!projectAccessSupported){
+      setProjectStatus("Native read/write folder access is not supported by this browser context. No files were uploaded. Open LaunchBox in a Chromium browser that supports the File System Access API to grant direct project-folder access.");
+      toast("Direct read/write folder access is unavailable in this browser.");
+      return;
+    }
     if(projectButton)projectButton.disabled=true;
     try{
       let handle=await window.showDirectoryPicker({id:"launchbox-project-root",mode:"readwrite"});
@@ -3015,7 +3019,7 @@ self.onmessage=async function(ev){try{
     }finally{if(projectButton)projectButton.disabled=false;}
   }
   async function restoreProjectAccess(){
-    if(!projectAccessSupported){if(projectButton)projectButton.disabled=true;setProjectStatus("Project-wide access is not supported in this browser; use the folder import fallback.");return;}
+    if(!projectAccessSupported){setProjectStatus("Native read/write folder access is not supported in this browser context. No files were uploaded. Use a Chromium browser with File System Access API support.");return;}
     try{
       const saved=await getSavedProjectHandle();
       if(!saved?.handle)return;

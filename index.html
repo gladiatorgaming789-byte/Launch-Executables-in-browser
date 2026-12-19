@@ -362,7 +362,7 @@ body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sa
         <div class="boot-list" id="bootList" role="listbox" aria-label="Operating system images">
           <div class="bios-empty" id="osEmpty"><strong>No operating systems have been added.</strong><span>Add an ISO image or select your OperatingSystems folder to populate this list.</span></div>
         </div>
-        <div class="bios-actions"><button type="button" class="bios-add-button" id="addOperatingSystemButton">＋ Add operating system</button><button type="button" class="bios-folder-button" id="importOperatingSystemsFolderButton">▰ Import OperatingSystems folder</button></div><p id="projectAccessStatus" class="tiny muted" aria-live="polite">Checking project read/write access…</p>
+        <div class="bios-actions"><button type="button" class="bios-add-button" id="addOperatingSystemButton" onclick="document.getElementById('osIsoPicker').click()">＋ Add operating system</button><button type="button" class="bios-folder-button" id="importOperatingSystemsFolderButton" onclick="document.getElementById('osFolderPicker').click()">▰ Import OperatingSystems folder</button></div><p id="projectAccessStatus" class="tiny muted" aria-live="polite">Checking project read/write access…</p>
         <div class="bios-device-note"><span class="bios-device-icon">▣</span><span><b>Boot source</b><small>Locally selected operating system image</small></span><span class="bios-device-value">LOCAL</span></div>
       </section>
       <aside class="bios-help" aria-label="Item help">
@@ -3368,8 +3368,11 @@ self.onmessage=async function(ev){try{
     console.error("LaunchBox OS import controls are missing from the document.");
     setProjectStatus("Import controls failed to initialize. Reload LaunchBox.");
   }else{
-    addOperatingSystemButton.addEventListener("click",()=>osPicker.click());
-    importOperatingSystemsFolderButton.addEventListener("click",()=>osFolderPicker.click());
+    // Inline click handlers on the buttons provide the picker activation
+    // synchronously, even if another part of the large legacy script fails.
+    // Keep these listeners as a harmless fallback for scripted activation.
+    addOperatingSystemButton.addEventListener("click",()=>{if(!osPicker.files?.length)console.info("Opening ISO picker");});
+    importOperatingSystemsFolderButton.addEventListener("click",()=>{if(!osFolderPicker.files?.length)console.info("Opening OperatingSystems folder picker");});
   }
   async function handleOsPickerChange(event){
     const picker=event.currentTarget;

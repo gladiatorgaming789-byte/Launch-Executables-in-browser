@@ -162,12 +162,8 @@ html{height:100%;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 @keyframes windowOpen{from{opacity:0;transform:translateY(8px) scale(.99)}to{opacity:1;transform:translateY(0) scale(1)}}
 .task-app.running:after{content:"";position:absolute;bottom:2px;left:50%;width:5px;height:3px;border-radius:3px;background:#aaa;transform:translateX(-50%)}
 .task-app.active.running:after{width:14px;background:#60cdff}
-.desktop-context{position:absolute;z-index:120;min-width:205px;padding:5px;background:#242424f5;border:1px solid #555;border-radius:7px;box-shadow:0 12px 35px #0009;backdrop-filter:blur(24px)}
-.desktop-context.hidden,.desktop-selection.hidden{display:none}
-.desktop-context button{display:flex;align-items:center;gap:11px;width:100%;min-height:32px;padding:5px 10px;text-align:left;background:transparent;border:0;border-radius:4px;color:#f3f3f3;font-size:12px}
-.desktop-context button:hover{background:#ffffff18}.desktop-context button>span{flex:1}
+
 .context-separator{height:1px;margin:4px 5px;background:#ffffff20}
-.desktop-selection{position:absolute;z-index:2;border:1px solid #83caff;background:#60aaff25;pointer-events:none}
 @media(max-width:700px){.window,.window.maximized{left:0!important;top:0!important;transform:none!important;width:100vw;min-width:0;height:calc(100dvh - 54px - env(safe-area-inset-bottom));border-radius:0}.window:not(.focused){display:none}.desk-icon{width:68px;min-height:68px}}
 @media(prefers-reduced-motion:reduce){.window{animation:none}}
 
@@ -416,8 +412,6 @@ body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sa
     <div class="titlebar" id="titlebar"><span id="windowGlyph">🗂️</span><strong id="windowTitle">My Library</strong><div class="win-actions"><button id="minimizeWindow" aria-label="Minimize">&#8211;</button><button id="maximizeWindow" aria-label="Maximize">&#9744;</button><button id="closeWindow" aria-label="Close">&#10005;</button></div></div>
     <div class="win-body" id="windowBody"></div><div class="window-footer" id="windowFooter">Files stay in this browser profile on this device.</div>
   </section>
-  <div class="desktop-context hidden" id="desktopContext" role="menu" aria-label="Desktop actions"><button role="menuitem" data-context="refresh">↻ <span>Refresh</span></button><button role="menuitem" data-context="import">＋ <span>Import files</span></button><div class="context-separator"></div><button role="menuitem" data-context="about">ⓘ <span>About LaunchBox</span></button></div>
-  <div class="desktop-selection hidden" id="desktopSelection" aria-hidden="true"></div>
   <div class="toast hidden" id="toast" role="status"></div>
   <input id="filePicker" type="file" multiple hidden>
   <input id="osIsoPicker" class="file-picker-input" type="file" accept=".iso,application/x-iso9660-image" multiple>
@@ -3589,15 +3583,13 @@ self.onmessage=async function(ev){try{
   });
   renderOperatingSystems();
   const desktop=$("#desktop");desktop.addEventListener("dragover",e=>{e.preventDefault()});desktop.addEventListener("drop",e=>{if(e.dataTransfer.files.length){e.preventDefault();importFiles(e.dataTransfer.files)}});
-  const contextMenu=$("#desktopContext"),selectionBox=$("#desktopSelection");
-  const hideContext=()=>contextMenu.classList.add("hidden");
-  desktop0.addEventListener("contextmenu",e=>{if(e.target.closest(".window,.taskbar,.start-menu,.desktop-context"))return;e.preventDefault();const icon=e.target.closest(".desk-icon");if(icon)document.querySelectorAll(".desk-icon").forEach(x=>x.classList.toggle("sel",x===icon));contextMenu.style.left=Math.max(6,Math.min(e.clientX,innerWidth-220))+"px";contextMenu.style.top=Math.max(6,Math.min(e.clientY,innerHeight-150))+"px";contextMenu.classList.remove("hidden");});
-  document.addEventListener("pointerdown",e=>{if(!e.target.closest("#desktopContext"))hideContext();});
-  contextMenu.addEventListener("click",e=>{const action=e.target.closest("[data-context]")?.dataset.context;if(!action)return;hideContext();if(action==="import")$("#filePicker").click();else if(action==="about")openWindow("about");else{document.querySelectorAll(".desk-icon").forEach(x=>x.classList.remove("sel"));toast("Desktop refreshed.");}});
-  let selecting=null;
-  desktop0.addEventListener("pointerdown",e=>{if(e.button!==0||e.target.closest(".desk-icon,.window,.taskbar,.start-menu,.desktop-context"))return;selecting={x:e.clientX,y:e.clientY};selectionBox.classList.remove("hidden");Object.assign(selectionBox.style,{left:e.clientX+"px",top:e.clientY+"px",width:"0",height:"0"});document.querySelectorAll(".desk-icon").forEach(x=>x.classList.remove("sel"));});
-  document.addEventListener("pointermove",e=>{if(!selecting)return;const x=Math.min(selecting.x,e.clientX),y=Math.min(selecting.y,e.clientY),w=Math.abs(e.clientX-selecting.x),hh=Math.abs(e.clientY-selecting.y);Object.assign(selectionBox.style,{left:x+"px",top:y+"px",width:w+"px",height:hh+"px"});const box={left:x,top:y,right:x+w,bottom:y+hh};document.querySelectorAll(".desk-icon").forEach(icon=>{const r=icon.getBoundingClientRect();icon.classList.toggle("sel",r.right>box.left&&r.left<box.right&&r.bottom>box.top&&r.top<box.bottom);});});
-  document.addEventListener("pointerup",()=>{if(selecting){selecting=null;selectionBox.classList.add("hidden");}});
+  // This is a firmware-style boot manager, not a desktop shell.
+  // Suppress the browser's native context menu on the boot surface; window
+  // content controls retain their normal right-click behavior.
+  desktop0.addEventListener("contextmenu",event=>{
+    if(event.target.closest(".window,input,textarea,select,[contenteditable='true']"))return;
+    event.preventDefault();
+  });
   // Window interaction handlers are attached to each independently managed window.
   function clock(){const d=new Date();$("#clock").innerHTML=d.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})+"<br>"+d.toLocaleDateString()}clock();setInterval(clock,30000);
   (async()=>{try{state.db=await openDB();await loadFiles();renderOperatingSystems();await restoreProjectAccess();}catch(e){state.memoryOnly=true;toast("Browser storage unavailable; project access and ISO metadata may not persist.");renderOperatingSystems();setProjectStatus("Browser storage is unavailable; project access cannot be remembered.");}})();

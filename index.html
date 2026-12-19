@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; worker-src blob:; manifest-src 'none';">
-<title>LaunchBox — Browser Desktop</title>
+<title>LaunchBox — Boot Manager</title>
 <style>
 :root{color-scheme:dark;--bg:#080d18;--panel:#101a2b;--panel2:#16243a;--line:#263752;--text:#e8efff;--muted:#93a5c2;--blue:#67a8ff;--cyan:#6ee7df;--red:#ff8585;--green:#72dfac;--shadow:0 22px 70px #0008}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100vh;overflow:hidden}
@@ -193,19 +193,70 @@ html{height:100%;-webkit-text-size-adjust:100%;text-size-adjust:100%}
   .taskbar > .task-app{min-width:38px;min-height:40px}
 }
 
+
+/* Firmware-inspired startup interface */
+body{background:#071321;overflow:hidden}
+.desktop{background:radial-gradient(ellipse at 50% 38%,#183c61 0,#0c2947 42%,#07182d 78%,#050d19 100%)}
+.desktop:before{background:linear-gradient(115deg,transparent 49.8%,#8db8e00a 50%,transparent 50.2%),repeating-linear-gradient(0deg,#ffffff05 0 1px,transparent 1px 4px);opacity:.45;pointer-events:none}
+.firmware-screen{position:absolute;inset:0;display:flex;flex-direction:column;padding:clamp(18px,4vw,48px) clamp(16px,5vw,64px) 18px;z-index:1}
+.firmware-top{height:64px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #8db7d43d;padding-bottom:18px}
+.firmware-brand{display:flex;align-items:center;gap:13px;letter-spacing:2px}.firmware-logo{width:38px;height:38px;border:1px solid #a6d6f277;background:#b6dcf01a;display:grid;place-items:center;color:#d7f0ff;font-size:22px;font-weight:800}.firmware-brand strong{display:block;font-size:15px;color:#e7f5ff}.firmware-brand small{display:block;color:#8bb2ce;font-size:9px;letter-spacing:3px;margin-top:2px}
+.firmware-version{font:10px/1.4 ui-monospace,Consolas,monospace;letter-spacing:1.1px;color:#8fb2cc}
+.firmware-content{width:min(1020px,100%);margin:auto;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(245px,.8fr);gap:22px;align-items:stretch;padding:28px 0}
+.boot-panel,.system-panel{border:1px solid #8ab4d15c;background:linear-gradient(145deg,#0c2540ed,#081a30f2);box-shadow:0 24px 65px #0005}
+.boot-panel{padding:clamp(17px,3vw,28px)}
+.panel-heading{display:flex;gap:13px;align-items:center;margin-bottom:23px}.heading-mark{width:34px;height:34px;display:grid;place-items:center;border:1px solid #7eb6d85c;color:#9bd7ff;background:#80bce514;font-size:19px;flex:none}
+.panel-heading h1,.panel-heading h2{font-size:19px;font-weight:600;letter-spacing:.2px;margin:0;color:#eff8ff}.panel-heading p{font-size:12px;color:#91b0c8;margin:4px 0 0}.panel-heading.compact{margin-bottom:20px}.panel-heading.compact h2{font-size:16px}
+.boot-list{display:grid;gap:7px}
+.boot-entry{width:100%;display:flex;align-items:center;gap:13px;text-align:left;min-height:66px;padding:10px 13px;border-radius:2px;border:1px solid transparent;background:#ffffff08;color:#d9eaf7;transition:background .12s,border-color .12s;cursor:pointer}
+.boot-entry:hover:not(:disabled),.boot-entry:focus-visible{background:#367eae30;border-color:#8cc9f080;outline:none}
+.boot-entry.selected{background:#277db34a;border-color:#8dcdf0;box-shadow:inset 3px 0 #a6ddff}
+.boot-entry:disabled{opacity:.72;cursor:not-allowed}
+.boot-icon{width:34px;height:34px;display:grid;place-items:center;flex:none;background:#9bc9e817;border:1px solid #9bc9e83b;color:#b5e2ff;font-size:19px}
+.boot-entry-copy{min-width:0;display:block;flex:1}.boot-entry-copy strong{display:block;font-size:13px;font-weight:600;color:#e9f5ff}.boot-entry-copy small{display:block;color:#91aec5;font-size:11px;margin-top:4px;line-height:1.35}
+.boot-entry-arrow{font-size:22px;color:#9bc9e8;padding:0 4px}.boot-entry-state{font:9px ui-monospace,Consolas,monospace;letter-spacing:.6px;color:#d9bd83;white-space:nowrap}
+.boot-help{display:flex;gap:17px;flex-wrap:wrap;border-top:1px solid #8ab4d132;margin-top:18px;padding-top:15px;color:#8faec4;font:10px ui-monospace,Consolas,monospace}
+kbd{font:inherit;color:#e1f2ff;border:1px solid #8cb6d25c;background:#ffffff0b;padding:2px 5px;margin-right:3px}
+.system-panel{padding:clamp(17px,3vw,24px)}
+.system-status{display:flex;gap:11px;align-items:center;padding:13px;border:1px solid #70c9a23b;background:#56b58a0d}.system-status>i{width:9px;height:9px;border-radius:50%;background:#72dfac;box-shadow:0 0 12px #72dfac}.system-status strong,.system-status small{display:block}.system-status strong{font-size:12px;color:#d9f5e7}.system-status small{font-size:10px;color:#91b7a5;margin-top:3px}
+.system-details{margin:17px 0 0}.system-details div{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid #8ab4d125;font-size:11px}.system-details dt{color:#91aec5}.system-details dd{margin:0;text-align:right;color:#d5e8f5}.system-details .status-off{color:#d9bd83}
+.system-note{margin-top:20px;padding:13px;border-left:2px solid #72bce5;background:#ffffff08}.system-note strong{font-size:11px;color:#c9e8fa}.system-note p{font-size:10px;line-height:1.55;color:#8faec4;margin:6px 0 0}
+.firmware-footer{display:flex;justify-content:space-between;gap:15px;border-top:1px solid #8db7d42e;padding-top:12px;color:#7899b1;font:10px ui-monospace,Consolas,monospace}.firmware-footer b{color:#9bd7ff;padding:0 5px}
+.legacy-start,.legacy-task-apps,.start-menu{display:none!important}
+.window{z-index:8}
+@media(max-width:760px){.firmware-screen{padding:15px 13px 12px}.firmware-top{height:53px}.firmware-version{font-size:8px;max-width:120px;text-align:right}.firmware-content{grid-template-columns:1fr;gap:12px;padding:17px 0;overflow:auto}.boot-panel,.system-panel{padding:15px}.panel-heading{margin-bottom:15px}.boot-entry{min-height:60px;padding:9px}.boot-entry-state{font-size:8px}.system-panel{padding:15px}.system-note{margin-top:13px}.firmware-footer{font-size:9px}.boot-help{gap:9px;font-size:9px}}
+@media(max-width:390px){.boot-entry{gap:8px}.boot-entry-state{display:none}.firmware-version{max-width:100px}.firmware-footer{font-size:8px}}
+
 </style>
 </head>
 <body>
 <div class="desktop" id="desktop">
-  <header class="brand"><div class="brand-mark">L</div><div><h1>LaunchBox</h1><p>Your local browser desktop</p></div></header>
-  <nav class="desktop-icons" aria-label="Desktop apps">
-    <button class="desk-icon" data-open="library"><span class="glyph">🗂️</span><span>My Library</span></button>
-    <button class="desk-icon" data-open="compat"><span class="glyph">🧪</span><span>Compatibility</span></button>
-    <button class="desk-icon" data-open="wasm"><span class="glyph">🌐</span><span>WASM Runtime</span></button>
-    <button class="desk-icon" data-open="about"><span class="glyph">ℹ️</span><span>About</span></button>
-  </nav>
-  <main class="hero"><div class="eyebrow">A desktop that lives in your browser</div><h2>Bring your programs.<br>Know what can run.</h2><p>Import executable files, keep a local library, and inspect their platform and architecture. LaunchBox runs as a single local website—no server or companion app.</p><div class="hero-actions"><button class="primary" id="heroImport">＋ Import files</button><button id="heroLibrary">Open library</button><button id="heroWasm">Run WebAssembly</button></div><div class="notice">Important: a browser page cannot directly launch native Windows, Linux, or macOS executables. LaunchBox identifies compatibility and provides a foundation for browser-based runtimes; it does not pretend native files are running.</div></main>
-  <div class="taskbar"><button class="task-start" id="startButton" aria-label="Open Start menu" aria-controls="startMenu" aria-expanded="false"><span class="winlogo"><i></i><i></i><i></i><i></i></span></button><button class="task-app" data-open="library" title="Library">🗂️</button><button class="task-app" data-open="compat" title="Compatibility">🧪</button><button class="task-app" data-open="wasm" title="WebAssembly runtime">🌐</button><button class="task-app" data-open="about" title="About LaunchBox">ℹ️</button><button class="task-app" data-open="console" title="Command Prompt">⌨️</button><div class="tray"><span><i class="status-dot"></i>Local only</span><span id="clock"></span></div></div>
+  <main class="firmware-screen" aria-label="LaunchBox boot manager">
+    <div class="firmware-top"><div class="firmware-brand"><div class="firmware-logo">L</div><div><strong>LAUNCHBOX</strong><small>BOOT MANAGER</small></div></div><div class="firmware-version">LOCAL SYSTEM&nbsp; • &nbsp;UEFI-STYLE INTERFACE</div></div>
+    <div class="firmware-content">
+      <section class="boot-panel" aria-labelledby="bootHeading">
+        <div class="panel-heading"><span class="heading-mark">▤</span><div><h1 id="bootHeading">Boot selection</h1><p>Select an environment or utility to start.</p></div></div>
+        <div class="boot-list" id="bootList" role="listbox" aria-label="Boot options">
+          <button class="boot-entry" type="button" role="option" aria-selected="false" data-boot-action="reactos" disabled title="ReactOS virtual machine integration is being prepared"><span class="boot-icon os-icon">▣</span><span class="boot-entry-copy"><strong>ReactOS Virtual Machine</strong><small>Operating system environment · integration in progress</small></span><span class="boot-entry-state">COMING SOON</span></button>
+          <button class="boot-entry selected" type="button" role="option" aria-selected="true" data-open="library"><span class="boot-icon">▤</span><span class="boot-entry-copy"><strong>LaunchBox File Library</strong><small>Browse imported programs and inspect executable details</small></span><span class="boot-entry-arrow">›</span></button>
+          <button class="boot-entry" type="button" role="option" aria-selected="false" id="heroImport"><span class="boot-icon">＋</span><span class="boot-entry-copy"><strong>Import Programs</strong><small>Add local files to the LaunchBox library</small></span><span class="boot-entry-arrow">›</span></button>
+          <button class="boot-entry" type="button" role="option" aria-selected="false" data-open="wasm"><span class="boot-icon">⌘</span><span class="boot-entry-copy"><strong>WebAssembly Runtime</strong><small>Run compatible WASI modules in an isolated worker</small></span><span class="boot-entry-arrow">›</span></button>
+          <button class="boot-entry" type="button" role="option" aria-selected="false" data-open="compat"><span class="boot-icon">✓</span><span class="boot-entry-copy"><strong>Compatibility & Diagnostics</strong><small>Inspect supported formats and run development tests</small></span><span class="boot-entry-arrow">›</span></button>
+          <button class="boot-entry" type="button" role="option" aria-selected="false" data-open="about"><span class="boot-icon">ⓘ</span><span class="boot-entry-copy"><strong>System Information</strong><small>Runtime status, privacy, and project information</small></span><span class="boot-entry-arrow">›</span></button>
+        </div>
+        <div class="boot-help"><span><kbd>↑</kbd><kbd>↓</kbd> Select</span><span><kbd>ENTER</kbd> Open selected</span><span><kbd>CLICK</kbd> Select / open</span></div>
+      </section>
+      <aside class="system-panel">
+        <div class="panel-heading compact"><span class="heading-mark">◈</span><div><h2>System overview</h2><p>Browser-hosted environment</p></div></div>
+        <div class="system-status"><i></i><span><strong>LaunchBox ready</strong><small>Running locally in this browser</small></span></div>
+        <dl class="system-details"><div><dt>Boot mode</dt><dd>Browser / local file</dd></div><div><dt>Network access</dt><dd class="status-off">Disabled</dd></div><div><dt>Storage</dt><dd>Local browser database</dd></div><div><dt>OS runtime</dt><dd>ReactOS · preparing</dd></div></dl>
+        <div class="system-note"><strong>About this boot menu</strong><p>This interface is the LaunchBox startup screen. Select an entry with your mouse or keyboard. Native operating systems will only be shown as bootable when their runtime is available.</p></div>
+      </aside>
+    </div>
+    <footer class="firmware-footer"><span>LaunchBox <b>•</b> Standalone browser environment</span><span id="clock"></span></footer>
+  </main>
+  <button class="legacy-start" id="startButton" aria-hidden="true" tabindex="-1"></button>
+  <nav class="legacy-task-apps" aria-hidden="true"><button class="task-app" data-open="library"></button><button class="task-app" data-open="compat"></button><button class="task-app" data-open="wasm"></button><button class="task-app" data-open="about"></button><button class="task-app" data-open="console"></button></nav>
   <section class="start-menu hidden" id="startMenu" role="dialog" aria-label="Start menu">
     <div class="start-top"><div><strong>LaunchBox</strong><small>Find apps, files, and tools</small></div><span class="start-local"><i></i> Local session</span></div>
     <label class="sr-only" for="startSearch">Search apps and files</label><input class="search" id="startSearch" placeholder="Search apps and tools" autocomplete="off">
@@ -2721,7 +2772,7 @@ self.onmessage=async function(ev){try{
   $("#heroImport").onclick=()=>$("#filePicker").click();$("#heroLibrary").onclick=()=>openWindow("library");$("#heroWasm").onclick=()=>openWasmRunner();
   const openShortcut=e=>{
     const target=e.target instanceof Element?e.target:e.target&&e.target.parentElement;
-    const b=target&&target.closest("[data-open]");if(!b||e.type!=="click")return;
+    const b=target&&target.closest("[data-open]");if(!b||e.type!=="click")return;if(b.classList.contains("boot-entry")){document.querySelectorAll("#bootList .boot-entry").forEach(item=>{const active=item===b;item.classList.toggle("selected",active);item.setAttribute("aria-selected",String(active));});}
     const view=b.dataset.open;if(!["console","library","compat","wasm","details","about"].includes(view))return;
     e.preventDefault();e.stopImmediatePropagation();
     if(b.classList.contains("desk-icon")){
@@ -2735,6 +2786,32 @@ self.onmessage=async function(ev){try{
   $("#startButton").onclick=()=>{const menu=$("#startMenu"),open=menu.classList.toggle("hidden")===false;$("#startButton").setAttribute("aria-expanded",String(open));if(open){$("#startSearch").value="";document.querySelectorAll("#startMenu .tile").forEach(t=>t.style.display="");$("#startNoResults").hidden=true;requestAnimationFrame(()=>$("#startSearch").focus());}};
   document.addEventListener("click",e=>{if(!e.target.closest("#startMenu")&&!e.target.closest("#startButton")){$("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");}});
   document.addEventListener("keydown",e=>{if(e.key==="Escape"){$("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");if(activeWindow)hideWindow(activeWindow);}});
+
+  // Boot-menu selection: mouse users can select entries; Enter opens the selected action.
+  (function(){
+    const list=document.getElementById("bootList");
+    if(!list)return;
+    const entries=()=>Array.from(list.querySelectorAll(".boot-entry"));
+    function select(entry,focus){
+      if(!entry||entry.disabled)return;
+      entries().forEach(item=>{const active=item===entry;item.classList.toggle("selected",active);item.setAttribute("aria-selected",String(active));});
+      if(focus)entry.focus();
+    }
+    function activate(entry){
+      if(!entry||entry.disabled)return;
+      const target=entry.dataset.open;
+      if(target)openWindow(target);
+      else if(entry.id==="heroImport")document.getElementById("filePicker").click();
+    }
+    list.addEventListener("pointermove",event=>{const entry=event.target.closest(".boot-entry");if(entry)select(entry,false);});
+    list.addEventListener("click",event=>{const entry=event.target.closest(".boot-entry");if(!entry)return;select(entry,false);activate(entry);});
+    list.addEventListener("keydown",event=>{
+      const available=entries().filter(entry=>!entry.disabled);let index=available.indexOf(event.target.closest(".boot-entry"));if(index<0)index=0;
+      if(event.key==="ArrowDown"||event.key==="ArrowUp"){event.preventDefault();index=(index+(event.key==="ArrowDown"?1:-1)+available.length)%available.length;select(available[index],true);}
+      else if(event.key==="Home"||event.key==="End"){event.preventDefault();select(event.key==="Home"?available[0]:available[available.length-1],true);}
+      else if(event.key==="Enter"||event.key===" "){event.preventDefault();activate(available[index]);}
+    });
+  })();
   const desktop=$("#desktop");desktop.addEventListener("dragover",e=>{e.preventDefault()});desktop.addEventListener("drop",e=>{if(e.dataTransfer.files.length){e.preventDefault();importFiles(e.dataTransfer.files)}});
   const contextMenu=$("#desktopContext"),selectionBox=$("#desktopSelection");
   const hideContext=()=>contextMenu.classList.add("hidden");

@@ -2910,25 +2910,33 @@ self.onmessage=async function(ev){try{
   const osEmpty=document.getElementById("osEmpty");
   const osPicker=document.getElementById("osIsoPicker");
   const osFolderPicker=document.getElementById("osFolderPicker");
-  function osEntryName(record){return record.displayName||record.name.replace(/\.iso$/i,"");}
+  function osEntryName(record){return record.displayName||record.folder||record.name.replace(/\.iso$/i,"");}
+  function getOsFolderInfo(file){
+    const raw=String(file.webkitRelativePath||file.name||"").replace(/\\/g,"/");
+    const parts=raw.split("/").filter(Boolean);
+    const fileName=parts.pop()||file.name;
+    const rootIndex=parts.findIndex(part=>part.toLowerCase()==="operatingsystems");
+    const folderParts=rootIndex>=0?parts.slice(rootIndex+1):parts;
+    const folder=folderParts.length?folderParts[0]:"";
+    return {folder,displayName:folder||fileName.replace(/\.iso$/i,""),relativePath:raw||fileName};
+  }
   function renderOperatingSystems(){
     if(!osList)return;
-    const records=[...state.operatingSystems].sort((a,b)=>String(a.displayName||a.name).localeCompare(String(b.displayName||b.name))||String(a.name).localeCompare(String(b.name)));
+    const records=[...state.operatingSystems].sort((a,b)=>String(osEntryName(a)).localeCompare(String(osEntryName(b)))||String(a.name).localeCompare(String(b.name)));
     osList.querySelectorAll(".boot-entry").forEach(node=>node.remove());
     if(osEmpty)osEmpty.hidden=records.length>0;
-    for(const record of records){
+    records.forEach((record,index)=>{
       const entry=document.createElement("button");
       entry.type="button";entry.className="boot-entry";entry.setAttribute("role","option");entry.setAttribute("aria-selected","false");entry.dataset.isoId=record.id;
-      const index=String(records.indexOf(record)+1).padStart(2,"0");
-      const size=fmtSize(record.size||0);
-      entry.innerHTML='<span class="bios-entry-index">'+index+'</span><span class="boot-entry-copy"><strong></strong><small></small></span><span class="boot-entry-state">'+esc((record.imageFormat||"iso").toUpperCase())+' · '+esc(size)+'</span>';
+      entry.innerHTML='<span class="bios-entry-index">'+String(index+1).padStart(2,"0")+'</span><span class="boot-entry-copy"><strong></strong><small></small></span><span class="boot-entry-state">'+esc((record.imageFormat||"iso").toUpperCase())+' · '+esc(fmtSize(record.size||0))+'</span>';
       entry.querySelector("strong").textContent=osEntryName(record);
       entry.querySelector("small").textContent=(record.folder?record.folder+" · ":"")+record.name;
       osList.appendChild(entry);
-    }
+    });
     const count=records.length;
-    document.getElementById("osCount").textContent=count+" boot image"+(count===1?"":"s");
-    document.getElementById("biosImageCount").textContent=count+" detected";
+    const countLabel=document.getElementById("osCount"),imageCount=document.getElementById("biosImageCount");
+    if(countLabel)countLabel.textContent=count+" boot image"+(count===1?"":"s");
+    if(imageCount)imageCount.textContent=count+" detected";
     const help=document.getElementById("biosHelpText");
     if(help&&!count)help.textContent="No operating systems have been added. Select Add operating system or import your OperatingSystems folder.";
     else if(help&&count===1)help.textContent="1 operating system image is available. Select it to view its details.";
@@ -2949,40 +2957,25 @@ self.onmessage=async function(ev){try{
   }
   async function addOperatingSystemFiles(fileList){
     const selected=Array.from(fileList||[]).filter(file=>file&&file.name);
-    const supported=/\.(iso|img|ima|bin|vhd|vhdx|qcow2|raw)$/i;
-    const files=selected.filter(file=>supported.test(file.name));
+    const files=selected.filter(file=>/\.iso$/i.test(file.name));
     const ignored=selected.length-files.length;
-    if(!files.length){toast(selected.length?"No supported disk images found. Choose ISO, IMG, VHD, VHDX, QCOW2, RAW, or BIN files.":"No files were selected.");return;}
+    if(!files.length){toast(selected.length?"No ISO files were found in that selection. Choose the OperatingSystems folder or an OS subfolder.":"No files were selected.");return;}
     let added=0,duplicates=0,failed=0,sessionOnly=0;
     for(const file of files){
-      const relative=(file.webkitRelativePath||file.name).replace(/\\/g,"/").split("/").filter(Boolean);
-      const rootIsOperatingSystems=relative.length>1&&relative[0].toLowerCase()==="operatingsystems";
-      const folder=relative.length>1?(rootIsOperatingSystems?(relative.length>2?relative[1]:""):relative[0]):"";
-      const displayName=folder||file.name.replace(/\.(iso|img|ima|bin|vhd|vhdx|qcow2|raw)$/i,"");
-      const id=[relative.join("/"),file.size,file.lastModified||0].join("|");
+      const info=getOsFolderInfo(file);
+      const id=[info.relativePath,file.size,file.lastModified||0].join("|");
       if(state.operatingSystems.some(item=>item.id===id)){duplicates++;continue;}
-      const record={id,name:file.name,displayName,folder,size:file.size,type:file.type||(/\.iso$/i.test(file.name)?"application/x-iso9660-image":"application/octet-stream"),imageFormat:(file.name.match(/\.(iso|img|ima|bin|vhd|vhdx|qcow2|raw)$/i)||["","unknown"])[1].toLowerCase(),lastModified:file.lastModified||0,relativePath:relative.join("/"),blob:file,addedAt:Date.now()};
-      // Render immediately. Large disk images can exceed IndexedDB quota, but
-      // that must not make the newly selected OS disappear from this session.
-      state.operatingSystems.push(record);
-      added++;
-      renderOperatingSystems();
-      try{
-        const persisted=await saveOperatingSystemRecord(record);
-        if(!persisted)sessionOnly++;
-      }catch(error){
-        failed++;
-        sessionOnly++;
-        console.error("Could not persist ISO image "+file.name,error);
-        if(error&&(/quota/i.test(String(error.name)+" "+String(error.message))))break;
-      }
+      const record={id,name:file.name,displayName:info.displayName,folder:info.folder,size:file.size,type:file.type||"application/x-iso9660-image",imageFormat:"iso",lastModified:file.lastModified||0,relativePath:info.relativePath,blob:file,addedAt:Date.now()};
+      state.operatingSystems.push(record);added++;renderOperatingSystems();
+      try{const persisted=await saveOperatingSystemRecord(record);if(!persisted)sessionOnly++;}
+      catch(error){failed++;sessionOnly++;console.error("Could not persist operating system ISO "+file.name,error);if(error&&(/quota/i.test(String(error.name)+" "+String(error.message))))break;}
     }
     renderOperatingSystems();
-    let message=added+" ISO image"+(added===1?"":"s")+" added to the boot list";
+    let message=added+" operating system ISO"+(added===1?"":"s")+" added";
     if(duplicates)message+=" · "+duplicates+" duplicate"+(duplicates===1?"":"s")+" skipped";
-    if(sessionOnly)message+=" · "+sessionOnly+" not saved after this tab closes";
-    if(failed)message+=" · storage error";
-    if(ignored)message+=" · "+ignored+" unsupported file"+(ignored===1?"":"s")+" ignored";
+    if(sessionOnly)message+=" · "+sessionOnly+" only available until this tab closes";
+    if(failed)message+=" · browser storage error";
+    if(ignored)message+=" · "+ignored+" non-ISO file"+(ignored===1?"":"s")+" ignored";
     toast(message+".");
   }
   async function removeOperatingSystem(id){

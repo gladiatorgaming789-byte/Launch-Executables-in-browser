@@ -422,7 +422,8 @@ body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sa
         <p id="biosHelpText">Select an operating system image to view its details. Add an ISO to make it appear in the boot list.</p>
         <div class="bios-help-divider"></div>
         <div class="bios-system-heading">System Status</div>
-        <dl><div><dt>Boot manager</dt><dd>Ready</dd></div><div><dt>ISO images</dt><dd id="biosImageCount">0 detected</dd></div><div><dt>Storage</dt><dd>Browser-local</dd></div><div><dt>VM engine</dt><dd class="bios-pending">Integration pending</dd></div></dl>
+        <dl><div><dt>Boot manager</dt><dd id="bootManagerStatus">Ready</dd></div><div><dt>ISO images</dt><dd id="biosImageCount">0 detected</dd></div><div><dt>Storage</dt><dd id="biosStorageStatus">Checking…</dd></div><div><dt>VM engine</dt><dd class="bios-pending">Integration pending</dd></div></dl>
+        <p id="storageDiagnostics" class="tiny muted" aria-live="polite">Checking browser storage availability…</p>
         <div class="bios-runtime-note">ISO files are stored in this browser profile. The virtual-machine engine is not connected yet, so selecting an image will not start it until that integration is complete.</div>
       </aside>
     </div>
@@ -2412,7 +2413,9 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       if(!("indexedDB" in window)){reject(new Error("IndexedDB unavailable"));return;}
       let req; try{req=indexedDB.open(dbName,5)}catch(e){reject(e);return;}
       req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains("files")){const s=db.createObjectStore("files",{keyPath:"id",autoIncrement:true});s.createIndex("fingerprint","fingerprint",{unique:false});}if(!db.objectStoreNames.contains("wasiFiles"))db.createObjectStore("wasiFiles",{keyPath:"path"});if(!db.objectStoreNames.contains("guestFiles"))db.createObjectStore("guestFiles",{keyPath:"path"});if(!db.objectStoreNames.contains("operatingSystems"))db.createObjectStore("operatingSystems",{keyPath:"id"});if(!db.objectStoreNames.contains("projectAccess"))db.createObjectStore("projectAccess",{keyPath:"key"});};
-      req.onsuccess=()=>{req.result.onversionchange=()=>req.result.close();resolve(req.result);};req.onerror=()=>reject(req.error||new Error("Could not open local storage."));
+      req.onblocked=()=>console.warn("[LaunchBox storage] Database upgrade is blocked by another open LaunchBox tab. Close other tabs and reload.");
+      req.onsuccess=()=>{const db=req.result;db.onversionchange=()=>{console.warn("[LaunchBox storage] Database version changed in another tab; closing this connection.");db.close();if(state.db===db)state.db=null;};db.onclose=()=>console.warn("[LaunchBox storage] IndexedDB connection closed unexpectedly.");resolve(db);};
+      req.onerror=()=>reject(req.error||new Error("Could not open local storage."));
     });
   }
   function tx(store, mode, action){
@@ -2436,6 +2439,22 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       }
     });
   }
+  async function updateStorageDiagnostics(){
+    const label=document.getElementById("biosStorageStatus"),detail=document.getElementById("storageDiagnostics");
+    const set=(status,message)=>{if(label)label.textContent=status;if(detail)detail.textContent=message;};
+    if(!("indexedDB" in window)||!state.db){set("Unavailable","IndexedDB is unavailable. Imported data and boot-list changes may only last until this tab closes.");return;}
+    try{
+      let estimate=null;
+      if(navigator.storage&&typeof navigator.storage.estimate==="function")estimate=await navigator.storage.estimate();
+      let persisted=null;
+      if(navigator.storage&&typeof navigator.storage.persisted==="function")persisted=await navigator.storage.persisted();
+      const usage=Number.isFinite(estimate?.usage)?fmtSize(estimate.usage):"unknown";
+      const quota=Number.isFinite(estimate?.quota)?fmtSize(estimate.quota):"unknown";
+      const percent=Number.isFinite(estimate?.usage)&&Number.isFinite(estimate?.quota)&&estimate.quota>0?Math.round(estimate.usage/estimate.quota*100):null;
+      const warning=percent!==null&&percent>=90?" Storage is nearly full; large ISO imports may fail.":percent!==null&&percent>=75?" Storage usage is getting high.":"";
+      set("Available",usage+" used of "+quota+(percent===null?"":" ("+percent+"%).")+(persisted===true?" Persistent storage granted.":persisted===false?" Browser-managed storage; the browser may evict it under pressure.":"")+warning);
+    }catch(error){set("Available","IndexedDB is connected, but quota details are unavailable: "+(error?.message||String(error)));}
+  }
   async function loadFiles(){
     if(state.memoryOnly)return;
     try{
@@ -2452,7 +2471,8 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       }
       state.wasiFiles=await tx("wasiFiles","readonly",s=>s.getAll());
       state.guestFiles=await tx("guestFiles","readonly",s=>s.getAll());
-    }catch(e){state.memoryOnly=true;toast("Persistent storage is unavailable in this browser context. Imported files will remain until this tab closes.");}
+    }catch(e){state.memoryOnly=true;console.error("[LaunchBox storage] Could not load persisted records:",e);toast("Persistent storage is unavailable in this browser context. Imported files will remain until this tab closes.");}
+    await updateStorageDiagnostics();
   }
   async function persistGuestSnapshot(snapshot){
     if(!Array.isArray(snapshot))throw new Error("Guest filesystem snapshot is invalid.");
@@ -3335,13 +3355,16 @@ self.onmessage=async function(ev){try{
         const id="project:"+item.relativePath;
         const old=state.operatingSystems.find(x=>x.id===id);
         const file=item.file;
+        // A file was found even if its contents are currently invalid/unreadable.
+        // Keep its previous boot record rather than treating it as deleted.
+        discovered.add(id);
         const validation=await inspectIsoFile(file);
         console.info("[LaunchBox ISO validation]",item.relativePath,validation);
         if(validation.status==="invalid"||validation.status==="unreadable"){
           console.warn("Skipping invalid project ISO:",item.relativePath,validation.message);
+          if(old){old.lastScanIssue=validation.message;old.lastScanAt=Date.now();}
           continue;
         }
-        discovered.add(id);
         // Keep project ISOs on disk. Persist the lightweight file handle and metadata,
         // never the multi-gigabyte ISO blob (which can exceed IndexedDB quota).
         const record={id,name:file.name,displayName:item.folder,customName:old?.customName||"",folder:item.folder,size:file.size,type:file.type||"application/x-iso9660-image",imageFormat:"iso",lastModified:file.lastModified||0,validation,relativePath:item.relativePath,fileHandle:item.handle,source:"project",addedAt:old?.addedAt||Date.now(),bootOrder:Number.isFinite(old?.bootOrder)?old.bootOrder:state.operatingSystems.reduce((max,x)=>Math.max(max,Number.isFinite(x.bootOrder)?x.bootOrder:-1),-1)+1};
@@ -3366,6 +3389,7 @@ self.onmessage=async function(ev){try{
         console.warn(manifestStatus,manifestError);
       }
       hideProjectPermissionGate();
+      await updateStorageDiagnostics();
       setProjectStatus("Connected to project folder · "+found.length+" ISO image(s) detected · read/write access granted. "+manifestStatus);
       toast("Project scan complete: "+found.length+" operating system ISO(s) detected.");
       console.info("Scan summary:",{found:found.length,added,updated,total:state.operatingSystems.length});
@@ -3486,6 +3510,18 @@ self.onmessage=async function(ev){try{
     if(!bootRecord)return {status:"warning",message:"Valid ISO-9660 filesystem detected, but no El Torito boot record was found. This image may not be bootable through the current firmware path.",descriptors,bootRecord};
     return {status:"valid",message:"ISO-9660 volume descriptors and an El Torito boot record were detected.",descriptors,bootRecord:true,udf};
   }
+  async function fingerprintIsoFile(file){
+    // Sample bounded regions instead of reading a multi-gigabyte ISO into memory.
+    const sampleSize=64*1024,positions=[0,Math.max(0,Math.floor(file.size*.25)-sampleSize/2),Math.max(0,Math.floor(file.size*.5)-sampleSize/2),Math.max(0,file.size-sampleSize)];
+    const chunks=[];
+    for(const offset of positions){const bytes=new Uint8Array(await file.slice(offset,Math.min(file.size,offset+sampleSize)).arrayBuffer());chunks.push(bytes);}
+    const header=new TextEncoder().encode([file.size,file.name.toLowerCase(),file.lastModified||0].join("|"));
+    const total=header.length+chunks.reduce((n,x)=>n+x.length,0),combined=new Uint8Array(total);let at=0;combined.set(header,at);at+=header.length;
+    for(const chunk of chunks){combined.set(chunk,at);at+=chunk.length;}
+    if(globalThis.crypto?.subtle){const digest=await crypto.subtle.digest("SHA-256",combined);return Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join("");}
+    // Fallback for local file contexts without Web Crypto; deterministic, non-cryptographic identity only.
+    let hash=2166136261;for(const byte of combined){hash^=byte;hash=Math.imul(hash,16777619);}return "fnv1a-"+(hash>>>0).toString(16).padStart(8,"0");
+  }
   function renderOperatingSystems(){
     if(!osList)return;
     const records=[...state.operatingSystems].filter(record=>record&&typeof record.id==="string"&&typeof record.name==="string")
@@ -3551,10 +3587,12 @@ self.onmessage=async function(ev){try{
         console.warn("ISO rejected:",file.name,validation.message);
         continue;
       }
-      const id="import:"+[info.relativePath,file.size,file.lastModified||0].join("|");
-      if(state.operatingSystems.some(item=>item.id===id)){duplicates++;continue;}
+      const fingerprint=await fingerprintIsoFile(file);
+      const legacyDuplicate=state.operatingSystems.find(item=>item.source==="import"&&!item.fingerprint&&item.relativePath===info.relativePath&&item.size===file.size&&item.lastModified===(file.lastModified||0));
+      if(state.operatingSystems.some(item=>item.fingerprint===fingerprint)||legacyDuplicate){duplicates++;if(legacyDuplicate&&!legacyDuplicate.fingerprint){legacyDuplicate.fingerprint=fingerprint;try{await saveOperatingSystemRecord(legacyDuplicate);}catch(error){console.warn("Could not upgrade legacy ISO fingerprint:",error);}}continue;}
+      const id="import:"+fingerprint;
       const record={
-        id,name:file.name,displayName:info.displayName,folder:info.folder,
+        id,fingerprint,name:file.name,displayName:info.displayName,folder:info.folder,
         size:file.size,type:file.type||"application/x-iso9660-image",
         imageFormat:"iso",lastModified:file.lastModified||0,validation,
         relativePath:info.relativePath,blob:file,source:"import",addedAt:Date.now(),
@@ -3742,7 +3780,7 @@ self.onmessage=async function(ev){try{
   }
   // Window interaction handlers are attached to each independently managed window.
   function clock(){const d=new Date();$("#clock").innerHTML=d.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})+"<br>"+d.toLocaleDateString()}clock();setInterval(clock,30000);
-  (async()=>{try{state.db=await openDB();await loadFiles();renderOperatingSystems();await restoreProjectAccess();}catch(e){state.memoryOnly=true;toast("Browser storage unavailable; project access and ISO metadata may not persist.");renderOperatingSystems();setProjectStatus("Browser storage is unavailable; project access cannot be remembered.");}})();
+  (async()=>{try{state.db=await openDB();await loadFiles();renderOperatingSystems();await updateStorageDiagnostics();await restoreProjectAccess();}catch(e){state.memoryOnly=true;console.error("[LaunchBox storage] Initialization failed:",e);toast("Browser storage unavailable; project access and ISO metadata may not persist.");renderOperatingSystems();setProjectStatus("Browser storage is unavailable; project access cannot be remembered.");await updateStorageDiagnostics();}})();
 })();
 </script>
 </body>

@@ -1,0 +1,21 @@
+{
+  "format": "LaunchBox project index",
+  "version": 1,
+  "updatedAt": "2026-12-19T02:41:31.730Z",
+  "operatingSystems": [
+    {
+      "name": "ReactOS-0.4.16-i386.iso",
+      "folder": "ReactOS",
+      "relativePath": "OperatingSystems/ReactOS/ReactOS-0.4.16-i386.iso",
+      "size": 406847488,
+      "lastModified": 1797564032912
+    },
+    {
+      "name": "Windows11_Client_x64_en-us_26300_9457.iso",
+      "folder": "Windows",
+      "relativePath": "OperatingSystems/Windows/Windows11_Client_x64_en-us_26300_9457.iso",
+      "size": 9047330816,
+      "lastModified": 1793318978961
+    }
+  ]
+}

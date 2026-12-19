@@ -288,37 +288,45 @@ body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sa
 @media(max-width:390px){.bios-title-meta{display:none}.bios-tabs span{padding-left:8px;padding-right:8px}.boot-entry-state{display:none}.bios-help dl{grid-template-columns:1fr 1fr}}
 @media(prefers-reduced-motion:reduce){.boot-entry{transition:none}}
 
+
+/* ISO-only boot manager */
+.bios-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.bios-actions button{min-height:34px;padding:7px 12px;background:#d2d4d8;border:1px solid #777f91;border-bottom-width:2px;border-radius:0;color:#17214a;font:11px Tahoma,Arial,sans-serif}
+.bios-actions button:hover,.bios-actions button:focus-visible{background:#e4e6ea;border-color:#182a9b;outline:1px solid #182a9b;outline-offset:1px}
+.bios-actions .bios-add-button{background:#111b9e;color:#fff;border-color:#fff;outline:1px solid #10186d}
+.bios-actions .bios-add-button:hover{background:#2638bd}
+.bios-empty{display:grid;gap:7px;padding:28px 12px;border:1px dashed #8b91a0;text-align:center;color:#414960;font-size:11px}
+.bios-empty[hidden]{display:none}
+.bios-empty strong{font-size:12px;color:#1c2850}
+.bios-runtime-note{margin-top:18px;padding:10px;border-left:2px solid #9a761c;background:#d2c69b55;color:#55451c;font-size:10px;line-height:1.5}
+@media(max-width:700px){.bios-actions{gap:6px}.bios-actions button{flex:1 1 100%;min-height:38px}.bios-empty{padding:18px 8px}}
+
 </style>
 </head>
 <body>
 <div class="desktop" id="desktop">
   <main class="firmware-screen bios-shell" aria-label="LaunchBox firmware boot manager">
     <header class="bios-titlebar"><span>LAUNCHBOX SETUP UTILITY</span><span class="bios-title-meta">Copyright (C) 2026 LaunchBox</span></header>
-    <nav class="bios-tabs" aria-label="Firmware sections">
-      <span class="active">Boot</span><span>Devices</span><span>Advanced</span><span>Security</span><span>Exit</span>
-    </nav>
+    <nav class="bios-tabs" aria-label="Firmware sections"><span class="active">Boot</span><span>Devices</span><span>Advanced</span><span>Security</span><span>Exit</span></nav>
     <div class="bios-workspace">
       <section class="bios-main" aria-labelledby="bootHeading">
-        <div class="bios-section-title"><span id="bootHeading">Boot Device Priority</span><span class="bios-page">Boot configuration</span></div>
-        <div class="boot-list" id="bootList" role="listbox" aria-label="Boot options">
-          <button class="boot-entry" type="button" role="option" aria-selected="false" data-boot-action="reactos" disabled title="ReactOS virtual machine integration is being prepared"><span class="bios-entry-index">01</span><span class="boot-entry-copy"><strong>ReactOS Virtual Machine</strong><small>Boot the ReactOS virtual machine</small></span><span class="boot-entry-state">UNAVAILABLE</span></button>
-          <button class="boot-entry selected" type="button" role="option" aria-selected="true" data-open="library"><span class="bios-entry-index">02</span><span class="boot-entry-copy"><strong>LaunchBox File Library</strong><small>Browse imported programs and executable details</small></span><span class="bios-entry-state">READY</span></button>
-          <button class="boot-entry" type="button" role="option" aria-selected="false" id="heroImport"><span class="bios-entry-index">03</span><span class="boot-entry-copy"><strong>Import Programs</strong><small>Add local files to the LaunchBox library</small></span><span class="boot-entry-state">UTILITY</span></button>
-          <button class="boot-entry" type="button" role="option" aria-selected="false" data-open="wasm"><span class="bios-entry-index">04</span><span class="boot-entry-copy"><strong>WebAssembly Runtime</strong><small>Run compatible WASI modules</small></span><span class="boot-entry-state">READY</span></button>
-          <button class="boot-entry" type="button" role="option" aria-selected="false" data-open="compat"><span class="bios-entry-index">05</span><span class="boot-entry-copy"><strong>Compatibility &amp; Diagnostics</strong><small>Inspect formats and run development tests</small></span><span class="boot-entry-state">UTILITY</span></button>
-          <button class="boot-entry" type="button" role="option" aria-selected="false" data-open="about"><span class="bios-entry-index">06</span><span class="boot-entry-copy"><strong>System Information</strong><small>View runtime and local system information</small></span><span class="bios-entry-state">UTILITY</span></button>
+        <div class="bios-section-title"><span id="bootHeading">Bootable Operating Systems</span><span class="bios-page" id="osCount">0 boot images</span></div>
+        <div class="boot-list" id="bootList" role="listbox" aria-label="Operating system images">
+          <div class="bios-empty" id="osEmpty"><strong>No operating systems have been added.</strong><span>Add an ISO image or select your OperatingSystems folder to populate this list.</span></div>
         </div>
-        <div class="bios-device-note"><span class="bios-device-icon">▣</span><span><b>Boot mode</b><small>Local browser environment · no network boot</small></span><span class="bios-device-value">LOCAL</span></div>
+        <div class="bios-actions"><button type="button" class="bios-add-button" id="addOsButton">＋ Add operating system</button><button type="button" class="bios-folder-button" id="addOsFolderButton">▰ Import OperatingSystems folder</button></div>
+        <div class="bios-device-note"><span class="bios-device-icon">▣</span><span><b>Boot source</b><small>Locally selected operating system image</small></span><span class="bios-device-value">LOCAL</span></div>
       </section>
       <aside class="bios-help" aria-label="Item help">
         <div class="bios-help-heading">Item Specific Help</div>
-        <p id="biosHelpText">Select a boot entry to view its description. Press ENTER to open the selected item.</p>
+        <p id="biosHelpText">Select an operating system image to view its details. Add an ISO to make it appear in the boot list.</p>
         <div class="bios-help-divider"></div>
         <div class="bios-system-heading">System Status</div>
-        <dl><div><dt>Environment</dt><dd>LaunchBox</dd></div><div><dt>Storage</dt><dd>Local</dd></div><div><dt>Network</dt><dd>Disabled</dd></div><div><dt>ReactOS</dt><dd class="bios-pending">Preparing</dd></div></dl>
+        <dl><div><dt>Boot manager</dt><dd>Ready</dd></div><div><dt>ISO images</dt><dd id="biosImageCount">0 detected</dd></div><div><dt>Storage</dt><dd>Browser-local</dd></div><div><dt>VM engine</dt><dd class="bios-pending">Integration pending</dd></div></dl>
+        <div class="bios-runtime-note">ISO files are stored in this browser profile. The virtual-machine engine is not connected yet, so selecting an image will not start it until that integration is complete.</div>
       </aside>
     </div>
-    <footer class="bios-footer"><div class="bios-key-help"><span><kbd>↑ ↓</kbd> Select Item</span><span><kbd>ENTER</kbd> Select</span><span><kbd>ESC</kbd> Back</span><span><kbd>CLICK</kbd> Select</span></div><span class="bios-clock" id="clock"></span></footer>
+    <footer class="bios-footer"><div class="bios-key-help"><span><kbd>↑ ↓</kbd> Select Item</span><span><kbd>ENTER</kbd> Select</span><span><kbd>DEL</kbd> Remove Entry</span><span><kbd>CLICK</kbd> Select</span></div><span class="bios-clock" id="clock"></span></footer>
   </main>
   <button class="legacy-start" id="startButton" aria-hidden="true" tabindex="-1"></button>
   <nav class="legacy-task-apps" aria-hidden="true"><button class="task-app" data-open="library"></button><button class="task-app" data-open="compat"></button><button class="task-app" data-open="wasm"></button><button class="task-app" data-open="about"></button><button class="task-app" data-open="console"></button></nav>
@@ -344,6 +352,8 @@ body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sa
   <div class="desktop-selection hidden" id="desktopSelection" aria-hidden="true"></div>
   <div class="toast hidden" id="toast" role="status"></div>
   <input id="filePicker" type="file" multiple hidden>
+  <input id="osIsoPicker" type="file" accept=".iso,application/x-iso9660-image" multiple hidden>
+  <input id="osFolderPicker" type="file" accept=".iso,application/x-iso9660-image" webkitdirectory directory multiple hidden>
   <input id="wasmPicker" type="file" accept=".wasm,application/wasm" hidden>
   <input id="wasiFilePicker" type="file" multiple hidden>
 </div>
@@ -2069,7 +2079,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     const offset=(appWindows.size%6)*28;w.style.left="calc(50% - 390px + "+offset+"px)";w.style.top="calc(50% - 270px + "+offset+"px)";w.style.transform="none";
     appWindows.set(key,w);attachWindow(w);return w;
   }
-  const state = { view:"library", files:[], wasiFiles:[], guestFiles:[], wasmArgs:[], wasmEnv:[], selected:null, db:null, memoryOnly:false, toastTimer:0, dragDepth:0, wasmFile:null, wasmWorker:null, wasmWorkerUrl:null, wasmTimer:0, wasmTimeoutMs:30000, x86Worker:null, x86WorkerUrl:null, x86Timer:0 };
+  const state = { view:"library", files:[], operatingSystems:[], wasiFiles:[], guestFiles:[], wasmArgs:[], wasmEnv:[], selected:null, db:null, memoryOnly:false, toastTimer:0, dragDepth:0, wasmFile:null, wasmWorker:null, wasmWorkerUrl:null, wasmTimer:0, wasmTimeoutMs:30000, x86Worker:null, x86WorkerUrl:null, x86Timer:0 };
   const dbName = "launchbox-local-library";
   const fmtSize = n => n < 1024 ? n+" B" : n < 1048576 ? (n/1024).toFixed(1)+" KB" : n < 1073741824 ? (n/1048576).toFixed(2)+" MB" : (n/1073741824).toFixed(2)+" GB";
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -2192,8 +2202,8 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
   function openDB(){
     return new Promise((resolve,reject)=>{
       if(!("indexedDB" in window)){reject(new Error("IndexedDB unavailable"));return;}
-      let req; try{req=indexedDB.open(dbName,3)}catch(e){reject(e);return;}
-      req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains("files")){const s=db.createObjectStore("files",{keyPath:"id",autoIncrement:true});s.createIndex("fingerprint","fingerprint",{unique:false});}if(!db.objectStoreNames.contains("wasiFiles"))db.createObjectStore("wasiFiles",{keyPath:"path"});if(!db.objectStoreNames.contains("guestFiles"))db.createObjectStore("guestFiles",{keyPath:"path"});};
+      let req; try{req=indexedDB.open(dbName,4)}catch(e){reject(e);return;}
+      req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains("files")){const s=db.createObjectStore("files",{keyPath:"id",autoIncrement:true});s.createIndex("fingerprint","fingerprint",{unique:false});}if(!db.objectStoreNames.contains("wasiFiles"))db.createObjectStore("wasiFiles",{keyPath:"path"});if(!db.objectStoreNames.contains("guestFiles"))db.createObjectStore("guestFiles",{keyPath:"path"});if(!db.objectStoreNames.contains("operatingSystems"))db.createObjectStore("operatingSystems",{keyPath:"id"});};
       req.onsuccess=()=>{req.result.onversionchange=()=>req.result.close();resolve(req.result);};req.onerror=()=>reject(req.error||new Error("Could not open local storage."));
     });
   }
@@ -2207,6 +2217,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     if(state.memoryOnly)return;
     try{
       state.files=await tx("files","readonly",s=>s.getAll());
+      state.operatingSystems=await tx("operatingSystems","readonly",s=>s.getAll());
       state.wasiFiles=await tx("wasiFiles","readonly",s=>s.getAll());
       state.guestFiles=await tx("guestFiles","readonly",s=>s.getAll());
     }catch(e){state.memoryOnly=true;toast("Persistent storage is unavailable in this browser context. Imported files will remain until this tab closes.");}
@@ -2852,34 +2863,87 @@ self.onmessage=async function(ev){try{
   document.addEventListener("click",e=>{if(!e.target.closest("#startMenu")&&!e.target.closest("#startButton")){$("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");}});
   document.addEventListener("keydown",e=>{if(e.key==="Escape"){$("#startMenu").classList.add("hidden");$("#startButton").setAttribute("aria-expanded","false");if(activeWindow)hideWindow(activeWindow);}});
 
-  // Boot-menu selection: mouse users can select entries; Enter opens the selected action.
-  (function(){
-    const list=document.getElementById("bootList");
-    if(!list)return;
-    const entries=()=>Array.from(list.querySelectorAll(".boot-entry"));
-    function select(entry,focus){
-      if(!entry||entry.disabled)return;
-      entries().forEach(item=>{const active=item===entry;item.classList.toggle("selected",active);item.setAttribute("aria-selected",String(active));});
-      const help=document.getElementById("biosHelpText");
-      const description=entry.querySelector(".boot-entry-copy small");
-      if(help)help.textContent=description?description.textContent:"Select a boot entry to view its description.";
-      if(focus)entry.focus();
+  // Operating-system ISO library and firmware boot-list interaction.
+  const osList=document.getElementById("bootList");
+  const osEmpty=document.getElementById("osEmpty");
+  const osPicker=document.getElementById("osIsoPicker");
+  const osFolderPicker=document.getElementById("osFolderPicker");
+  function osEntryName(record){return record.displayName||record.name.replace(/\.iso$/i,"");}
+  function renderOperatingSystems(){
+    if(!osList)return;
+    const records=[...state.operatingSystems].sort((a,b)=>a.displayName.localeCompare(b.displayName)||a.name.localeCompare(b.name));
+    osList.querySelectorAll(".boot-entry").forEach(node=>node.remove());
+    if(osEmpty)osEmpty.hidden=records.length>0;
+    for(const record of records){
+      const entry=document.createElement("button");
+      entry.type="button";entry.className="boot-entry";entry.setAttribute("role","option");entry.setAttribute("aria-selected","false");entry.dataset.isoId=record.id;
+      const index=String(records.indexOf(record)+1).padStart(2,"0");
+      const size=fmtSize(record.size||0);
+      entry.innerHTML='<span class="bios-entry-index">'+index+'</span><span class="boot-entry-copy"><strong></strong><small></small></span><span class="boot-entry-state">ISO · '+esc(size)+'</span>';
+      entry.querySelector("strong").textContent=osEntryName(record);
+      entry.querySelector("small").textContent=(record.folder?record.folder+" · ":"")+record.name;
+      osList.appendChild(entry);
     }
-    function activate(entry){
-      if(!entry||entry.disabled)return;
-      const target=entry.dataset.open;
-      if(target)openWindow(target);
-      else if(entry.id==="heroImport")document.getElementById("filePicker").click();
+    const count=records.length;
+    document.getElementById("osCount").textContent=count+" boot image"+(count===1?"":"s");
+    document.getElementById("biosImageCount").textContent=count+" detected";
+  }
+  async function addOperatingSystemFiles(fileList){
+    const files=Array.from(fileList||[]).filter(file=>file&&/\.iso$/i.test(file.name));
+    if(!files.length){toast("No ISO files were found. Choose one or more .iso images.");return;}
+    let added=0,duplicates=0,failed=0;
+    for(const file of files){
+      const relative=(file.webkitRelativePath||file.name).replace(/\\/g,"/").split("/").filter(Boolean);
+      const folder=relative.length>1?relative[relative.length-2]:"";
+      const displayName=folder&&folder.toLowerCase()!=="operatingsystems"?folder:file.name.replace(/\.iso$/i,"");
+      const id=[relative.join("/"),file.size,file.lastModified||0].join("|");
+      if(state.operatingSystems.some(item=>item.id===id)){duplicates++;continue;}
+      const record={id,name:file.name,displayName,folder,size:file.size,type:file.type||"application/x-iso9660-image",lastModified:file.lastModified||0,relativePath:relative.join("/"),blob:file,addedAt:Date.now()};
+      try{
+        if(state.memoryOnly||!state.db){state.operatingSystems.push(record);}
+        else{await tx("operatingSystems","readwrite",store=>store.put(record));state.operatingSystems.push(record);}
+        added++;
+      }catch(error){
+        failed++;
+        if(error&&(/quota/i.test(String(error.name)+" "+String(error.message)))){toast("Browser storage is full. Remove an ISO image and try again.");break;}
+      }
     }
-    list.addEventListener("pointermove",event=>{const entry=event.target.closest(".boot-entry");if(entry)select(entry,false);});
-    list.addEventListener("click",event=>{const entry=event.target.closest(".boot-entry");if(!entry)return;select(entry,false);activate(entry);});
-    list.addEventListener("keydown",event=>{
-      const available=entries().filter(entry=>!entry.disabled);let index=available.indexOf(event.target.closest(".boot-entry"));if(index<0)index=0;
-      if(event.key==="ArrowDown"||event.key==="ArrowUp"){event.preventDefault();index=(index+(event.key==="ArrowDown"?1:-1)+available.length)%available.length;select(available[index],true);}
-      else if(event.key==="Home"||event.key==="End"){event.preventDefault();select(event.key==="Home"?available[0]:available[available.length-1],true);}
-      else if(event.key==="Enter"||event.key===" "){event.preventDefault();activate(available[index]);}
-    });
-  })();
+    renderOperatingSystems();
+    const message=added+" ISO image"+(added===1?"":"s")+" added"+(duplicates?" · "+duplicates+" already present":"")+(failed?" · "+failed+" failed":"")+".";
+    toast(message);
+  }
+  async function removeOperatingSystem(id){
+    const record=state.operatingSystems.find(item=>item.id===id);if(!record)return;
+    if(!confirm('Remove "'+osEntryName(record)+'" from the boot list? The original file on your computer will not be deleted.'))return;
+    try{
+      if(!state.memoryOnly&&state.db)await tx("operatingSystems","readwrite",store=>store.delete(id));
+      state.operatingSystems=state.operatingSystems.filter(item=>item.id!==id);
+      renderOperatingSystems();toast("Operating system removed from LaunchBox.");
+    }catch(error){toast("Could not remove this ISO from browser storage.");}
+  }
+  function selectOsEntry(entry,focus){
+    if(!entry||entry.disabled)return;
+    osList.querySelectorAll(".boot-entry").forEach(item=>{const active=item===entry;item.classList.toggle("selected",active);item.setAttribute("aria-selected",String(active));});
+    const record=state.operatingSystems.find(item=>item.id===entry.dataset.isoId);
+    const help=document.getElementById("biosHelpText");
+    if(help&&record)help.textContent=osEntryName(record)+" · "+fmtSize(record.size)+" · ISO image selected. The VM boot engine will be connected in the next integration stage.";
+    if(focus)entry.focus();
+  }
+  document.getElementById("addOsButton").addEventListener("click",()=>osPicker.click());
+  document.getElementById("addOsFolderButton").addEventListener("click",()=>osFolderPicker.click());
+  osPicker.addEventListener("change",async event=>{await addOperatingSystemFiles(event.target.files);event.target.value="";});
+  osFolderPicker.addEventListener("change",async event=>{await addOperatingSystemFiles(event.target.files);event.target.value="";});
+  osList.addEventListener("pointermove",event=>{const entry=event.target.closest(".boot-entry");if(entry)selectOsEntry(entry,false);});
+  osList.addEventListener("click",event=>{const entry=event.target.closest(".boot-entry");if(!entry)return;selectOsEntry(entry,false);});
+  osList.addEventListener("keydown",event=>{
+    const available=Array.from(osList.querySelectorAll(".boot-entry"));if(!available.length)return;
+    let index=available.indexOf(event.target.closest(".boot-entry"));if(index<0)index=0;
+    if(event.key==="ArrowDown"||event.key==="ArrowUp"){event.preventDefault();index=(index+(event.key==="ArrowDown"?1:-1)+available.length)%available.length;selectOsEntry(available[index],true);}
+    else if(event.key==="Home"||event.key==="End"){event.preventDefault();selectOsEntry(event.key==="Home"?available[0]:available[available.length-1],true);}
+    else if(event.key==="Delete"||event.key==="Backspace"){event.preventDefault();removeOperatingSystem(available[index].dataset.isoId);}
+    else if(event.key==="Enter"||event.key===" "){event.preventDefault();const record=state.operatingSystems.find(item=>item.id===available[index].dataset.isoId);if(record)toast("Selected "+osEntryName(record)+". The virtual-machine boot engine is not connected yet.");}
+  });
+  renderOperatingSystems();
   const desktop=$("#desktop");desktop.addEventListener("dragover",e=>{e.preventDefault()});desktop.addEventListener("drop",e=>{if(e.dataTransfer.files.length){e.preventDefault();importFiles(e.dataTransfer.files)}});
   const contextMenu=$("#desktopContext"),selectionBox=$("#desktopSelection");
   const hideContext=()=>contextMenu.classList.add("hidden");
@@ -2892,7 +2956,7 @@ self.onmessage=async function(ev){try{
   document.addEventListener("pointerup",()=>{if(selecting){selecting=null;selectionBox.classList.add("hidden");}});
   // Window interaction handlers are attached to each independently managed window.
   function clock(){const d=new Date();$("#clock").innerHTML=d.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})+"<br>"+d.toLocaleDateString()}clock();setInterval(clock,30000);
-  (async()=>{try{state.db=await openDB();await loadFiles()}catch(e){state.memoryOnly=true;toast("Browser storage unavailable; files will only stay for this tab.")}openWindow("library")})();
+  (async()=>{try{state.db=await openDB();await loadFiles();renderOperatingSystems();}catch(e){state.memoryOnly=true;toast("Browser storage unavailable; added ISO files will only stay in this tab.");renderOperatingSystems();}})();
 })();
 </script>
 </body>

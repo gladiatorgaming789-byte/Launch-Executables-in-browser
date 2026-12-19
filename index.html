@@ -2771,7 +2771,14 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
         }
         if(operand32){
           let wide=op;
-          if(wide>=0xb8&&wide<=0xbf){const v=(this._fetch16()|(this._fetch16()<<16))>>>0;this._set32(wide-0xb8,v);}
+          if(wide>=0x40&&wide<=0x47){const n=wide-0x40,old=this._get32(n),cf=this.registers.FLAGS&1,value=(old+1)>>>0;this._set32(n,value);this._flagsWidth(value,old===0xffffffff,old===0x7fffffff,32);this.registers.FLAGS=(this.registers.FLAGS&~1)|cf;}
+          else if(wide>=0x48&&wide<=0x4f){const n=wide-0x48,old=this._get32(n),cf=this.registers.FLAGS&1,value=(old-1)>>>0;this._set32(n,value);this._flagsWidth(value,old===0,old===0x80000000,32);this.registers.FLAGS=(this.registers.FLAGS&~1)|cf;}
+          else if(wide===0x68)this._push32((this._fetch16()|(this._fetch16()<<16))>>>0);
+          else if(wide===0x6a)this._push32(this._signed8()>>>0);
+          else if(wide===0x88||wide===0x8a){const m=this._modrm();if(wide===0x88)m.write8(this._get8(m.reg));else this._set8(m.reg,m.read8());}
+          else if(wide===0x84||wide===0x85){const m=this._modrm(),byte=wide===0x84,left=byte?m.read8():(m.address===undefined?this._get32(m.rm):this._read32(m.segment,m.address)),right=byte?this._get8(m.reg):this._get32(m.reg);this._flagsWidth(left&right,false,false,byte?8:32);}
+          else if(wide===0xa8||wide===0xa9){const byte=wide===0xa8,immediate=byte?this._fetch8():(this._fetch16()|(this._fetch16()<<16))>>>0,value=byte?this._get8(0):this._get32(0);this._flagsWidth(value&immediate,false,false,byte?8:32);}
+          else if(wide>=0xb8&&wide<=0xbf){const v=(this._fetch16()|(this._fetch16()<<16))>>>0;this._set32(wide-0xb8,v);}
           else if(wide>=0x50&&wide<=0x57)this._push32(this._get32(wide-0x50));
           else if(wide>=0x58&&wide<=0x5f)this._set32(wide-0x58,this._pop32());
           else if(wide===0x60){const originalESP=this.registers.ESP>>>0;for(const n of [0,1,2,3])this._push32(this._get32(n));this._push32(originalESP);for(const n of [5,6,7])this._push32(this._get32(n));}
@@ -2818,10 +2825,16 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
           else if(wide===0xea){const off=this._fetch32(),selector=this._fetch16();this._loadSegment(selector,"CS");this.registers.EIP=off>>>0;}
           else if(wide===0x9a){const off=this._fetch32(),selector=this._fetch16(),returnCS=this.registers.CS,returnIP=this.registers.EIP>>>0;this._loadSegment(selector,"CS");this._push32(returnCS);this._push32(returnIP);this.registers.EIP=off>>>0;}
           else if(wide===0xcb){const off=this._pop32(),selector=this._pop32()&0xffff;this._loadSegment(selector,"CS");this.registers.EIP=off>>>0;}
-          else if(wide===0x8c||wide===0x8e){const m=this._modrm(),seg=VirtualRealModeCPU.SEGMENTS[m.reg];if(!seg|| (wide===0x8e&&seg==="CS"))throw new Error("Invalid segment-register MOV encoding (#UD).");if(wide===0x8c){if(m.address===undefined)this._set32(m.rm,this.registers[seg]);else this._write32(m.segment,m.address,this.registers[seg]);}else this._loadSegment(m.address===undefined?this._get32(m.rm):this._read32(m.segment,m.address),seg);}
+          else if(wide===0x8c||wide===0x8e){const m=this._modrm(),seg=VirtualRealModeCPU.SEGMENTS[m.reg];if(!seg||(wide===0x8e&&seg==="CS"))throw new Error("Invalid segment-register MOV encoding (#UD).");if(wide===0x8c){if(m.address===undefined)this._set16(m.rm,this.registers[seg]);else this._write16(m.segment,m.address,this.registers[seg]);}else this._loadSegment(m.address===undefined?this._get16(m.rm):this._read16(m.segment,m.address),seg);}
           else if(wide===0x8f){const m=this._modrm();if(m.reg!==0)throw new Error("Invalid POP r/m group.");if(m.address===undefined)this._set32(m.rm,this._pop32());else this._write32(m.segment,m.address,this._pop32());}
           else if(wide===0xc6||wide===0xc7){const m=this._modrm();if(m.reg!==0)throw new Error("Invalid MOV immediate group.");const value=wide===0xc6?this._fetch8():(this._fetch16()|(this._fetch16()<<16))>>>0;if(wide===0xc6)m.write8(value);else if(m.address===undefined)this._set32(m.rm,value);else this._write32(m.segment,m.address,value);}
-          else if(wide===0xff){const m=this._modrm(),value=m.address===undefined?this._get32(m.rm):this._read32(m.segment,m.address);if(m.reg===2){this._push32(this.registers.EIP);this.registers.EIP=value;}else if(m.reg===4)this.registers.EIP=value;else throw new Error("Unsupported 32-bit FF group /"+m.reg+".");}
+          else if(wide===0xff){const m=this._modrm(),value=m.address===undefined?this._get32(m.rm):this._read32(m.segment,m.address);
+            if(m.reg===0||m.reg===1){const old=value,result=m.reg===0?(old+1)>>>0:(old-1)>>>0,cf=this.registers.FLAGS&1;this._flagsWidth(result,m.reg===0?old===0xffffffff:old===0,m.reg===0?old===0x7fffffff:old===0x80000000,32);this.registers.FLAGS=(this.registers.FLAGS&~1)|cf;if(m.address===undefined)this._set32(m.rm,result);else this._write32(m.segment,m.address,result);}
+            else if(m.reg===2){this._push32(this.registers.EIP);this.registers.EIP=value;}
+            else if(m.reg===3||m.reg===5){if(m.address===undefined)throw new Error("Far indirect CALL/JMP requires a memory pointer.");const selector=this._read16(m.segment,(m.address+4)>>>0),returnCS=this.registers.CS,returnIP=this.registers.EIP>>>0;this._loadSegment(selector,"CS");if(m.reg===3){this._push32(returnCS);this._push32(returnIP);}this.registers.EIP=value>>>0;}
+            else if(m.reg===4)this.registers.EIP=value;
+            else if(m.reg===6)this._push32(value);
+            else throw new Error("Unsupported 32-bit FF group /"+m.reg+".");}
           else if(wide===0x90){} 
           else if(wide===0xf4)this.state="halted";
           else if(wide===0x0f){const second=this._fetch8();

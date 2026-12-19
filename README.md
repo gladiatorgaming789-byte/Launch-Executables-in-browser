@@ -1,5 +1,18 @@
 # LaunchBox — Launch Executables in Browser
 
+## Operating-system ISO boot menu
+
+The startup screen is now an ISO-focused firmware-style boot manager. The old application launcher entries are no longer shown.
+
+- Use **Add operating system** to select one or more `.iso` files.
+- Use **Import OperatingSystems folder** to select the local `OperatingSystems` directory. LaunchBox scans the selected directory and adds its ISO files, using their containing folder names as menu labels where possible.
+- ISO images are saved in the browser's local IndexedDB storage, so they remain in the boot list after reopening the page in the same browser profile.
+- Removing an entry removes only LaunchBox's stored copy; it does not delete the original ISO from the computer.
+- The browser cannot silently scan a fixed local folder when an HTML file is opened with `file://`. The user must explicitly select the folder or ISO files through the browser's file picker.
+- The boot-menu UI and ISO library are in place, but the virtual-machine engine is not connected yet. Selecting an ISO currently selects it; it does not boot the operating system yet.
+
+The repository intentionally excludes large local OS images under `OperatingSystems/Windows` and `OperatingSystems/ReactOS`. Keep those files locally and use **Import OperatingSystems folder** in LaunchBox.
+
 LaunchBox is a self-contained local browser desktop for importing, organizing, inspecting, and running a limited class of WebAssembly programs.
 
 ## Run it

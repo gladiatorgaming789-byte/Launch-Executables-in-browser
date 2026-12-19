@@ -414,24 +414,24 @@ body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sa
  const add=(level,args)=>{const item={time:new Date().toLocaleTimeString(),level,text:args.map(fmt).join(" ")};entries.push(item);if(entries.length>limit)entries.shift();if(output){const row=document.createElement("div");row.className="debug-line debug-"+level;for(const [tag,value] of [["time",item.time],["b",level.toUpperCase()],["span",item.text]]){const el=document.createElement(tag);el.textContent=value;row.append(el)}output.append(row);while(output.childElementCount>limit)output.firstElementChild.remove();output.scrollTop=output.scrollHeight;if(count)count.textContent=entries.length+" entries"}};
  for(const level of Object.keys(native))console[level]=(...args)=>{native[level](...args);add(level,args)};
  const init=()=>{if(document.getElementById("launchboxDebugConsole"))return;const css=document.createElement("style");css.textContent=`
- /* Fluent-style diagnostics: use the same Windows 11 surfaces, borders, and accent as the desktop. */
- #launchboxDebugToggle{position:fixed;right:14px;bottom:62px;z-index:100001;display:flex;align-items:center;gap:8px;min-height:36px;padding:6px 12px;background:#2b2b2b;color:#f5f5f5;border:1px solid #484848;border-radius:5px;font:600 12px "Segoe UI",sans-serif;box-shadow:0 5px 18px #0008}
- #launchboxDebugToggle:before{content:"›_";font:700 13px Consolas,monospace;color:#60cdff}
- #launchboxDebugToggle:hover{background:#383838;border-color:#60cdff}
- #launchboxDebugToggle:focus-visible{outline:2px solid #60cdff;outline-offset:2px}
- #launchboxDebugConsole{position:fixed;z-index:100000;left:0;right:0;bottom:52px;height:min(38vh,300px);min-height:150px;background:#202020;color:#e6e6e6;border:1px solid #484848;border-bottom:0;display:none;flex-direction:column;font:12px/1.45 Consolas,"Cascadia Mono",monospace;box-shadow:0 -8px 28px #0009}
+ /* Classic firmware diagnostics: match the gray setup surface and blue BIOS title bars. */
+ #launchboxDebugToggle{position:fixed;right:14px;bottom:62px;z-index:100001;display:flex;align-items:center;gap:7px;min-height:34px;padding:6px 12px;background:#c5c7cb;color:#17214a;border:1px solid #777f91;border-bottom-width:2px;border-radius:0;font:600 11px Tahoma,Arial,sans-serif;box-shadow:0 3px 12px #0008}
+ #launchboxDebugToggle:before{content:"[>_]";font:11px "Lucida Console",Consolas,monospace;color:#18249a}
+ #launchboxDebugToggle:hover{background:#e4e6ea;border-color:#182a9b;outline:1px solid #182a9b;outline-offset:1px}
+ #launchboxDebugToggle:focus-visible{outline:2px solid #d18a17;outline-offset:2px}
+ #launchboxDebugConsole{position:fixed;z-index:100000;left:50%;bottom:0;transform:translateX(-50%);width:min(100%,1400px);height:min(38vh,320px);min-height:150px;background:#c5c7cb;color:#17203d;border:2px solid #7d879e;outline:1px solid #263a9c;outline-offset:-3px;display:none;flex-direction:column;font:11px/1.45 "Lucida Console",Consolas,monospace;box-shadow:0 -10px 32px #0009}
  #launchboxDebugConsole.open{display:flex}
- #launchboxDebugConsole .debug-head{height:38px;min-height:38px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:#292929;border-bottom:1px solid #414141;font-family:"Segoe UI",sans-serif}
- #launchboxDebugConsole .debug-head strong{color:#60cdff;font-size:12px;font-weight:650}
- #launchboxDebugConsole .debug-head span{color:#aaa;font-size:11px}
- #launchboxDebugConsole .debug-head button{min-height:27px;margin-left:auto;padding:3px 10px;background:#333;color:#eee;border:1px solid #505050;border-radius:4px;font:12px "Segoe UI",sans-serif}
+ #launchboxDebugConsole .debug-head{height:34px;min-height:34px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:linear-gradient(90deg,#101a9b,#263fba 55%,#101d86);border-bottom:2px solid #d8d9df;font-family:Tahoma,Arial,sans-serif}
+ #launchboxDebugConsole .debug-head strong{color:#fff;font:700 11px "Lucida Console",Consolas,monospace;letter-spacing:.4px}
+ #launchboxDebugConsole .debug-head span{color:#d8dcff;font:10px "Lucida Console",Consolas,monospace}
+ #launchboxDebugConsole .debug-head button{min-height:24px;margin-left:auto;padding:3px 9px;background:#d2d4d8;color:#17214a;border:1px solid #777f91;border-bottom-width:2px;border-radius:0;font:10px Tahoma,Arial,sans-serif}
  #launchboxDebugConsole .debug-head button+button{margin-left:0}
- #launchboxDebugConsole .debug-head button:hover{background:#414141;border-color:#60cdff}
- #launchboxDebugOutput{overflow:auto;padding:8px 11px;flex:1;overscroll-behavior:contain}
- #launchboxDebugOutput .debug-line{display:grid;grid-template-columns:82px 58px minmax(0,1fr);gap:8px;padding:3px 0;border-bottom:1px solid #ffffff0b;white-space:pre-wrap;overflow-wrap:anywhere}
- #launchboxDebugOutput time{color:#888}#launchboxDebugOutput b{color:#60cdff}
- #launchboxDebugOutput .debug-warn b{color:#f2c477}#launchboxDebugOutput .debug-error b{color:#ff8585}
- @media(max-width:700px){#launchboxDebugToggle{right:9px;bottom:calc(62px + env(safe-area-inset-bottom))}#launchboxDebugConsole{bottom:calc(54px + env(safe-area-inset-bottom));height:42dvh;max-height:calc(100dvh - 100px)}}`;
+ #launchboxDebugConsole .debug-head button:hover{background:#fff;border-color:#182a9b}
+ #launchboxDebugOutput{overflow:auto;padding:8px 11px;flex:1;overscroll-behavior:contain;background:#d8d9dc}
+ #launchboxDebugOutput .debug-line{display:grid;grid-template-columns:82px 58px minmax(0,1fr);gap:8px;padding:3px 0;border-bottom:1px solid #aeb2bd;white-space:pre-wrap;overflow-wrap:anywhere}
+ #launchboxDebugOutput time{color:#626a7d}#launchboxDebugOutput b{color:#18249a}
+ #launchboxDebugOutput .debug-warn b{color:#88620a}#launchboxDebugOutput .debug-error b{color:#a11b28}
+ @media(max-width:700px){#launchboxDebugToggle{right:9px;bottom:calc(62px + env(safe-area-inset-bottom))}#launchboxDebugConsole{height:42dvh;max-height:calc(100dvh - 100px)}}`;
  document.head.append(css);panel=document.createElement("section");panel.id="launchboxDebugConsole";panel.setAttribute("aria-label","LaunchBox debug console");const head=document.createElement("div");head.className="debug-head";const title=document.createElement("strong");title.textContent="LaunchBox Console";count=document.createElement("span");count.textContent="0 entries";const clear=document.createElement("button");clear.textContent="Clear";clear.addEventListener("click",()=>{entries.length=0;output.replaceChildren();count.textContent="0 entries"});const close=document.createElement("button");close.textContent="Close";close.addEventListener("click",()=>{panel.classList.remove("open");toggle.setAttribute("aria-expanded","false")});head.append(title,count,clear,close);output=document.createElement("div");output.id="launchboxDebugOutput";panel.append(head,output);toggle=document.createElement("button");toggle.id="launchboxDebugToggle";toggle.textContent="Console";toggle.setAttribute("aria-controls",panel.id);toggle.setAttribute("aria-expanded","false");toggle.addEventListener("click",()=>{const open=!panel.classList.contains("open");panel.classList.toggle("open",open);toggle.setAttribute("aria-expanded",String(open));if(open)output.scrollTop=output.scrollHeight});document.body.append(panel,toggle);for(const e of entries)add(e.level,[e.time,e.text]);console.info("[LaunchBox] Console ready; browser logs and runtime errors are captured.")};
  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init,{once:true});else init();
  window.addEventListener("error",e=>console.error("[window error]",e.message,e.filename+":"+e.lineno+":"+e.colno,e.error||""));

@@ -3307,7 +3307,7 @@ self.onmessage=async function(ev){try{
         discovered.add(id);
         // Keep project ISOs on disk. Persist the lightweight file handle and metadata,
         // never the multi-gigabyte ISO blob (which can exceed IndexedDB quota).
-        const record={id,name:file.name,displayName:item.folder,folder:item.folder,size:file.size,type:file.type||"application/x-iso9660-image",imageFormat:"iso",lastModified:file.lastModified||0,validation,relativePath:item.relativePath,fileHandle:item.handle,source:"project",addedAt:old?.addedAt||Date.now()};
+        const record={id,name:file.name,displayName:item.folder,customName:old?.customName||"",folder:item.folder,size:file.size,type:file.type||"application/x-iso9660-image",imageFormat:"iso",lastModified:file.lastModified||0,validation,relativePath:item.relativePath,fileHandle:item.handle,source:"project",addedAt:old?.addedAt||Date.now(),bootOrder:Number.isFinite(old?.bootOrder)?old.bootOrder:state.operatingSystems.reduce((max,x)=>Math.max(max,Number.isFinite(x.bootOrder)?x.bootOrder:-1),-1)+1};
         const changed=!old||old.size!==record.size||old.lastModified!==record.lastModified||!old.fileHandle;
         const index=state.operatingSystems.findIndex(x=>x.id===id);
         if(index>=0)state.operatingSystems[index]=record;else state.operatingSystems.push(record);
@@ -3412,7 +3412,7 @@ self.onmessage=async function(ev){try{
   const moveOsUpButton=document.getElementById("moveOsEntryUp");
   const moveOsDownButton=document.getElementById("moveOsEntryDown");
   let selectedOsId=null;
-  function osEntryName(record){return record.displayName||record.folder||record.name.replace(/\.iso$/i,"");}
+  function osEntryName(record){return record.customName||record.displayName||record.folder||record.name.replace(/\.iso$/i,"");}
   function getOsFolderInfo(file){
     const raw=String(file.webkitRelativePath||file.name||"").replace(/\\/g,"/");
     const parts=raw.split("/").filter(Boolean);
@@ -3565,8 +3565,12 @@ self.onmessage=async function(ev){try{
     const record=state.operatingSystems.find(item=>item.id===selectedOsId);
     const help=document.getElementById("biosHelpText");
     if(help&&record)help.textContent=osEntryName(record)+" · "+fmtSize(record.size)+" · ISO image selected. Use Rename or Move up/down to manage the boot list. The VM boot engine will be connected in the next integration stage.";
-    renderOperatingSystems();
-    if(focus){const current=osList.querySelector('[data-iso-id="'+CSS.escape(selectedOsId)+'"]');current?.focus();}
+    const records=[...state.operatingSystems].sort((a,b)=>(Number.isFinite(a.bootOrder)?a.bootOrder:Number.MAX_SAFE_INTEGER)-(Number.isFinite(b.bootOrder)?b.bootOrder:Number.MAX_SAFE_INTEGER)||String(osEntryName(a)).localeCompare(String(osEntryName(b))));
+    const index=records.findIndex(item=>item.id===selectedOsId);
+    if(renameOsButton)renameOsButton.disabled=index<0;
+    if(moveOsUpButton)moveOsUpButton.disabled=index<=0;
+    if(moveOsDownButton)moveOsDownButton.disabled=index<0||index>=records.length-1;
+    if(focus)entry.focus();
   }
   async function persistBootOrder(previous){
     try{
@@ -3612,7 +3616,7 @@ self.onmessage=async function(ev){try{
     if(!name){toast("The boot entry name cannot be empty.");return;}
     if(name.length>80){toast("Use a name of 80 characters or fewer.");return;}
     const previous=state.operatingSystems.map(item=>({...item}));
-    record.displayName=name;
+    record.customName=name;
     try{
       await saveOperatingSystemRecord(record);
       renderOperatingSystems();

@@ -2968,11 +2968,14 @@ self.onmessage=async function(ev){try{
         discovered.add(id);
         const old=state.operatingSystems.find(x=>x.id===id);
         const file=item.file;
-        const record={id,name:file.name,displayName:item.folder,folder:item.folder,size:file.size,type:file.type||"application/x-iso9660-image",imageFormat:"iso",lastModified:file.lastModified||0,relativePath:item.relativePath,blob:file,fileHandle:item.handle,source:"project",addedAt:old?.addedAt||Date.now()};
-        if(!old||old.size!==record.size||old.lastModified!==record.lastModified){if(old)updated++;else added++;await saveOperatingSystemRecord(record);}
-        else if(!old.fileHandle){await saveOperatingSystemRecord(record);updated++;}
+        // Keep project ISOs on disk. Persist the lightweight file handle and metadata,
+        // never the multi-gigabyte ISO blob (which can exceed IndexedDB quota).
+        const record={id,name:file.name,displayName:item.folder,folder:item.folder,size:file.size,type:file.type||"application/x-iso9660-image",imageFormat:"iso",lastModified:file.lastModified||0,relativePath:item.relativePath,fileHandle:item.handle,source:"project",addedAt:old?.addedAt||Date.now()};
+        const changed=!old||old.size!==record.size||old.lastModified!==record.lastModified||!old.fileHandle;
         const index=state.operatingSystems.findIndex(x=>x.id===id);
         if(index>=0)state.operatingSystems[index]=record;else state.operatingSystems.push(record);
+        if(changed){if(old)updated++;else added++;try{await saveOperatingSystemRecord(record);}catch(storageError){console.warn("Could not persist ISO handle metadata; keeping this scan result for the current session:",storageError);}}
+
       }
       const stale=state.operatingSystems.filter(x=>x.source==="project"&&!discovered.has(x.id));
       for(const item of stale){

@@ -2590,18 +2590,22 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
         if(!(isCode&&conforming)&&Math.max(this.cpl,rpl)>dpl)throw new Error("Data segment privilege check failed (#GP).");
       }
       let effectiveLimit=limit;if(flags&8)effectiveLimit=(limit<<12)|0xfff;
-      const cache={selector,base,limit:effectiveLimit,present,usable:true,code:isCode,readable,writable,conforming,expandDown:!isCode&&!!(type&4),dpl,default32:!!(flags&4),granularity:!!(flags&8),realMode:false};
+      const default32=!!(flags&4);if(name==="CS"&&default32)throw new Error("32-bit protected-mode code execution is not enabled yet; use a 16-bit code descriptor (#GP).");
+      const cache={selector,base,limit:effectiveLimit,present,usable:true,code:isCode,readable,writable,conforming,expandDown:!isCode&&!!(type&4),dpl,default32,granularity:!!(flags&8),realMode:false};
       this.registers[name]=selector;this.segmentCache[name]=cache;
       if(name==="CS"&&!conforming)this.cpl=dpl;
     }
     _segmentLinear(name,offset,access="read"){
-      const cache=this.segmentCache[name]||this._realSegment(this.registers[name]||0,name);
+      let segmentName=typeof name==="string"?name:null;
+      let cache=segmentName?this.segmentCache[segmentName]:Object.values(this.segmentCache).find(item=>item.selector===(Number(name)&0xffff));
+      if(!cache){if(this.protectedMode)throw new Error("No loaded segment cache matches selector 0x"+(Number(name)&0xffff).toString(16)+" (#GP).");cache=this._realSegment(Number(name)||0,"DS");}
+      const label=segmentName||"selector";
       if(!this.protectedMode||cache.realMode){const linear=cache.base+(this.addressSizeOverride?(offset>>>0):(offset&0xffff));return this.a20Enabled?linear:linear&0xfffff;}
-      if(!cache.usable)throw new Error("Access through unusable "+name+" segment (#GP).");
-      const off=this.addressSizeOverride?(offset>>>0):(offset&0xffff),upper=cache.default32?0xffffffff:0xffff;
-      if(!Number.isSafeInteger(off)||off<0||off>upper)throw new Error(name+" segment offset is outside its address-size range (#GP).");
-      if(cache.expandDown){if(off<=cache.limit||off>upper)throw new Error(name+" expand-down segment limit violation (#GP).");}
-      else if(off>cache.limit)throw new Error(name+" segment limit violation (#GP).");
+      if(!cache.usable)throw new Error("Access through unusable "+label+" segment (#GP).");
+      const off=this.addressSizeOverride?(offset>>>0):(offset&0xffff),addressUpper=this.addressSizeOverride?0xffffffff:0xffff,segmentUpper=cache.default32?0xffffffff:0xffff;
+      if(!Number.isSafeInteger(off)||off<0||off>addressUpper)throw new Error(label+" segment offset is outside its address-size range (#GP).");
+      if(cache.expandDown){if(off<=cache.limit||off>segmentUpper)throw new Error(label+" expand-down segment limit violation (#GP).");}
+      else if(off>cache.limit)throw new Error(label+" segment limit violation (#GP).");
       if(access==="execute"&&!cache.code)throw new Error("Execution from non-code segment (#GP).");
       if(access==="write"&&(cache.code||!cache.writable))throw new Error("Write to read-only segment (#GP).");
       if(access==="read"&&cache.code&&!cache.readable)throw new Error("Read from unreadable code segment (#GP).");
@@ -2783,12 +2787,12 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
             if(second===0xb6||second===0xbe||second===0xaf){const m=this._modrm(),src=second===0xaf?(m.address===undefined?this._get32(m.rm):this._read32(m.segment,m.address)):m.read8();if(second===0xb6)this._set32(m.reg,src&255);else if(second===0xbe)this._set32(m.reg,src&128?(0xffffff00|(src&255))>>>0:src&255);else{const left=this._get32(m.reg)|0,right=src|0,product=BigInt(left)*BigInt(right),value=Number(BigInt.asUintN(32,product));this._set32(m.reg,value);const fits=product>=-2147483648n&&product<=2147483647n;this._flagsWidth(value,!fits,!fits,32);}}
             else if(second===0x01){const m=this._modrm();if(m.address===undefined)throw Error("LGDT/LIDT requires memory.");const limit=this._read16(m.segment,m.address),base=this._read32(m.segment,(m.address+2)&65535);if(m.reg===2)this.gdtr={base,limit};else if(m.reg===3)this.idtr={base,limit};else throw Error("Unsupported 0F 01 group /"+m.reg+".");}
             else if(second>=0x80&&second<=0x8f){const d=(this._fetch16()|(this._fetch16()<<16))|0;if(this._condition(second&15))this.registers.EIP=(this.registers.EIP+d)>>>0;}
-            else if(second===0x20||second===0x22){const m=this._modrm(),cr=({0:"CR0",2:"CR2",3:"CR3",4:"CR4"})[m.reg];if(!cr||m.address!==undefined)throw Error("Invalid MOV control-register encoding.");if(second===0x20)this._set32(m.rm,this.controlRegisters[cr]>>>0);else{this.controlRegisters[cr]=this._get32(m.rm);if(cr==="CR0")this.protectedMode=!!(this.controlRegisters.CR0&1);}}
+            else if(second===0x20||second===0x22){const m=this._modrm(),cr=({0:"CR0",2:"CR2",3:"CR3",4:"CR4"})[m.reg];if(!cr||m.address!==undefined)throw Error("Invalid MOV control-register encoding.");if(second===0x20)this._set32(m.rm,this.controlRegisters[cr]>>>0);else{this.controlRegisters[cr]=this._get32(m.rm);if(cr==="CR0"){const wasProtected=this.protectedMode;this.protectedMode=!!(this.controlRegisters.CR0&1);if(wasProtected&&!this.protectedMode){this.cpl=0;for(const name of ["CS","DS","ES","SS","FS","GS"])this.segmentCache[name]=this._realSegment(this.registers[name],name);}}}}
             else throw Error("Unsupported 66 0F opcode 0x"+second.toString(16)+".");}
                     else if(wide===0x87){const m=this._modrm(),left=m.address===undefined?this._get32(m.rm):this._read32(m.segment,m.address),right=this._get32(m.reg);if(m.address===undefined)this._set32(m.rm,right);else this._write32(m.segment,m.address,right);this._set32(m.reg,left);}
           else if(wide===0x0f){const second=this._fetch8();if(second===0xb6||second===0xbe||second===0xaf){const m=this._modrm(),src=second===0xaf?(m.address===undefined?this._get32(m.rm):this._read32(m.segment,m.address)):m.read8(),value=second===0xb6?src&255:second===0xbe?(src&128?(0xffffff00|(src&255))>>>0:src&255):Math.imul(this._get32(m.reg)|0,src|0)>>>0;this._set32(m.reg,value);if(second===0xaf)this._flagsWidth(value,false,false,32);}
             else if(second===0x01){const m=this._modrm();if(m.address===undefined)throw Error("LGDT/LIDT requires memory.");const limit=this._read16(m.segment,m.address),base=this._read32(m.segment,(m.address+2)&65535);if(m.reg===2)this.gdtr={base,limit};else if(m.reg===3)this.idtr={base,limit};else throw Error("Unsupported 0F 01 group /"+m.reg+".");}
-            else if(second===0x22||second===0x20){const m=this._modrm(),cr=({0:"CR0",2:"CR2",3:"CR3",4:"CR4"})[m.reg];if(!cr||m.address!==undefined)throw Error("Invalid MOV control-register encoding.");if(second===0x20)this._set32(m.rm,this.controlRegisters[cr]>>>0);else{this.controlRegisters[cr]=this._get32(m.rm);if(cr==="CR0")this.protectedMode=!!(this.controlRegisters.CR0&1);}}
+            else if(second===0x22||second===0x20){const m=this._modrm(),cr=({0:"CR0",2:"CR2",3:"CR3",4:"CR4"})[m.reg];if(!cr||m.address!==undefined)throw Error("Invalid MOV control-register encoding.");if(second===0x20)this._set32(m.rm,this.controlRegisters[cr]>>>0);else{this.controlRegisters[cr]=this._get32(m.rm);if(cr==="CR0"){const wasProtected=this.protectedMode;this.protectedMode=!!(this.controlRegisters.CR0&1);if(wasProtected&&!this.protectedMode){this.cpl=0;for(const name of ["CS","DS","ES","SS","FS","GS"])this.segmentCache[name]=this._realSegment(this.registers[name],name);}}}}
             else if(second===0x00){const m=this._modrm();if(m.reg===2)this.ldtr=this._get16(m.rm);else if(m.reg===3)this.tr=this._get16(m.rm);else throw Error("Unsupported 0F 00 group /"+m.reg+".");}
             else if(second===0x30){this.msrValues=this.msrValues||new Map();const key=(BigInt(this.registers.EDX>>>0)<<32n)|BigInt(this.registers.ECX>>>0),value=(BigInt(this.registers.EDX>>>0)<<32n)|BigInt(this.registers.EAX>>>0);this.msrValues.set(key,value);}
             else if(second===0x32){const key=(BigInt(this.registers.EDX>>>0)<<32n)|BigInt(this.registers.ECX>>>0),value=this.msrValues?.get(key)||0n;this.registers.EAX=Number(value&0xffffffffn);this.registers.EDX=Number((value>>32n)&0xffffffffn);}

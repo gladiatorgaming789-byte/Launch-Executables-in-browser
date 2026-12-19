@@ -1,5 +1,47 @@
 # LaunchBox — Launch Executables in Browser
 
+## UI design rules for this branch
+
+These rules define the visual direction for **`feature/ubuntu-linux-runtime`**. They apply to every screen and component added or modified on this branch, including the boot menu, firmware/BIOS setup, console, dialogs, virtual-hardware controls, status panels, and future runtime tools.
+
+### Visual direction
+
+The interface must look like a **classic PC firmware setup / BIOS utility**, with practical quality-of-life improvements for mouse and touch input. It must not look like Windows 11 or a modern Windows desktop.
+
+- Use the existing branch UI as the source of truth. Before changing a component, inspect the current markup, styles, and neighboring controls and follow their established visual language.
+- Prefer compact, information-dense layouts with clear hierarchy, similar to a traditional firmware configuration screen.
+- Use the established restrained firmware palette: light and medium neutral gray surfaces, dark navy/blue text, and the branch's existing blue title bars, highlights, and selection states.
+- Use thin, simple borders and mostly square corners. Panels and controls should have the crisp, beveled/raised or inset treatment already used by the firmware UI where appropriate.
+- Keep typography consistent with the existing firmware interface: compact system/terminal-style fonts such as Tahoma and Lucida Console where the surrounding component uses them. Do not introduce a new typography system casually.
+- Buttons, selects, inputs, tabs, lists, status indicators, and dialogs must look like parts of the same firmware interface. Reuse existing component styles and interaction patterns instead of inventing a separate visual system.
+- Preserve the current layout conventions, spacing, sizing, focus indicators, selected/disabled states, and hover behavior. New controls should fit naturally beside existing controls.
+- Keep the interface usable at narrow viewport sizes. Responsive changes may rearrange or stack controls, but must retain the same firmware visual language.
+
+### Explicitly prohibited visual direction
+
+Do not introduce Windows 11, Fluent Design, or contemporary desktop styling, including:
+
+- Large rounded cards, pill-shaped buttons, or heavily rounded window corners.
+- Acrylic, Mica, glassmorphism, translucent blur, or floating translucent surfaces.
+- Windows 11-style Start menus, taskbars, settings pages, title bars, or window chrome.
+- Modern dark dashboard cards, oversized spacing, oversized headings, or decorative gradients and shadows.
+- Segoe UI as a blanket replacement for the branch's existing typography.
+- A component that looks like it was copied from a different application or an earlier LaunchBox design.
+
+### Implementation and review checklist
+
+When adding or updating UI:
+
+1. Inspect the active branch's existing component and CSS before writing new styles.
+2. Reuse existing classes, tokens, colors, borders, and control patterns whenever possible. Avoid duplicate or competing style systems.
+3. Search the affected markup and styles for leftover Windows 11/Fluent styling and remove it when it conflicts with these rules. Do not preserve old styling merely for backward visual consistency.
+4. Check the complete component—not just its main panel—including nested buttons, inputs, badges, tooltips, menus, dialogs, and error states.
+5. Verify dragging, resizing, focus, keyboard interaction, and responsive behavior where relevant; visual consistency must not break functionality.
+6. Keep shared UI behavior and styling consistent across the BIOS menu, console, and other movable/resizable panels.
+7. If a design decision is unclear, match the closest existing component in this branch rather than introducing a new look.
+
+**Acceptance rule:** a newly added or modified component is not finished if any part of it still reads visually as Windows 11 or Fluent Design. It must blend into the current classic firmware interface.
+
 ## Operating-system ISO boot menu
 
 The startup screen is now an ISO-focused firmware-style boot manager. The old application launcher entries are no longer shown.

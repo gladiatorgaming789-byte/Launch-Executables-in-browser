@@ -2700,7 +2700,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       if(message.includes("#GP"))return 13;
       if(message.includes("#PF"))return 14;
       if(/#DE|divide|division by zero/i.test(message))return 0;
-      if(/Unsupported .*opcode|Invalid .*opcode|#UD/.test(message))return 6;
+      if(/Unsupported|Invalid .*?(?:opcode|encoding)|#UD/.test(message))return 6;
       return null;
     }
     _deliverCpuException(vector,errorCode,returnEip){

@@ -2618,8 +2618,8 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     _set32(n,v){this.registers[["EAX","ECX","EDX","EBX","ESP","EBP","ESI","EDI"][n&7]]=v>>>0;this._set16(n,v);}
     _read32(seg,off){return (this._read16(seg,off)|(this._read16(seg,this.addressSizeOverride?(off+2)>>>0:(off+2)&0xffff)<<16))>>>0;}
     _write32(seg,off,v){this._write16(seg,off,v);this._write16(seg,this.addressSizeOverride?(off+2)>>>0:(off+2)&0xffff,v>>>16);}
-    _push32(v){this.registers.SP=(this.registers.SP-4)&0xffff;this._write32(this.registers.SS,this.registers.SP,v);}
-    _pop32(){const v=this._read32(this.registers.SS,this.registers.SP);this.registers.SP=(this.registers.SP+4)&0xffff;return v;}
+    _push32(v){this.registers.SP=(this.registers.SP-4)&0xffff;this._write32("SS",this.registers.SP,v);}
+    _pop32(){const v=this._read32("SS",this.registers.SP);this.registers.SP=(this.registers.SP+4)&0xffff;return v;}
     _get8(n){const r=VirtualRealModeCPU.REG16[(n&3)];return (this.registers[r]>>>((n&4)?8:0))&255;}
     _set8(n,v){const index=n&3,r=VirtualRealModeCPU.REG16[index],wide=["EAX","ECX","EDX","EBX"][index],shift=(n&4)?8:0;this.registers[r]=(this.registers[r]&~(255<<shift))|((v&255)<<shift);this.registers[wide]=((this.registers[wide]&~(255<<shift))|((v&255)<<shift))>>>0;}
     _physicalAddress(seg,off){return this._segmentLinear(seg,off,"read");}
@@ -2631,8 +2631,8 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     _fetch16(){const lo=this._fetch8();return lo|(this._fetch8()<<8);}
     _fetch32(){return (this._fetch16()|(this._fetch16()<<16))>>>0;}
     _signed8(){const n=this._fetch8();return n&128?n-256:n;}
-    _push(v){this.registers.SP=(this.registers.SP-2)&0xffff;this._write16(this.registers.SS,this.registers.SP,v);}
-    _pop(){const v=this._read16(this.registers.SS,this.registers.SP);this.registers.SP=(this.registers.SP+2)&0xffff;return v;}
+    _push(v){this.registers.SP=(this.registers.SP-2)&0xffff;this._write16("SS",this.registers.SP,v);}
+    _pop(){const v=this._read16("SS",this.registers.SP);this.registers.SP=(this.registers.SP+2)&0xffff;return v;}
     _flagsWidth(result,carry=null,overflow=null,width=16){const mask=width===32?0xffffffff:width===8?0xff:0xffff,sign=width===32?0x80000000:width===8?0x80:0x8000,r=result&mask;let f=this.registers.FLAGS&~(1|4|64|128|2048);if(carry!==null&&carry)f|=1;if(r===0)f|=64;if(r&sign)f|=128;let x=r&255;x^=x>>>4;x&=15;if(((0x6996>>>x)&1)===0)f|=4;if(overflow)f|=2048;this.registers.FLAGS=(f|2)&0xffff;}
     _flags(result,carry=null,overflow=null){const r=result&0xffff;let f=this.registers.FLAGS&~(1|4|64|128|2048);if(carry!==null&&carry)f|=1;if(r===0)f|=64;if(r&0x8000)f|=128;let x=r&255;x^=x>>>4;x&=15;if(((0x6996>>>x)&1)===0)f|=4;if(overflow)f|=2048;this.registers.FLAGS=(f|2)&0xffff;}
     _shiftGroup(value,width,group,count){
@@ -2680,16 +2680,16 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       const mask=size===4?0xffffffff:size===2?0xffff:0xff,sign=size===4?0x80000000:size===2?0x8000:0x80;
       while(count>0){
         const si=address32?this.registers.ESI:this.registers.SI,di=address32?this.registers.EDI:this.registers.DI;
-        const sourceSegment=this.segmentOverride||this.registers.DS;
+        const sourceSegment=this.segmentOverride||"DS";
         const read=(seg,off)=>size===4?this._read32(seg,off):size===2?this._read16(seg,off):this._read8(seg,off);
         const write=(seg,off,value)=>size===4?this._write32(seg,off,value):size===2?this._write16(seg,off,value):this._write8(seg,off,value);
         const accumulator=()=>size===4?this._get32(0):size===2?this.registers.AX:this._get8(0);
         const setAccumulator=value=>{if(size===4)this._set32(0,value);else if(size===2)this.registers.AX=value&0xffff;else this._set8(0,value);};
         const delta=(this.registers.FLAGS&VirtualRealModeCPU.FLAGS.DF)?-size:size;
-        if(op===0xa4||op===0xa5){write(this.registers.ES,di,read(sourceSegment,si));}
-        else if(op===0xaa||op===0xab){write(this.registers.ES,di,accumulator());}
+        if(op===0xa4||op===0xa5){write("ES",di,read(sourceSegment,si));}
+        else if(op===0xaa||op===0xab){write("ES",di,accumulator());}
         else if(op===0xac||op===0xad){setAccumulator(read(sourceSegment,si));}
-        else if(op===0xa6||op===0xa7){const left=read(sourceSegment,si),right=read(this.registers.ES,di),result=(left-right)&mask;this._flagsWidth(result,left<right,!!((left^right)&(left^result)&sign),size*8);}
+        else if(op===0xa6||op===0xa7){const left=read(sourceSegment,si),right=read("ES",di),result=(left-right)&mask;this._flagsWidth(result,left<right,!!((left^right)&(left^result)&sign),size*8);}
         else {const left=accumulator(),right=read(this.registers.ES,di),result=(left-right)&mask;this._flagsWidth(result,left<right,!!((left^right)&(left^result)&sign),size*8);}
         const updateIndex=(name,value)=>{if(address32)this.registers[name==="SI"?"ESI":"EDI"]=value>>>0;else this.registers[name]=(value&0xffff);};
         if([0xa4,0xa5,0xa6,0xa7,0xac,0xad].includes(op))updateIndex("SI",si+delta);
@@ -2836,7 +2836,7 @@ case 0x06:this._push(this.registers.ES);break;
           case 0x98:this.registers.AX=(this._get8(0)&128)?(0xff00|this._get8(0)):this._get8(0);break;
           case 0x99:this.registers.DX=(this.registers.AX&0x8000)?0xffff:0;break;
           case 0x9b:break;
-          case 0xc8:{const size=this._fetch16(),level=this._fetch8()&31;this._push(this.registers.BP);const frame=this.registers.SP;if(level){for(let i=1;i<level;i++){this.registers.BP=(this.registers.BP-2)&65535;this._push(this._read16(this.registers.SS,this.registers.BP));}this._push(frame);}this.registers.BP=frame;this.registers.SP=(this.registers.SP-size)&65535;break;}
+          case 0xc8:{const size=this._fetch16(),level=this._fetch8()&31;this._push(this.registers.BP);const frame=this.registers.SP;if(level){for(let i=1;i<level;i++){this.registers.BP=(this.registers.BP-2)&65535;this._push(this._read16("SS",this.registers.BP));}this._push(frame);}this.registers.BP=frame;this.registers.SP=(this.registers.SP-size)&65535;break;}
           case 0xc9:this.registers.SP=this.registers.BP;this.registers.BP=this._pop();break;
           case 0xd7:{const off=(this.registers.BX+this._get8(0))&65535;this._set8(0,this._read8(this.segmentOverride||"DS",off));break;}
           case 0x04:case 0x0c:case 0x14:case 0x1c:case 0x24:case 0x2c:case 0x34:case 0x3c:{const b=this._fetch8(),a=this._get8(0),k=op>>>3,ci=(this.registers.FLAGS&1)?1:0;let v,cf=false,of=false;if(k===0||k===2){const q=a+b+(k===2?ci:0);v=q&255;cf=q>255;of=!!(~(a^b)&(a^v)&128);}else if(k===1)v=a|b;else if(k===4)v=a&b;else if(k===5||k===7){v=(a-b)&255;cf=a<b;of=!!((a^b)&(a^v)&128);}else v=a^b;this._flagsWidth(v,cf,of,8);if(k!==7)this._set8(0,v);break;}

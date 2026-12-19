@@ -2813,7 +2813,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
           else if(wide===0xc3)this.registers.EIP=this._pop32();
           else if(wide===0xe8){const d=(this._fetch16()|(this._fetch16()<<16))|0;this._push32(this.registers.EIP);this.registers.EIP=(this.registers.EIP+d)>>>0;}
           else if(wide===0xe9){const d=(this._fetch16()|(this._fetch16()<<16))|0;this.registers.EIP=(this.registers.EIP+d)>>>0;}
-          else if(wide===0xeb)this.registers.EIP=(this.registers.EIP+this._signed8())>>>0;
+          else if(wide===0xeb){const displacement=this._signed8();this.registers.EIP=(this.registers.EIP+displacement)>>>0;}
           else if(wide>=0x70&&wide<=0x7f){const d=this._signed8();if(this._condition(wide&15))this.registers.EIP=(this.registers.EIP+d)>>>0;}
           else if(wide===0xea){const off=this._fetch32(),selector=this._fetch16();this._loadSegment(selector,"CS");this.registers.EIP=off>>>0;}
           else if(wide===0x9a){const off=this._fetch32(),selector=this._fetch16(),returnCS=this.registers.CS,returnIP=this.registers.EIP>>>0;this._loadSegment(selector,"CS");this._push32(returnCS);this._push32(returnIP);this.registers.EIP=off>>>0;}

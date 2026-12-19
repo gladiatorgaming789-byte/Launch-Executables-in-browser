@@ -2583,6 +2583,8 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
           if(wide>=0xb8&&wide<=0xbf){const v=(this._fetch16()|(this._fetch16()<<16))>>>0;this._set32(wide-0xb8,v);}
           else if(wide>=0x50&&wide<=0x57)this._push32(this._get32(wide-0x50));
           else if(wide>=0x58&&wide<=0x5f)this._set32(wide-0x58,this._pop32());
+          else if(wide===0x60){const originalESP=this.registers.ESP>>>0;for(const n of [0,1,2,3])this._push32(this._get32(n));this._push32(originalESP);for(const n of [5,6,7])this._push32(this._get32(n));}
+          else if(wide===0x61){for(const n of [7,6,5])this._set32(n,this._pop32());this._pop32();for(const n of [3,2,1,0])this._set32(n,this._pop32());}
           else if(wide===0x89||wide===0x8b){const m=this._modrm();if(wide===0x89){if(m.address===undefined)this._set32(m.rm,this._get32(m.reg));else this._write32(m.segment,m.address,this._get32(m.reg));}else{const v=m.address===undefined?this._get32(m.rm):this._read32(m.segment,m.address);this._set32(m.reg,v);}}
           else if(wide===0x05||wide===0x2d||wide===0x3d){const a=this._get32(0),b=(this._fetch16()|(this._fetch16()<<16))>>>0,v=wide===0x05?(a+b)>>>0:(a-b)>>>0;if(wide!==0x3d)this._set32(0,v);this._flagsWidth(v,wide===0x05?a+b>0xffffffff:a<b,wide===0x05?!!(~(a^b)&(a^v)&0x80000000):!!((a^b)&(a^v)&0x80000000),32);}
           else if(wide===0x90){}

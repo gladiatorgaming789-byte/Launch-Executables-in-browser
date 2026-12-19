@@ -2860,6 +2860,9 @@ self.onmessage=async function(ev){try{
     function select(entry,focus){
       if(!entry||entry.disabled)return;
       entries().forEach(item=>{const active=item===entry;item.classList.toggle("selected",active);item.setAttribute("aria-selected",String(active));});
+      const help=document.getElementById("biosHelpText");
+      const description=entry.querySelector(".boot-entry-copy small");
+      if(help)help.textContent=description?description.textContent:"Select a boot entry to view its description.";
       if(focus)entry.focus();
     }
     function activate(entry){

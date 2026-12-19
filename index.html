@@ -2642,6 +2642,8 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
             if(kind!==7){if(m.address===undefined)this._set32(m.rm,result);else this._write32(m.segment,m.address,result);}
           }
           else if(wide===0x90){}
+          else if(wide===0x9c)this._push32(this.registers.FLAGS|2);
+          else if(wide===0x9d)this.registers.FLAGS=(this._pop32()|2)&0xffff;
           else if([0xa4,0xa5,0xaa,0xab,0xac,0xad,0xa6,0xa7,0xae,0xaf].includes(wide)){
             const isDword=[0xa5,0xab,0xad,0xa7,0xaf].includes(wide),size=isDword?4:1,rep=repeatPrefix!==0;
             if(repeatPrefix===0xf2&&![0xa6,0xa7,0xae,0xaf].includes(wide))throw new Error("REPNE prefix is only supported for string comparison/scan instructions.");
@@ -2669,6 +2671,8 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
         else if(op>=0x70&&op<=0x7f){const d=this._signed8();if(this._condition(op&15))this.registers.IP=(this.registers.IP+d)&0xffff;}
         else switch(op){
           case 0x90:break;
+          case 0x9c:this._push(this.registers.FLAGS|2);break;
+          case 0x9d:this.registers.FLAGS=(this._pop()|2)&0xffff;break;
           case 0x88:case 0x8a:{const m=this._modrm();if(op===0x88)m.write8(this._get8(m.reg));else this._set8(m.reg,m.read8());break;}
           case 0x80:case 0x81:case 0x83:{
             const m=this._modrm(),kind=m.reg,width=op===0x80?8:16,mask=width===8?255:65535,sign=width===8?128:32768;

@@ -392,7 +392,7 @@ body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sa
   <div class="desktop-selection hidden" id="desktopSelection" aria-hidden="true"></div>
   <div class="toast hidden" id="toast" role="status"></div>
   <input id="filePicker" type="file" multiple hidden>
-  <input id="osIsoPicker" class="file-picker-input" type="file" accept=".iso,application/x-iso9660-image" multiple>
+  <input id="osIsoPicker" class="file-picker-input" type="file" accept=".iso,.img,.ima,.bin,.vhd,.vhdx,.qcow2,.raw,application/octet-stream" multiple>
   <input id="osFolderPicker" class="file-picker-input" type="file" webkitdirectory directory multiple>
   <input id="wasmPicker" type="file" accept=".wasm,application/wasm" hidden>
   <input id="wasiFilePicker" type="file" multiple hidden>
@@ -2921,7 +2921,7 @@ self.onmessage=async function(ev){try{
       entry.type="button";entry.className="boot-entry";entry.setAttribute("role","option");entry.setAttribute("aria-selected","false");entry.dataset.isoId=record.id;
       const index=String(records.indexOf(record)+1).padStart(2,"0");
       const size=fmtSize(record.size||0);
-      entry.innerHTML='<span class="bios-entry-index">'+index+'</span><span class="boot-entry-copy"><strong></strong><small></small></span><span class="boot-entry-state">ISO · '+esc(size)+'</span>';
+      entry.innerHTML='<span class="bios-entry-index">'+index+'</span><span class="boot-entry-copy"><strong></strong><small></small></span><span class="boot-entry-state">'+esc((record.imageFormat||"iso").toUpperCase())+' · '+esc(size)+'</span>';
       entry.querySelector("strong").textContent=osEntryName(record);
       entry.querySelector("small").textContent=(record.folder?record.folder+" · ":"")+record.name;
       osList.appendChild(entry);
@@ -2948,17 +2948,20 @@ self.onmessage=async function(ev){try{
     });
   }
   async function addOperatingSystemFiles(fileList){
-    const files=Array.from(fileList||[]).filter(file=>file&&/\.iso$/i.test(file.name));
-    if(!files.length){toast("No ISO files were found. Select files ending in .iso.");return;}
+    const selected=Array.from(fileList||[]).filter(file=>file&&file.name);
+    const supported=/\.(iso|img|ima|bin|vhd|vhdx|qcow2|raw)$/i;
+    const files=selected.filter(file=>supported.test(file.name));
+    const ignored=selected.length-files.length;
+    if(!files.length){toast(selected.length?"No supported disk images found. Choose ISO, IMG, VHD, VHDX, QCOW2, RAW, or BIN files.":"No files were selected.");return;}
     let added=0,duplicates=0,failed=0,sessionOnly=0;
     for(const file of files){
       const relative=(file.webkitRelativePath||file.name).replace(/\\/g,"/").split("/").filter(Boolean);
       const rootIsOperatingSystems=relative.length>1&&relative[0].toLowerCase()==="operatingsystems";
       const folder=relative.length>1?(rootIsOperatingSystems?(relative.length>2?relative[1]:""):relative[0]):"";
-      const displayName=folder||file.name.replace(/\.iso$/i,"");
+      const displayName=folder||file.name.replace(/\.(iso|img|ima|bin|vhd|vhdx|qcow2|raw)$/i,"");
       const id=[relative.join("/"),file.size,file.lastModified||0].join("|");
       if(state.operatingSystems.some(item=>item.id===id)){duplicates++;continue;}
-      const record={id,name:file.name,displayName,folder,size:file.size,type:file.type||"application/x-iso9660-image",lastModified:file.lastModified||0,relativePath:relative.join("/"),blob:file,addedAt:Date.now()};
+      const record={id,name:file.name,displayName,folder,size:file.size,type:file.type||(/\.iso$/i.test(file.name)?"application/x-iso9660-image":"application/octet-stream"),imageFormat:(file.name.match(/\.(iso|img|ima|bin|vhd|vhdx|qcow2|raw)$/i)||["","unknown"])[1].toLowerCase(),lastModified:file.lastModified||0,relativePath:relative.join("/"),blob:file,addedAt:Date.now()};
       // Render immediately. Large disk images can exceed IndexedDB quota, but
       // that must not make the newly selected OS disappear from this session.
       state.operatingSystems.push(record);
@@ -2979,6 +2982,7 @@ self.onmessage=async function(ev){try{
     if(duplicates)message+=" · "+duplicates+" duplicate"+(duplicates===1?"":"s")+" skipped";
     if(sessionOnly)message+=" · "+sessionOnly+" not saved after this tab closes";
     if(failed)message+=" · storage error";
+    if(ignored)message+=" · "+ignored+" unsupported file"+(ignored===1?"":"s")+" ignored";
     toast(message+".");
   }
   async function removeOperatingSystem(id){

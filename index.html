@@ -336,6 +336,7 @@ body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sa
 .bios-actions label.bios-add-button:hover{background:#2638bd}
 .bios-actions label:active{transform:translateY(1px);filter:brightness(.94)}
 @media(max-width:760px){.bios-actions label{flex:1 1 100%;min-height:40px}}
+.bios-entry-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.bios-entry-actions button{min-height:30px;padding:4px 10px;border-radius:0;background:#d2d4d8;border:1px solid #777f91;border-bottom-width:2px;color:#17214a;font:10px Tahoma,Arial,sans-serif}.bios-entry-actions button:hover:not(:disabled){background:#e4e6ea;border-color:#182a9b}.bios-entry-actions button:disabled{opacity:.45;cursor:not-allowed}@media(max-width:390px){.bios-entry-actions button{flex:1 1 28%;padding:4px 5px}}
 
 
 /* Classic raised-frame bevel and generous, reliable resize hit targets. */
@@ -381,7 +382,7 @@ body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sa
         <div class="boot-list" id="bootList" role="listbox" aria-label="Operating system images">
           <div class="bios-empty" id="osEmpty"><strong>No operating systems have been added.</strong><span>Add an ISO image or select your OperatingSystems folder to populate this list.</span></div>
         </div>
-        <div class="bios-actions"><label class="bios-add-button" for="osIsoPicker" role="button" tabindex="0">＋ Add operating system</label><label class="bios-folder-button" for="osFolderPicker" role="button" tabindex="0">▰ Import OperatingSystems folder</label></div><p id="projectAccessStatus" class="tiny muted" aria-live="polite">Checking project read/write access…</p>
+        <div class="bios-actions"><label class="bios-add-button" for="osIsoPicker" role="button" tabindex="0">＋ Add operating system</label><label class="bios-folder-button" for="osFolderPicker" role="button" tabindex="0">▰ Import OperatingSystems folder</label></div><div class="bios-entry-actions" aria-label="Boot entry actions"><button type="button" id="renameOsEntry" disabled>Rename</button><button type="button" id="moveOsEntryUp" disabled>Move up</button><button type="button" id="moveOsEntryDown" disabled>Move down</button></div><p id="projectAccessStatus" class="tiny muted" aria-live="polite">Checking project read/write access…</p>
         <div class="bios-device-note"><span class="bios-device-icon">▣</span><span><b>Boot source</b><small>Locally selected operating system image</small></span><span class="bios-device-value">LOCAL</span></div>
       </section>
       <aside class="bios-help" aria-label="Item help">
@@ -2405,6 +2406,13 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       state.operatingSystems=await tx("operatingSystems","readonly",s=>s.getAll());
       // Older experimental builds may have left incomplete records behind.
       state.operatingSystems=state.operatingSystems.filter(item=>item&&typeof item.id==="string"&&typeof item.name==="string");
+      // Migrate older alphabetical boot lists into a stable, persisted boot order.
+      const legacyOrder=state.operatingSystems.filter(item=>!Number.isFinite(item.bootOrder))
+        .sort((a,b)=>String(osEntryName(a)).localeCompare(String(osEntryName(b)))||String(a.name).localeCompare(String(b.name)));
+      if(legacyOrder.length){
+        let nextOrder=state.operatingSystems.reduce((max,item)=>Number.isFinite(item.bootOrder)?Math.max(max,item.bootOrder):-1,-1)+1;
+        for(const item of legacyOrder){item.bootOrder=nextOrder++;try{await saveOperatingSystemRecord(item);}catch(error){console.warn("Could not persist boot-order migration for "+item.name,error);}}
+      }
       state.wasiFiles=await tx("wasiFiles","readonly",s=>s.getAll());
       state.guestFiles=await tx("guestFiles","readonly",s=>s.getAll());
     }catch(e){state.memoryOnly=true;toast("Persistent storage is unavailable in this browser context. Imported files will remain until this tab closes.");}
@@ -3400,6 +3408,10 @@ self.onmessage=async function(ev){try{
   const osEmpty=document.getElementById("osEmpty");
   const osPicker=document.getElementById("osIsoPicker");
   const osFolderPicker=document.getElementById("osFolderPicker");
+  const renameOsButton=document.getElementById("renameOsEntry");
+  const moveOsUpButton=document.getElementById("moveOsEntryUp");
+  const moveOsDownButton=document.getElementById("moveOsEntryDown");
+  let selectedOsId=null;
   function osEntryName(record){return record.displayName||record.folder||record.name.replace(/\.iso$/i,"");}
   function getOsFolderInfo(file){
     const raw=String(file.webkitRelativePath||file.name||"").replace(/\\/g,"/");
@@ -3439,12 +3451,13 @@ self.onmessage=async function(ev){try{
   }
   function renderOperatingSystems(){
     if(!osList)return;
-    const records=[...state.operatingSystems].filter(record=>record&&typeof record.id==="string"&&typeof record.name==="string").sort((a,b)=>String(osEntryName(a)).localeCompare(String(osEntryName(b)))||String(a.name).localeCompare(String(b.name)));
+    const records=[...state.operatingSystems].filter(record=>record&&typeof record.id==="string"&&typeof record.name==="string")
+      .sort((a,b)=>(Number.isFinite(a.bootOrder)?a.bootOrder:Number.MAX_SAFE_INTEGER)-(Number.isFinite(b.bootOrder)?b.bootOrder:Number.MAX_SAFE_INTEGER)||String(osEntryName(a)).localeCompare(String(osEntryName(b)))||String(a.name).localeCompare(String(b.name)));
     osList.querySelectorAll(".boot-entry").forEach(node=>node.remove());
     if(osEmpty)osEmpty.hidden=records.length>0;
     records.forEach((record,index)=>{
       const entry=document.createElement("button");
-      entry.type="button";entry.className="boot-entry";entry.setAttribute("role","option");entry.setAttribute("aria-selected","false");entry.dataset.isoId=record.id;
+      entry.type="button";entry.className="boot-entry";entry.setAttribute("role","option");entry.setAttribute("aria-selected",String(record.id===selectedOsId));if(record.id===selectedOsId)entry.classList.add("selected");entry.dataset.isoId=record.id;
       entry.innerHTML='<span class="bios-entry-index">'+String(index+1).padStart(2,"0")+'</span><span class="boot-entry-copy"><strong></strong><small></small></span><span class="boot-entry-state">'+esc((record.imageFormat||"iso").toUpperCase())+' · '+esc(fmtSize(record.size||0))+'</span>';
       entry.querySelector("strong").textContent=osEntryName(record);
       entry.querySelector("small").textContent=(record.folder?record.folder+" · ":"")+record.name;
@@ -3458,6 +3471,10 @@ self.onmessage=async function(ev){try{
     if(help&&!count)help.textContent="No operating systems have been added. Select Add operating system or import your OperatingSystems folder.";
     else if(help&&count===1)help.textContent="1 operating system image is available. Select it to view its details.";
     else if(help&&count>1)help.textContent=count+" operating system images are available. Select an entry to view its details.";
+    const selectedIndex=records.findIndex(record=>record.id===selectedOsId);
+    if(renameOsButton)renameOsButton.disabled=selectedIndex<0;
+    if(moveOsUpButton)moveOsUpButton.disabled=selectedIndex<=0;
+    if(moveOsDownButton)moveOsDownButton.disabled=selectedIndex<0||selectedIndex>=records.length-1;
   }
   function saveOperatingSystemRecord(record){
     return new Promise((resolve,reject)=>{
@@ -3503,7 +3520,8 @@ self.onmessage=async function(ev){try{
         id,name:file.name,displayName:info.displayName,folder:info.folder,
         size:file.size,type:file.type||"application/x-iso9660-image",
         imageFormat:"iso",lastModified:file.lastModified||0,validation,
-        relativePath:info.relativePath,blob:file,source:"import",addedAt:Date.now()
+        relativePath:info.relativePath,blob:file,source:"import",addedAt:Date.now(),
+        bootOrder:state.operatingSystems.reduce((max,item)=>Math.max(max,Number.isFinite(item.bootOrder)?item.bootOrder:-1),-1)+1
       };
       // Add to application state and paint the boot entry BEFORE attempting
       // IndexedDB. A storage quota error must never make the new entry vanish.
@@ -3536,17 +3554,80 @@ self.onmessage=async function(ev){try{
     try{
       if(!state.memoryOnly&&state.db)await tx("operatingSystems","readwrite",store=>store.delete(id));
       state.operatingSystems=state.operatingSystems.filter(item=>item.id!==id);
+      if(selectedOsId===id)selectedOsId=null;
       renderOperatingSystems();toast("Operating system removed from LaunchBox.");
     }catch(error){toast("Could not remove this ISO from browser storage.");}
   }
   function selectOsEntry(entry,focus){
     if(!entry||entry.disabled)return;
+    selectedOsId=entry.dataset.isoId||null;
     osList.querySelectorAll(".boot-entry").forEach(item=>{const active=item===entry;item.classList.toggle("selected",active);item.setAttribute("aria-selected",String(active));});
-    const record=state.operatingSystems.find(item=>item.id===entry.dataset.isoId);
+    const record=state.operatingSystems.find(item=>item.id===selectedOsId);
     const help=document.getElementById("biosHelpText");
-    if(help&&record)help.textContent=osEntryName(record)+" · "+fmtSize(record.size)+" · ISO image selected. The VM boot engine will be connected in the next integration stage.";
-    if(focus)entry.focus();
+    if(help&&record)help.textContent=osEntryName(record)+" · "+fmtSize(record.size)+" · ISO image selected. Use Rename or Move up/down to manage the boot list. The VM boot engine will be connected in the next integration stage.";
+    renderOperatingSystems();
+    if(focus){const current=osList.querySelector('[data-iso-id="'+CSS.escape(selectedOsId)+'"]');current?.focus();}
   }
+  async function persistBootOrder(previous){
+    try{
+      if(!state.memoryOnly&&state.db){
+        await new Promise((resolve,reject)=>{
+          let transaction;
+          try{
+            transaction=state.db.transaction(["operatingSystems"],"readwrite");
+            const store=transaction.objectStore("operatingSystems");
+            for(const item of state.operatingSystems)store.put(item);
+          }catch(error){reject(error);return;}
+          transaction.oncomplete=resolve;
+          transaction.onerror=()=>reject(transaction.error||new Error("Could not save boot order."));
+          transaction.onabort=()=>reject(transaction.error||new Error("Boot-order save was aborted."));
+        });
+      }
+      renderOperatingSystems();return true;
+    }catch(error){
+      state.operatingSystems=previous;renderOperatingSystems();
+      console.error("Boot-order update failed:",error);
+      toast("Could not save the boot-list change. The previous order was restored.");
+      return false;
+    }
+  }
+  async function moveSelectedOs(delta){
+    const records=[...state.operatingSystems].sort((a,b)=>(Number.isFinite(a.bootOrder)?a.bootOrder:Number.MAX_SAFE_INTEGER)-(Number.isFinite(b.bootOrder)?b.bootOrder:Number.MAX_SAFE_INTEGER)||String(osEntryName(a)).localeCompare(String(osEntryName(b))));
+    const index=records.findIndex(item=>item.id===selectedOsId),target=index+delta;
+    if(index<0||target<0||target>=records.length)return;
+    const previous=state.operatingSystems.map(item=>({...item}));
+    [records[index],records[target]]=[records[target],records[index]];
+    records.forEach((item,order)=>{item.bootOrder=order;});
+    if(await persistBootOrder(previous)){
+      const entry=osList.querySelector('[data-iso-id="'+CSS.escape(selectedOsId)+'"]');
+      if(entry)selectOsEntry(entry,true);
+      toast("Boot priority updated.");
+    }
+  }
+  async function renameSelectedOs(){
+    const record=state.operatingSystems.find(item=>item.id===selectedOsId);if(!record)return;
+    const next=prompt("Enter a display name for this boot entry:",osEntryName(record));
+    if(next===null)return;
+    const name=next.trim();
+    if(!name){toast("The boot entry name cannot be empty.");return;}
+    if(name.length>80){toast("Use a name of 80 characters or fewer.");return;}
+    const previous=state.operatingSystems.map(item=>({...item}));
+    record.displayName=name;
+    try{
+      await saveOperatingSystemRecord(record);
+      renderOperatingSystems();
+      const entry=osList.querySelector('[data-iso-id="'+CSS.escape(selectedOsId)+'"]');
+      if(entry)selectOsEntry(entry,true);
+      toast("Boot entry renamed.");
+    }catch(error){
+      state.operatingSystems=previous;renderOperatingSystems();
+      console.error("Could not save boot entry name:",error);
+      toast("Could not save the new boot entry name.");
+    }
+  }
+  renameOsButton?.addEventListener("click",renameSelectedOs);
+  moveOsUpButton?.addEventListener("click",()=>moveSelectedOs(-1));
+  moveOsDownButton?.addEventListener("click",()=>moveSelectedOs(1));
   // The visible controls are labels, not buttons with IDs. Validate the
   // actual file inputs instead of looking up obsolete button IDs (the old
   // check incorrectly reported initialization failure on every page load).
@@ -3597,6 +3678,8 @@ self.onmessage=async function(ev){try{
     if(event.key==="ArrowDown"||event.key==="ArrowUp"){event.preventDefault();index=(index+(event.key==="ArrowDown"?1:-1)+available.length)%available.length;selectOsEntry(available[index],true);}
     else if(event.key==="Home"||event.key==="End"){event.preventDefault();selectOsEntry(event.key==="Home"?available[0]:available[available.length-1],true);}
     else if(event.key==="Delete"||event.key==="Backspace"){event.preventDefault();removeOperatingSystem(available[index].dataset.isoId);}
+    else if(event.altKey&&event.key==="ArrowUp"){event.preventDefault();selectOsEntry(available[index],false);moveSelectedOs(-1);}
+    else if(event.altKey&&event.key==="ArrowDown"){event.preventDefault();selectOsEntry(available[index],false);moveSelectedOs(1);}
     else if(event.key==="Enter"||event.key===" "){event.preventDefault();const record=state.operatingSystems.find(item=>item.id===available[index].dataset.isoId);if(record)toast("Selected "+osEntryName(record)+". The virtual-machine boot engine is not connected yet.");}
   });
   renderOperatingSystems();

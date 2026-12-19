@@ -2561,12 +2561,16 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     constructor(index,memory){
       if(!Number.isInteger(index)||index<0)throw new RangeError("Invalid real-mode CPU index.");
       if(!(memory instanceof VirtualMemory))throw new TypeError("Real-mode CPU requires virtual memory.");
-      this.index=index;this.memory=memory;this.registers={AX:0,CX:0,DX:0,BX:0,SP:0,BP:0,SI:0,DI:0,EAX:0,ECX:0,EDX:0,EBX:0,ESP:0,EBP:0,ESI:0,EDI:0,CS:0,DS:0,ES:0,SS:0,FS:0,GS:0,IP:0,FLAGS:2};
+      this.index=index;this.memory=memory;this.registers={AX:0,CX:0,DX:0,BX:0,SP:0,BP:0,SI:0,DI:0,EAX:0,ECX:0,EDX:0,EBX:0,ESP:0,EBP:0,ESI:0,EDI:0,CS:0,DS:0,ES:0,SS:0,FS:0,GS:0,EIP:0,FLAGS:2};Object.defineProperty(this.registers,"IP",{enumerable:true,configurable:false,get(){return this.EIP&0xffff;},set(value){this.EIP=Number(value)&0xffff;}});
       this.a20Enabled=false;this.addressSizeOverride=false;this.cpl=0;this.segmentCache={CS:this._realSegment(0,"CS"),DS:this._realSegment(0,"DS"),ES:this._realSegment(0,"ES"),SS:this._realSegment(0,"SS"),FS:this._realSegment(0,"FS"),GS:this._realSegment(0,"GS")};this.controlRegisters={CR0:0,CR2:0,CR3:0,CR4:0};this.gdtr={base:0,limit:0};this.idtr={base:0,limit:0};this.ioPorts=new Map();this.protectedMode=false;this.state="reset";this.instructionsRetired=0;this.lastError=null;this.interruptHandlers=new Map();this.pendingInterrupt=null;this.recentInstructions=[];this.recentControlFlow=[];this.recentInterrupts=[];this.lastInterruptVector=null;
       if(!this.memory.regions.some(r=>r.start===0&&r.end>=Math.min(0x100000,this.memory.sizeBytes)))this.memory.map(0,Math.min(0x100000,this.memory.sizeBytes),"rwx");
     }
     reset(){for(const k of Object.keys(this.registers))this.registers[k]=k==="FLAGS"?2:0;this.controlRegisters={CR0:0,CR2:0,CR3:0,CR4:0};this.gdtr={base:0,limit:0};this.idtr={base:0,limit:0};this.ioPorts.clear();this.addressSizeOverride=false;this.protectedMode=false;this.cpl=0;for(const name of ["CS","DS","ES","SS","FS","GS"])this.segmentCache[name]=this._realSegment(0,name);this.state="reset";this.instructionsRetired=0;this.lastError=null;this.pendingInterrupt=null;this.recentInstructions=[];this.recentControlFlow=[];this.recentInterrupts=[];this.lastInterruptVector=null;}
     snapshot(){return {index:this.index,architecture:this.protectedMode?"x86-protected-mode-foundation":"x86-16-real-mode",state:this.state,instructionsRetired:this.instructionsRetired,lastError:this.lastError,a20Enabled:this.a20Enabled,protectedMode:this.protectedMode,cpl:this.cpl,segmentCache:Object.fromEntries(Object.entries(this.segmentCache).map(([name,cache])=>[name,{...cache}])),controlRegisters:{...this.controlRegisters},gdtr:{...this.gdtr},idtr:{...this.idtr},registers:{...this.registers}};}
+    _code32(){return !!(this.protectedMode&&this.segmentCache.CS&&this.segmentCache.CS.default32);}
+    _stack32(){return !!(this.protectedMode&&this.segmentCache.SS&&this.segmentCache.SS.default32);}
+    _stackPointer(){return this._stack32()?(this.registers.ESP>>>0):(this.registers.SP&0xffff);}
+    _setStackPointer(value){if(this._stack32())this.registers.ESP=value>>>0;else this.registers.SP=value&0xffff;}
     _realSegment(selector,name){return {selector:selector&0xffff,base:(selector&0xffff)<<4,limit:0xffff,present:true,usable:true,code:name==="CS",readable:true,writable:name!=="CS",conforming:false,expandDown:false,dpl:0,default32:false,granularity:false,realMode:true};}
     _loadSegment(selector,name){
       selector&=0xffff;
@@ -2590,7 +2594,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
         if(!(isCode&&conforming)&&Math.max(this.cpl,rpl)>dpl)throw new Error("Data segment privilege check failed (#GP).");
       }
       let effectiveLimit=limit;if(flags&8)effectiveLimit=((limit<<12)|0xfff)>>>0;
-      const default32=!!(flags&4);if(name==="CS"&&default32)throw new Error("32-bit protected-mode code execution is not enabled yet; use a 16-bit code descriptor (#GP).");
+      const default32=!!(flags&4);
       const cache={selector,base,limit:effectiveLimit,present,usable:true,code:isCode,readable,writable,conforming,expandDown:!isCode&&!!(type&4),dpl,default32,granularity:!!(flags&8),realMode:false};
       this.registers[name]=selector;this.segmentCache[name]=cache;
       if(name==="CS"&&!conforming)this.cpl=dpl;
@@ -2601,9 +2605,11 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       let cache=segmentName?this.segmentCache[segmentName]:Object.values(this.segmentCache).find(item=>item.selector===(Number(name)&0xffff));
       if(!cache)throw new Error("No loaded segment cache matches selector 0x"+(Number(name)&0xffff).toString(16)+" (#GP).");
       const label=segmentName||"selector";
-      if(cache.realMode){const linear=cache.base+(this.addressSizeOverride?(offset>>>0):(offset&0xffff));return this.a20Enabled?linear:linear&0xfffff;}
+      const codeOffset=segmentName==="CS";
+      const use32=codeOffset?!!cache.default32:!!this.addressSizeOverride;
+      if(cache.realMode){const linear=cache.base+(use32?(offset>>>0):(offset&0xffff));return this.a20Enabled?linear:linear&0xfffff;}
       if(!cache.usable)throw new Error("Access through unusable "+label+" segment (#GP).");
-      const off=this.addressSizeOverride?(offset>>>0):(offset&0xffff),addressUpper=this.addressSizeOverride?0xffffffff:0xffff,segmentUpper=cache.default32?0xffffffff:0xffff;
+      const off=use32?(offset>>>0):(offset&0xffff),addressUpper=use32?0xffffffff:0xffff,segmentUpper=cache.default32?0xffffffff:0xffff;
       if(!Number.isSafeInteger(off)||off<0||off>addressUpper)throw new Error(label+" segment offset is outside its address-size range (#GP).");
       if(cache.expandDown){if(off<=cache.limit||off>segmentUpper)throw new Error(label+" expand-down segment limit violation (#GP).");}
       else if(off>cache.limit)throw new Error(label+" segment limit violation (#GP).");
@@ -2619,8 +2625,8 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     _set32(n,v){this.registers[["EAX","ECX","EDX","EBX","ESP","EBP","ESI","EDI"][n&7]]=v>>>0;this._set16(n,v);}
     _read32(seg,off){return (this._read16(seg,off)|(this._read16(seg,this.addressSizeOverride?(off+2)>>>0:(off+2)&0xffff)<<16))>>>0;}
     _write32(seg,off,v){this._write16(seg,off,v);this._write16(seg,this.addressSizeOverride?(off+2)>>>0:(off+2)&0xffff,v>>>16);}
-    _push32(v){this.registers.SP=(this.registers.SP-4)&0xffff;this._write32("SS",this.registers.SP,v);}
-    _pop32(){const v=this._read32("SS",this.registers.SP);this.registers.SP=(this.registers.SP+4)&0xffff;return v;}
+    _push32(v){const mask=this._stack32()?0xffffffff:0xffff,sp=(this._stackPointer()-4)&mask;this._setStackPointer(sp);for(let i=0;i<4;i++)this._write8("SS",(sp+i)&mask,v>>>(i*8));}
+    _pop32(){const mask=this._stack32()?0xffffffff:0xffff,sp=this._stackPointer();let value=0;for(let i=0;i<4;i++)value|=this._read8("SS",(sp+i)&mask)<<(i*8);this._setStackPointer((sp+4)&mask);return value>>>0;}
     _get8(n){const r=VirtualRealModeCPU.REG16[(n&3)];return (this.registers[r]>>>((n&4)?8:0))&255;}
     _set8(n,v){const index=n&3,r=VirtualRealModeCPU.REG16[index],wide=["EAX","ECX","EDX","EBX"][index],shift=(n&4)?8:0;this.registers[r]=(this.registers[r]&~(255<<shift))|((v&255)<<shift);this.registers[wide]=((this.registers[wide]&~(255<<shift))|((v&255)<<shift))>>>0;}
     _physicalAddress(seg,off){return this._segmentLinear(seg,off,"read");}
@@ -2628,12 +2634,12 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     _write8(seg,off,v){this.memory.write(this._segmentLinear(seg,off,"write"),new Uint8Array([v&255]));}
     _read16(seg,off){return this._read8(seg,off)|(this._read8(seg,this.addressSizeOverride?(off+1)>>>0:(off+1)&0xffff)<<8);}
     _write16(seg,off,v){this._write8(seg,off,v);this._write8(seg,this.addressSizeOverride?(off+1)>>>0:(off+1)&0xffff,v>>>8);}
-    _fetch8(){const v=this.memory.read(this._segmentLinear("CS",this.registers.IP,"execute"),1)[0];this.registers.IP=(this.registers.IP+1)&0xffff;return v;}
+    _fetch8(){const offset=this._code32()?(this.registers.EIP>>>0):(this.registers.IP&0xffff),v=this.memory.read(this._segmentLinear("CS",offset,"execute"),1)[0];if(this._code32())this.registers.EIP=(this.registers.EIP+1)>>>0;else this.registers.IP=(this.registers.IP+1)&0xffff;return v;}
     _fetch16(){const lo=this._fetch8();return lo|(this._fetch8()<<8);}
     _fetch32(){return (this._fetch16()|(this._fetch16()<<16))>>>0;}
     _signed8(){const n=this._fetch8();return n&128?n-256:n;}
-    _push(v){this.registers.SP=(this.registers.SP-2)&0xffff;this._write16("SS",this.registers.SP,v);}
-    _pop(){const v=this._read16("SS",this.registers.SP);this.registers.SP=(this.registers.SP+2)&0xffff;return v;}
+    _push(v){const mask=this._stack32()?0xffffffff:0xffff,sp=(this._stackPointer()-2)&mask;this._setStackPointer(sp);this._write8("SS",sp,v);this._write8("SS",(sp+1)&mask,v>>>8);}
+    _pop(){const mask=this._stack32()?0xffffffff:0xffff,sp=this._stackPointer(),v=this._read8("SS",sp)|(this._read8("SS",(sp+1)&mask)<<8);this._setStackPointer((sp+2)&mask);return v;}
     _flagsWidth(result,carry=null,overflow=null,width=16){const mask=width===32?0xffffffff:width===8?0xff:0xffff,sign=width===32?0x80000000:width===8?0x80:0x8000,r=result&mask;let f=this.registers.FLAGS&~(1|4|64|128|2048);if(carry!==null&&carry)f|=1;if(r===0)f|=64;if(r&sign)f|=128;let x=r&255;x^=x>>>4;x&=15;if(((0x6996>>>x)&1)===0)f|=4;if(overflow)f|=2048;this.registers.FLAGS=(f|2)&0xffff;}
     _flags(result,carry=null,overflow=null){const r=result&0xffff;let f=this.registers.FLAGS&~(1|4|64|128|2048);if(carry!==null&&carry)f|=1;if(r===0)f|=64;if(r&0x8000)f|=128;let x=r&255;x^=x>>>4;x&=15;if(((0x6996>>>x)&1)===0)f|=4;if(overflow)f|=2048;this.registers.FLAGS=(f|2)&0xffff;}
     _shiftGroup(value,width,group,count){
@@ -2754,24 +2760,24 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     }
     step(){
       if(this.state==="halted")return {halted:true};if(this.state==="faulted")throw new Error("Real-mode CPU is faulted; reset it before execution.");
-      this.state="running";const startCS=this.registers.CS,startIP=this.registers.IP;
-      try{let op=this._fetch8();this.segmentOverride=null;this.addressSizeOverride=false;
+      this.state="running";const startCS=this.registers.CS,startIP=this._code32()?this.registers.EIP>>>0:this.registers.IP;
+      try{let op=this._fetch8();this.segmentOverride=null;let operand32=this._code32(),repeatPrefix=0;this.addressSizeOverride=this._code32();
         while(true){
           if([0x26,0x2e,0x36,0x3e,0x64,0x65].includes(op)){this.segmentOverride=({0x26:"ES",0x2e:"CS",0x36:"SS",0x3e:"DS",0x64:"FS",0x65:"GS"})[op];op=this._fetch8();continue;}
-          if(op===0x67){this.addressSizeOverride=true;op=this._fetch8();continue;}
+          if(op===0x66){operand32=!operand32;op=this._fetch8();continue;}
+          if(op===0x67){this.addressSizeOverride=!this.addressSizeOverride;op=this._fetch8();continue;}
+          if(op===0xf2||op===0xf3){repeatPrefix=op;op=this._fetch8();continue;}
           break;
         }
-        if(op===0x66){
-          let wide=this._fetch8(),repeatPrefix=0;
-          while(wide===0xf2||wide===0xf3){repeatPrefix=wide;wide=this._fetch8();}
-          if(wide===0x67){this.addressSizeOverride=true;wide=this._fetch8();while(wide===0xf2||wide===0xf3){repeatPrefix=wide;wide=this._fetch8();}}
+        if(operand32){
+          let wide=op;
           if(wide>=0xb8&&wide<=0xbf){const v=(this._fetch16()|(this._fetch16()<<16))>>>0;this._set32(wide-0xb8,v);}
           else if(wide>=0x50&&wide<=0x57)this._push32(this._get32(wide-0x50));
           else if(wide>=0x58&&wide<=0x5f)this._set32(wide-0x58,this._pop32());
           else if(wide===0x60){const originalESP=this.registers.ESP>>>0;for(const n of [0,1,2,3])this._push32(this._get32(n));this._push32(originalESP);for(const n of [5,6,7])this._push32(this._get32(n));}
           else if(wide===0x61){for(const n of [7,6,5])this._set32(n,this._pop32());this._pop32();for(const n of [3,2,1,0])this._set32(n,this._pop32());}
           else if(wide===0x89||wide===0x8b){const m=this._modrm();if(wide===0x89){if(m.address===undefined)this._set32(m.rm,this._get32(m.reg));else this._write32(m.segment,m.address,this._get32(m.reg));}else{const v=m.address===undefined?this._get32(m.rm):this._read32(m.segment,m.address);this._set32(m.reg,v);}}
-          else if(wide===0x8d){const m=this._modrm();if(m.address===undefined)throw new Error("LEA requires a memory operand.");this._set32(m.reg,m.address);}
+          else if(wide===0x8d){const m=this._modrm();if(m.address===undefined)throw new Error("LEA requires a memory operand.");this._set32(m.reg,m.address>>>0);}
           else if(wide===0xa1||wide===0xa3){const off=this.addressSizeOverride?this._fetch32():this._fetch16(),seg=this.segmentOverride||"DS";if(wide===0xa1)this._set32(0,this._read32(seg,off));else this._write32(seg,off,this._get32(0));}
           else if(wide===0x0d||wide===0x15||wide===0x1d||wide===0x25||wide===0x35){const a=this._get32(0),b=(this._fetch16()|(this._fetch16()<<16))>>>0,kind=wide&0x38,ci=(kind===0x10||kind===0x18)&&(this.registers.FLAGS&1)?1:0;let v,cf=false,of=false;if(kind===0x08)v=(a|b)>>>0;else if(kind===0x20)v=(a&b)>>>0;else if(kind===0x30)v=(a^b)>>>0;else if(kind===0x10){const n=a+b+ci;v=n>>>0;cf=n>0xffffffff;of=!!(~(a^b)&(a^v)&0x80000000);}else{v=(a-b-ci)>>>0;cf=a<b+ci;of=!!((a^b)&(a^v)&0x80000000);}this._flagsWidth(v,cf,of,32);this._set32(0,v);}
           else if(wide===0x05||wide===0x2d||wide===0x3d){const a=this._get32(0),b=(this._fetch16()|(this._fetch16()<<16))>>>0,v=wide===0x05?(a+b)>>>0:(a-b)>>>0;if(wide!==0x3d)this._set32(0,v);this._flagsWidth(v,wide===0x05?a+b>0xffffffff:a<b,wide===0x05?!!(~(a^b)&(a^v)&0x80000000):!!((a^b)&(a^v)&0x80000000),32);}
@@ -2803,20 +2809,31 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
             this._flagsWidth(v,cf,of,32);if(write){if(reverse)this._set32(m.reg,v);else if(m.address===undefined)this._set32(m.rm,v);else this._write32(m.segment,m.address,v);}
           }
           else if(wide===0x8d){const m=this._modrm();if(m.address===undefined)throw Error("LEA requires a memory operand.");this._set32(m.reg,m.address>>>0);}
-          else if(wide===0xc2){const n=this._fetch16();this.registers.EIP=this._pop32();this.registers.SP=(this.registers.SP+n)&65535;}
+          else if(wide===0xc2){const n=this._fetch16();this.registers.EIP=this._pop32();this._setStackPointer((this._stackPointer()+n)&(this._stack32()?0xffffffff:0xffff));}
           else if(wide===0xc3)this.registers.EIP=this._pop32();
           else if(wide===0xe8){const d=(this._fetch16()|(this._fetch16()<<16))|0;this._push32(this.registers.EIP);this.registers.EIP=(this.registers.EIP+d)>>>0;}
           else if(wide===0xe9){const d=(this._fetch16()|(this._fetch16()<<16))|0;this.registers.EIP=(this.registers.EIP+d)>>>0;}
+          else if(wide===0xeb)this.registers.EIP=(this.registers.EIP+this._signed8())>>>0;
+          else if(wide>=0x70&&wide<=0x7f){const d=this._signed8();if(this._condition(wide&15))this.registers.EIP=(this.registers.EIP+d)>>>0;}
+          else if(wide===0xea){const off=this._fetch32(),selector=this._fetch16();this._loadSegment(selector,"CS");this.registers.EIP=off>>>0;}
+          else if(wide===0x9a){const off=this._fetch32(),selector=this._fetch16(),returnCS=this.registers.CS,returnIP=this.registers.EIP>>>0;this._loadSegment(selector,"CS");this._push32(returnCS);this._push32(returnIP);this.registers.EIP=off>>>0;}
+          else if(wide===0xcb){const off=this._pop32(),selector=this._pop32()&0xffff;this._loadSegment(selector,"CS");this.registers.EIP=off>>>0;}
+          else if(wide===0x8c||wide===0x8e){const m=this._modrm(),seg=VirtualRealModeCPU.SEGMENTS[m.reg];if(!seg|| (wide===0x8e&&seg==="CS"))throw new Error("Invalid segment-register MOV encoding (#UD).");if(wide===0x8c){if(m.address===undefined)this._set32(m.rm,this.registers[seg]);else this._write32(m.segment,m.address,this.registers[seg]);}else this._loadSegment(m.address===undefined?this._get32(m.rm):this._read32(m.segment,m.address),seg);}
+          else if(wide===0x8f){const m=this._modrm();if(m.reg!==0)throw new Error("Invalid POP r/m group.");if(m.address===undefined)this._set32(m.rm,this._pop32());else this._write32(m.segment,m.address,this._pop32());}
+          else if(wide===0xc6||wide===0xc7){const m=this._modrm();if(m.reg!==0)throw new Error("Invalid MOV immediate group.");const value=wide===0xc6?this._fetch8():(this._fetch16()|(this._fetch16()<<16))>>>0;if(wide===0xc6)m.write8(value);else if(m.address===undefined)this._set32(m.rm,value);else this._write32(m.segment,m.address,value);}
+          else if(wide===0xff){const m=this._modrm(),value=m.address===undefined?this._get32(m.rm):this._read32(m.segment,m.address);if(m.reg===2){this._push32(this.registers.EIP);this.registers.EIP=value;}else if(m.reg===4)this.registers.EIP=value;else throw new Error("Unsupported 32-bit FF group /"+m.reg+".");}
+          else if(wide===0x90){} 
+          else if(wide===0xf4)this.state="halted";
           else if(wide===0x0f){const second=this._fetch8();
             if(second===0xb6||second===0xbe||second===0xaf){const m=this._modrm(),src=second===0xaf?(m.address===undefined?this._get32(m.rm):this._read32(m.segment,m.address)):m.read8();if(second===0xb6)this._set32(m.reg,src&255);else if(second===0xbe)this._set32(m.reg,src&128?(0xffffff00|(src&255))>>>0:src&255);else{const left=this._get32(m.reg)|0,right=src|0,product=BigInt(left)*BigInt(right),value=Number(BigInt.asUintN(32,product));this._set32(m.reg,value);const fits=product>=-2147483648n&&product<=2147483647n;this._flagsWidth(value,!fits,!fits,32);}}
-            else if(second===0x01){const m=this._modrm();if(m.address===undefined)throw Error("LGDT/LIDT requires memory.");const limit=this._read16(m.segment,m.address),base=this._read32(m.segment,(m.address+2)&65535);if(m.reg===2)this.gdtr={base,limit};else if(m.reg===3)this.idtr={base,limit};else throw Error("Unsupported 0F 01 group /"+m.reg+".");}
+            else if(second===0x01){if(this.cpl!==0)throw Error("LGDT/LIDT requires CPL 0 (#GP).");const m=this._modrm();if(m.address===undefined)throw Error("LGDT/LIDT requires memory.");const limit=this._read16(m.segment,m.address),base=this._read32(m.segment,(m.address+2)&0xffffffff);if(m.reg===2)this.gdtr={base,limit};else if(m.reg===3)this.idtr={base,limit};else throw Error("Unsupported 0F 01 group /"+m.reg+".");}
             else if(second>=0x80&&second<=0x8f){const d=(this._fetch16()|(this._fetch16()<<16))|0;if(this._condition(second&15))this.registers.EIP=(this.registers.EIP+d)>>>0;}
-            else if(second===0x20||second===0x22){const m=this._modrm(),cr=({0:"CR0",2:"CR2",3:"CR3",4:"CR4"})[m.reg];if(!cr||m.address!==undefined)throw Error("Invalid MOV control-register encoding.");if(second===0x20)this._set32(m.rm,this.controlRegisters[cr]>>>0);else{this.controlRegisters[cr]=this._get32(m.rm);if(cr==="CR0"){const wasProtected=this.protectedMode;this.protectedMode=!!(this.controlRegisters.CR0&1);if(wasProtected&&!this.protectedMode){this.cpl=0;for(const name of ["CS","DS","ES","SS","FS","GS"])this.segmentCache[name]=this._realSegment(this.registers[name],name);}}}}
+            else if(second===0x20||second===0x22){if(this.cpl!==0)throw Error("MOV control register requires CPL 0 (#GP).");const m=this._modrm(),cr=({0:"CR0",2:"CR2",3:"CR3",4:"CR4"})[m.reg];if(!cr||m.address!==undefined)throw Error("Invalid MOV control-register encoding.");if(second===0x20)this._set32(m.rm,this.controlRegisters[cr]>>>0);else{this.controlRegisters[cr]=this._get32(m.rm);if(cr==="CR0"){const wasProtected=this.protectedMode;this.protectedMode=!!(this.controlRegisters.CR0&1);if(wasProtected&&!this.protectedMode){this.cpl=0;for(const name of ["CS","DS","ES","SS","FS","GS"])this.segmentCache[name]=this._realSegment(this.registers[name],name);}}}}
             else throw Error("Unsupported 66 0F opcode 0x"+second.toString(16)+".");}
                     else if(wide===0x87){const m=this._modrm(),left=m.address===undefined?this._get32(m.rm):this._read32(m.segment,m.address),right=this._get32(m.reg);if(m.address===undefined)this._set32(m.rm,right);else this._write32(m.segment,m.address,right);this._set32(m.reg,left);}
           else if(wide===0x0f){const second=this._fetch8();if(second===0xb6||second===0xbe||second===0xaf){const m=this._modrm(),src=second===0xaf?(m.address===undefined?this._get32(m.rm):this._read32(m.segment,m.address)):m.read8(),value=second===0xb6?src&255:second===0xbe?(src&128?(0xffffff00|(src&255))>>>0:src&255):Math.imul(this._get32(m.reg)|0,src|0)>>>0;this._set32(m.reg,value);if(second===0xaf)this._flagsWidth(value,false,false,32);}
-            else if(second===0x01){const m=this._modrm();if(m.address===undefined)throw Error("LGDT/LIDT requires memory.");const limit=this._read16(m.segment,m.address),base=this._read32(m.segment,(m.address+2)&65535);if(m.reg===2)this.gdtr={base,limit};else if(m.reg===3)this.idtr={base,limit};else throw Error("Unsupported 0F 01 group /"+m.reg+".");}
-            else if(second===0x22||second===0x20){const m=this._modrm(),cr=({0:"CR0",2:"CR2",3:"CR3",4:"CR4"})[m.reg];if(!cr||m.address!==undefined)throw Error("Invalid MOV control-register encoding.");if(second===0x20)this._set32(m.rm,this.controlRegisters[cr]>>>0);else{this.controlRegisters[cr]=this._get32(m.rm);if(cr==="CR0"){const wasProtected=this.protectedMode;this.protectedMode=!!(this.controlRegisters.CR0&1);if(wasProtected&&!this.protectedMode){this.cpl=0;for(const name of ["CS","DS","ES","SS","FS","GS"])this.segmentCache[name]=this._realSegment(this.registers[name],name);}}}}
+            else if(second===0x01){if(this.cpl!==0)throw Error("LGDT/LIDT requires CPL 0 (#GP).");const m=this._modrm();if(m.address===undefined)throw Error("LGDT/LIDT requires memory.");const limit=this._read16(m.segment,m.address),base=this._read32(m.segment,(m.address+2)&65535);if(m.reg===2)this.gdtr={base,limit};else if(m.reg===3)this.idtr={base,limit};else throw Error("Unsupported 0F 01 group /"+m.reg+".");}
+            else if(second===0x22||second===0x20){if(this.cpl!==0)throw Error("MOV control register requires CPL 0 (#GP).");const m=this._modrm(),cr=({0:"CR0",2:"CR2",3:"CR3",4:"CR4"})[m.reg];if(!cr||m.address!==undefined)throw Error("Invalid MOV control-register encoding.");if(second===0x20)this._set32(m.rm,this.controlRegisters[cr]>>>0);else{this.controlRegisters[cr]=this._get32(m.rm);if(cr==="CR0"){const wasProtected=this.protectedMode;this.protectedMode=!!(this.controlRegisters.CR0&1);if(wasProtected&&!this.protectedMode){this.cpl=0;for(const name of ["CS","DS","ES","SS","FS","GS"])this.segmentCache[name]=this._realSegment(this.registers[name],name);}}}}
             else if(second===0x00){const m=this._modrm();if(m.reg===2)this.ldtr=this._get16(m.rm);else if(m.reg===3)this.tr=this._get16(m.rm);else throw Error("Unsupported 0F 00 group /"+m.reg+".");}
             else if(second===0x30){this.msrValues=this.msrValues||new Map();const key=(BigInt(this.registers.EDX>>>0)<<32n)|BigInt(this.registers.ECX>>>0),value=(BigInt(this.registers.EDX>>>0)<<32n)|BigInt(this.registers.EAX>>>0);this.msrValues.set(key,value);}
             else if(second===0x32){const key=(BigInt(this.registers.EDX>>>0)<<32n)|BigInt(this.registers.ECX>>>0),value=this.msrValues?.get(key)||0n;this.registers.EAX=Number(value&0xffffffffn);this.registers.EDX=Number((value>>32n)&0xffffffffn);}
@@ -2945,8 +2962,8 @@ case 0x06:this._push(this.registers.ES);break;
           case 0xf4:this.state="halted";break;
           default:throw new Error("Unsupported real-mode opcode 0x"+op.toString(16).padStart(2,"0")+".");
         }
-        this.segmentOverride=null;this.addressSizeOverride=false;this.instructionsRetired++;if(this.state!=="halted")this.state="ready";this.lastError=null;const trace={cs:startCS,ip:startIP,opcode:op,nextCS:this.registers.CS,nextIP:this.registers.IP,interruptVector:op===0xcd?this.lastInterruptVector:null,halted:this.state==="halted"};if(this.registers.CS!==startCS||(this.registers.IP!==((startIP+1)&0xffff)&&[0xe8,0xe9,0xea,0xeb,0xc3,0xcb,0xcf,0xcd,0xcc,0xce,0xe0,0xe1,0xe2,0xe3].includes(op))){this.recentControlFlow.push({cs:startCS,ip:startIP,opcode:op,nextCS:this.registers.CS,nextIP:this.registers.IP,interruptVector:trace.interruptVector});if(this.recentControlFlow.length>48)this.recentControlFlow.shift();}this.recentInstructions.push(trace);if(this.recentInstructions.length>24)this.recentInstructions.shift();return trace;
-      }catch(error){this.segmentOverride=null;this.addressSizeOverride=false;this.state="faulted";this.lastError={cs:startCS,ip:startIP,message:error?.message||String(error)};throw new Error("Real-mode CPU "+this.index+" fault at "+startCS.toString(16).padStart(4,"0")+":"+startIP.toString(16).padStart(4,"0")+": "+(error?.message||String(error)));}
+        this.segmentOverride=null;this.addressSizeOverride=false;this.instructionsRetired++;if(this.state!=="halted")this.state="ready";this.lastError=null;const trace={cs:startCS,ip:startIP,eip:this.registers.EIP>>>0,opcode:op,nextCS:this.registers.CS,nextIP:this.registers.IP,nextEIP:this.registers.EIP>>>0,interruptVector:op===0xcd?this.lastInterruptVector:null,halted:this.state==="halted"};if(this.registers.CS!==startCS||(this.registers.IP!==((startIP+1)&0xffff)&&[0xe8,0xe9,0xea,0xeb,0xc3,0xcb,0xcf,0xcd,0xcc,0xce,0xe0,0xe1,0xe2,0xe3].includes(op))){this.recentControlFlow.push({cs:startCS,ip:startIP,opcode:op,nextCS:this.registers.CS,nextIP:this.registers.IP,interruptVector:trace.interruptVector});if(this.recentControlFlow.length>48)this.recentControlFlow.shift();}this.recentInstructions.push(trace);if(this.recentInstructions.length>24)this.recentInstructions.shift();return trace;
+      }catch(error){this.segmentOverride=null;this.addressSizeOverride=false;this.state="faulted";this.lastError={cs:startCS,ip:startIP,eip:this.registers.EIP>>>0,message:error?.message||String(error)};throw new Error("Virtual CPU "+this.index+" fault at "+startCS.toString(16).padStart(4,"0")+":"+Number(startIP>>>0).toString(16).padStart(this._code32()?8:4,"0")+": "+(error?.message||String(error)));}
     }
     run(options={}){const budget=options.maxInstructions===undefined?100000:Number(options.maxInstructions);if(!Number.isSafeInteger(budget)||budget<1||budget>1000000)throw new RangeError("Instruction budget must be between 1 and 1,000,000.");if(this.state==="faulted")throw new Error("Real-mode CPU is faulted; reset it before execution.");let executed=0;while(executed<budget&&this.state!=="halted"){this.step();executed++;if(this.pendingInterrupt)throw new Error("Guest invoked an asynchronous BIOS service; use runAsync().");}if(this.state!=="halted")this.state="paused";return {state:this.state,executed,totalInstructions:this.instructionsRetired,cs:this.registers.CS,ip:this.registers.IP,registers:{...this.registers}};}
     async runAsync(options={}){const budget=options.maxInstructions===undefined?100000:Number(options.maxInstructions);if(!Number.isSafeInteger(budget)||budget<1||budget>1000000)throw new RangeError("Instruction budget must be between 1 and 1,000,000.");if(this.state==="faulted")throw new Error("Real-mode CPU is faulted; reset it before execution.");let executed=0;const addressCounts=new Map();while(executed<budget&&this.state!=="halted"){const trace=this.step();executed++;if(trace&&!trace.halted){const key=trace.cs.toString(16).padStart(4,"0")+":"+trace.ip.toString(16).padStart(4,"0");addressCounts.set(key,(addressCounts.get(key)||0)+1);}if(this.pendingInterrupt)await this.pendingInterrupt;if((executed&4095)===0)await new Promise(resolve=>setTimeout(resolve,0));}if(this.state!=="halted")this.state="paused";const hotspots=[...addressCounts].filter(([,count])=>count>1).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([address,count])=>({address,count}));return {state:this.state,executed,totalInstructions:this.instructionsRetired,cs:this.registers.CS,ip:this.registers.IP,registers:{...this.registers},hotspots,recentInstructions:this.recentInstructions.slice(),recentControlFlow:this.recentControlFlow.slice(),recentInterrupts:this.recentInterrupts.slice()};}

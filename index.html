@@ -3201,9 +3201,15 @@ self.onmessage=async function(ev){try{
         discovered.add(id);
         const old=state.operatingSystems.find(x=>x.id===id);
         const file=item.file;
+        const validation=await inspectIsoFile(file);
+        console.info("[LaunchBox ISO validation]",item.relativePath,validation);
+        if(validation.status==="invalid"||validation.status==="unreadable"){
+          console.warn("Skipping invalid project ISO:",item.relativePath,validation.message);
+          continue;
+        }
         // Keep project ISOs on disk. Persist the lightweight file handle and metadata,
         // never the multi-gigabyte ISO blob (which can exceed IndexedDB quota).
-        const record={id,name:file.name,displayName:item.folder,folder:item.folder,size:file.size,type:file.type||"application/x-iso9660-image",imageFormat:"iso",lastModified:file.lastModified||0,relativePath:item.relativePath,fileHandle:item.handle,source:"project",addedAt:old?.addedAt||Date.now()};
+        const record={id,name:file.name,displayName:item.folder,folder:item.folder,size:file.size,type:file.type||"application/x-iso9660-image",imageFormat:"iso",lastModified:file.lastModified||0,validation,relativePath:item.relativePath,fileHandle:item.handle,source:"project",addedAt:old?.addedAt||Date.now()};
         const changed=!old||old.size!==record.size||old.lastModified!==record.lastModified||!old.fileHandle;
         const index=state.operatingSystems.findIndex(x=>x.id===id);
         if(index>=0)state.operatingSystems[index]=record;else state.operatingSystems.push(record);
@@ -3314,6 +3320,33 @@ self.onmessage=async function(ev){try{
     const folder=folderParts.length?folderParts[0]:"";
     return {folder,displayName:folder||fileName.replace(/\.iso$/i,""),relativePath:raw||fileName};
   }
+  async function inspectIsoFile(file){
+    const sectorSize=2048,firstDescriptorSector=16,maxDescriptorSectors=64;
+    const minimumSize=(firstDescriptorSector+1)*sectorSize;
+    if(!file||!Number.isFinite(file.size))return {status:"invalid",message:"The selected file has no readable size metadata."};
+    if(file.size<minimumSize)return {status:"invalid",message:"The ISO is too small to contain the required volume descriptor at sector 16."};
+    let bytes;
+    try{bytes=new Uint8Array(await file.slice(firstDescriptorSector*sectorSize,Math.min(file.size,(firstDescriptorSector+maxDescriptorSectors)*sectorSize)).arrayBuffer());}
+    catch(error){return {status:"unreadable",message:"Could not read the ISO header: "+(error?.message||String(error))};}
+    let primary=false,bootRecord=false,terminator=false,udf=false,descriptors=0;
+    const ascii=(offset,length)=>{let out="";for(let i=0;i<length&&offset+i<bytes.length;i++)out+=String.fromCharCode(bytes[offset+i]);return out;};
+    for(let i=0;i+sectorSize<=bytes.length;i+=sectorSize){
+      const type=bytes[i],identifier=ascii(i+1,5),version=bytes[i+6];
+      if(identifier==="CD001"&&version===1){
+        descriptors++;
+        if(type===1)primary=true;
+        if(type===0&&ascii(i+7,32).toUpperCase().includes("EL TORITO SPECIFICATION"))bootRecord=true;
+        if(type===255){terminator=true;break;}
+      }
+      const marker=ascii(i,5);
+      if(marker==="BEA01"||marker==="NSR02"||marker==="NSR03"||marker==="TEA01")udf=true;
+    }
+    if(!primary&&!udf)return {status:"invalid",message:"No valid ISO-9660 primary volume descriptor or recognized UDF marker was found at the expected descriptor location.",descriptors};
+    if(!primary&&udf)return {status:"unsupported",message:"A UDF filesystem marker was found, but no ISO-9660 primary descriptor was detected. Boot compatibility cannot be confirmed.",descriptors};
+    if(!terminator)return {status:"warning",message:"The ISO-9660 primary descriptor exists, but the descriptor sequence is incomplete or truncated.",descriptors,bootRecord};
+    if(!bootRecord)return {status:"warning",message:"Valid ISO-9660 filesystem detected, but no El Torito boot record was found. This image may not be bootable through the current firmware path.",descriptors,bootRecord};
+    return {status:"valid",message:"ISO-9660 volume descriptors and an El Torito boot record were detected.",descriptors,bootRecord:true,udf};
+  }
   function renderOperatingSystems(){
     if(!osList)return;
     const records=[...state.operatingSystems].filter(record=>record&&typeof record.id==="string"&&typeof record.name==="string").sort((a,b)=>String(osEntryName(a)).localeCompare(String(osEntryName(b)))||String(a.name).localeCompare(String(b.name)));
@@ -3355,7 +3388,8 @@ self.onmessage=async function(ev){try{
     console.info("FileList details:",{constructor:fileList?.constructor?.name,length:fileList?.length,isArray:Array.isArray(fileList)});
     const selected=Array.from(fileList||[]).filter(file=>file&&typeof file.name==="string");
     console.info("Browser-selected files:",selected.map(file=>({name:file.name,size:file.size,type:file.type,lastModified:file.lastModified,webkitRelativePath:file.webkitRelativePath||""})));
-    const files=selected.filter(file=>/\.iso$/i.test(file.name)&&Number.isFinite(file.size)&&file.size>0);
+    const extensionMatches=selected.filter(file=>/\.iso$/i.test(file.name));
+    const files=extensionMatches.filter(file=>Number.isFinite(file.size)&&file.size>0);
     const ignored=selected.length-files.length;
     console.info("ISO filter result:",{selected:selected.length,accepted:files.length,ignored});
     if(!files.length){
@@ -3366,12 +3400,19 @@ self.onmessage=async function(ev){try{
     let added=0,duplicates=0,failed=0,sessionOnly=0;
     for(const file of files){
       const info=getOsFolderInfo(file);
+      const validation=await inspectIsoFile(file);
+      console.info("[LaunchBox ISO validation]",file.name,validation);
+      if(validation.status==="invalid"||validation.status==="unreadable"){
+        failed++;
+        console.warn("ISO rejected:",file.name,validation.message);
+        continue;
+      }
       const id="import:"+[info.relativePath,file.size,file.lastModified||0].join("|");
       if(state.operatingSystems.some(item=>item.id===id)){duplicates++;continue;}
       const record={
         id,name:file.name,displayName:info.displayName,folder:info.folder,
         size:file.size,type:file.type||"application/x-iso9660-image",
-        imageFormat:"iso",lastModified:file.lastModified||0,
+        imageFormat:"iso",lastModified:file.lastModified||0,validation,
         relativePath:info.relativePath,blob:file,source:"import",addedAt:Date.now()
       };
       // Add to application state and paint the boot entry BEFORE attempting

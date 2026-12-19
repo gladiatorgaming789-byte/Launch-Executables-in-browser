@@ -2538,6 +2538,34 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     constructor(profile){this.configure(profile);}
     configure(profile){const p=validateHardwareProfile(profile);this.profile=p;this.memory=new VirtualMemory(p.ramMiB);this.cpus=Array.from({length:p.cpuCores},(_,i)=>new VirtualCPU(i,p.architecture));this.bus=new VirtualDeviceBus();this.bus.register({id:"primary-display",type:"display",model:"LaunchBox virtual framebuffer",status:"defined"});this.bus.register({id:"keyboard",type:"input",model:"PS/2-compatible keyboard",status:"defined"});this.bus.register({id:"pointer",type:"input",model:"USB HID pointer",status:"defined"});this.bus.register({id:"primary-disk",type:"block-storage",model:"Virtual disk",capacityBytes:p.diskGiB*1024**3,status:"unformatted"});return this;}
     reset(){this.cpus.forEach(cpu=>cpu.reset());}
+    prepareCpu(index,code,entryOffset=0){
+      const cpu=this.cpus[index];
+      if(!cpu)throw new RangeError("Virtual CPU index does not exist.");
+      if(!(code instanceof Uint8Array)||code.length===0||code.length>16*1024*1024)throw new TypeError("Program must be a non-empty Uint8Array no larger than 16 MiB.");
+      if(!Number.isSafeInteger(entryOffset)||entryOffset<0||entryOffset>=code.length)throw new RangeError("Program entry offset is outside the supplied code.");
+      const page=this.memory.pageSize,codeBase=0x10000,codeLength=Math.ceil(code.length/page)*page;
+      const stackLength=0xf000,stackTop=this.memory.sizeBytes-page,stackBase=stackTop-stackLength;
+      if(codeBase+codeLength>=stackBase)throw new RangeError("Program is too large for the configured guest RAM layout.");
+      let codeMapped=false,stackMapped=false;
+      try{
+        this.memory.map(codeBase,codeLength,"rwx");codeMapped=true;
+        this.memory.map(stackBase,stackLength,"rw");stackMapped=true;
+        this.memory.write(codeBase,code);
+        this.memory.protect(codeBase,codeLength,"rx");
+        cpu.reset();cpu.registers.EIP=(codeBase+entryOffset)>>>0;cpu.registers.ESP=stackTop>>>0;cpu.state="ready";
+        return {cpu:cpu.snapshot(),codeBase,codeSize:code.length,stackBase,stackTop};
+      }catch(error){
+        if(stackMapped)this.memory.unmap(stackBase,stackLength);
+        if(codeMapped)this.memory.unmap(codeBase,codeLength);
+        cpu.reset();
+        throw new Error("Could not prepare virtual CPU "+index+": "+(error?.message||String(error)));
+      }
+    }
+    runCpu(index,options={}){
+      const cpu=this.cpus[index];
+      if(!cpu)throw new RangeError("Virtual CPU index does not exist.");
+      return cpu.run(this.memory,options);
+    }
     snapshot(){return {profile:{...this.profile},cpus:this.cpus.map(cpu=>cpu.snapshot()),memory:this.memory.stats(),devices:this.bus.list()};}
   }
   function loadHardwareProfile(){try{const raw=localStorage.getItem(VIRTUAL_HARDWARE_KEY);return validateHardwareProfile(raw?JSON.parse(raw):DEFAULT_HARDWARE);}catch(error){console.warn("[Virtual hardware] Ignoring invalid saved profile:",error);return validateHardwareProfile(DEFAULT_HARDWARE);}}

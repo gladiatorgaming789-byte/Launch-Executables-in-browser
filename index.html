@@ -232,19 +232,21 @@ kbd{font:inherit;color:#e1f2ff;border:1px solid #8cb6d25c;background:#ffffff0b;p
 body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sans Serif",Arial,sans-serif!important;overflow:hidden}
 .desktop{background:#000!important;display:flex;align-items:center;justify-content:center}
 .desktop:before{display:none!important}
-.desktop{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;height:100dvh!important;min-height:0!important;overflow:hidden!important;display:flex!important;align-items:stretch!important;justify-content:stretch!important;background:#aeb4c2!important}
-.firmware-screen.bios-shell{position:relative;inset:auto;width:100%;height:100%;min-height:0;max-height:none;padding:0;display:flex;flex-direction:column;background:#c5c8ce;border:0;box-shadow:none;z-index:1;color:#111a32}
+.desktop{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;height:100dvh!important;min-height:0!important;overflow:auto!important;display:flex!important;align-items:center!important;justify-content:center!important;padding:clamp(16px,4vh,42px) clamp(12px,3vw,42px)!important;box-sizing:border-box!important;background:#050505!important}
+.firmware-screen.bios-shell{position:relative;inset:auto;width:min(100%,1320px);height:min(82vh,760px);height:min(82dvh,760px);min-height:440px;max-height:900px;padding:0;display:flex;flex-direction:column;background:#c5c8ce;border:2px solid #7d879e;outline:1px solid #263a9c;outline-offset:3px;box-shadow:0 18px 65px #000b,0 0 0 1px #111;z-index:1;color:#111a32}
 .bios-titlebar{height:42px;padding:0 22px;background:linear-gradient(90deg,#071b85,#263fba 55%,#101d86);font-size:13px}
 .bios-tabs{height:36px;padding:0 18px;background:#172b9e}
-.bios-workspace{width:100%;max-width:1500px;margin:0 auto;box-sizing:border-box;flex:1;min-height:0;grid-template-columns:minmax(0,1.65fr) minmax(270px,.72fr);border:1px solid #69738b}
-.bios-main{padding:clamp(18px,3vw,38px);overflow:auto}
-.bios-help{padding:clamp(18px,2.4vw,32px);overflow:auto}
+.bios-workspace{width:100%;max-width:none;margin:0;box-sizing:border-box;flex:1;min-height:0;grid-template-columns:minmax(0,1.65fr) minmax(270px,.72fr);border:1px solid #69738b}
+.bios-main{padding:clamp(18px,2.5vw,32px);overflow:auto}
+.bios-help{padding:clamp(18px,2vw,28px);overflow:auto}
 .bios-footer{min-height:62px;padding:10px 22px}
 .bios-actions button{cursor:pointer;min-height:40px;padding:9px 16px;font-weight:600;box-shadow:0 1px 0 #fff inset}
 .bios-actions button:active{transform:translateY(1px);filter:brightness(.94)}
 .bios-add-button:focus-visible,.bios-folder-button:focus-visible{outline:3px solid #d18a17!important;outline-offset:3px!important}
 .bios-empty{max-width:760px;min-height:100px;align-content:center}
 @media(max-width:760px){
+ .desktop{padding:10px!important}
+ .firmware-screen.bios-shell{width:100%;height:calc(100dvh - 20px);min-height:0}
  .bios-titlebar{height:auto;min-height:40px;padding:8px 10px;font-size:10px}
  .bios-tabs{height:30px;padding:0 4px}
  .bios-workspace{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;overflow:auto}
@@ -253,6 +255,7 @@ body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sa
  .bios-footer{min-height:56px;padding:7px 9px}
 }
 @media(max-height:620px) and (min-width:761px){
+ .firmware-screen.bios-shell{height:90dvh;min-height:360px}
  .bios-main{padding:14px 20px}
  .bios-section-title{margin-bottom:10px}
  .bios-device-note{margin-top:12px}
@@ -2255,6 +2258,8 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     try{
       state.files=await tx("files","readonly",s=>s.getAll());
       state.operatingSystems=await tx("operatingSystems","readonly",s=>s.getAll());
+      // Older experimental builds may have left incomplete records behind.
+      state.operatingSystems=state.operatingSystems.filter(item=>item&&typeof item.id==="string"&&typeof item.name==="string");
       state.wasiFiles=await tx("wasiFiles","readonly",s=>s.getAll());
       state.guestFiles=await tx("guestFiles","readonly",s=>s.getAll());
     }catch(e){state.memoryOnly=true;toast("Persistent storage is unavailable in this browser context. Imported files will remain until this tab closes.");}
@@ -2924,31 +2929,57 @@ self.onmessage=async function(ev){try{
     const count=records.length;
     document.getElementById("osCount").textContent=count+" boot image"+(count===1?"":"s");
     document.getElementById("biosImageCount").textContent=count+" detected";
+    const help=document.getElementById("biosHelpText");
+    if(help&&!count)help.textContent="No operating systems have been added. Select Add operating system or import your OperatingSystems folder.";
+    else if(help&&count===1)help.textContent="1 operating system image is available. Select it to view its details.";
+    else if(help&&count>1)help.textContent=count+" operating system images are available. Select an entry to view its details.";
+  }
+  function saveOperatingSystemRecord(record){
+    return new Promise((resolve,reject)=>{
+      if(state.memoryOnly||!state.db){resolve(false);return;}
+      let transaction;
+      try{
+        transaction=state.db.transaction(["operatingSystems"],"readwrite");
+        transaction.objectStore("operatingSystems").put(record);
+      }catch(error){reject(error);return;}
+      transaction.oncomplete=()=>resolve(true);
+      transaction.onerror=()=>reject(transaction.error||new Error("ISO storage transaction failed."));
+      transaction.onabort=()=>reject(transaction.error||new Error("ISO storage transaction was aborted."));
+    });
   }
   async function addOperatingSystemFiles(fileList){
     const files=Array.from(fileList||[]).filter(file=>file&&/\.iso$/i.test(file.name));
-    if(!files.length){toast("No ISO files were found. Choose one or more .iso images.");return;}
-    let added=0,duplicates=0,failed=0;
+    if(!files.length){toast("No ISO files were found. Select files ending in .iso.");return;}
+    let added=0,duplicates=0,failed=0,sessionOnly=0;
     for(const file of files){
       const relative=(file.webkitRelativePath||file.name).replace(/\\/g,"/").split("/").filter(Boolean);
-      const folder=relative.length>1?relative[0]:"";
-      const displayName=folder&&folder.toLowerCase()!=="operatingsystems"?folder:file.name.replace(/\.iso$/i,"");
+      const rootIsOperatingSystems=relative.length>1&&relative[0].toLowerCase()==="operatingsystems";
+      const folder=relative.length>1?(rootIsOperatingSystems?(relative.length>2?relative[1]:""):relative[0]):"";
+      const displayName=folder||file.name.replace(/\.iso$/i,"");
       const id=[relative.join("/"),file.size,file.lastModified||0].join("|");
       if(state.operatingSystems.some(item=>item.id===id)){duplicates++;continue;}
       const record={id,name:file.name,displayName,folder,size:file.size,type:file.type||"application/x-iso9660-image",lastModified:file.lastModified||0,relativePath:relative.join("/"),blob:file,addedAt:Date.now()};
+      // Render immediately. Large disk images can exceed IndexedDB quota, but
+      // that must not make the newly selected OS disappear from this session.
+      state.operatingSystems.push(record);
+      added++;
+      renderOperatingSystems();
       try{
-        if(state.memoryOnly||!state.db){state.operatingSystems.push(record);}
-        else{await tx("operatingSystems","readwrite",store=>store.put(record));state.operatingSystems.push(record);}
-        added++;
+        const persisted=await saveOperatingSystemRecord(record);
+        if(!persisted)sessionOnly++;
       }catch(error){
         failed++;
-        console.error("Could not store ISO image "+file.name,error);
-        if(error&&(/quota/i.test(String(error.name)+" "+String(error.message)))){toast("Browser storage is full. This ISO could not be saved.");break;}
+        sessionOnly++;
+        console.error("Could not persist ISO image "+file.name,error);
+        if(error&&(/quota/i.test(String(error.name)+" "+String(error.message))))break;
       }
     }
     renderOperatingSystems();
-    const message=added+" ISO image"+(added===1?"":"s")+" added"+(duplicates?" · "+duplicates+" already present":"")+(failed?" · "+failed+" failed":"")+".";
-    toast(message);
+    let message=added+" ISO image"+(added===1?"":"s")+" added to the boot list";
+    if(duplicates)message+=" · "+duplicates+" duplicate"+(duplicates===1?"":"s")+" skipped";
+    if(sessionOnly)message+=" · "+sessionOnly+" not saved after this tab closes";
+    if(failed)message+=" · storage error";
+    toast(message+".");
   }
   async function removeOperatingSystem(id){
     const record=state.operatingSystems.find(item=>item.id===id);if(!record)return;

@@ -2728,7 +2728,30 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       return {reg,rm,address:off>>>0,segment:seg,read:()=>this._read16(seg,off),write:v=>this._write16(seg,off,v),read8:()=>this._read8(seg,off),write8:v=>this._write8(seg,off,v)};
     }
     registerInterrupt(vector,handler){if(!Number.isInteger(vector)||vector<0||vector>255||typeof handler!=="function")throw new TypeError("Invalid real-mode interrupt handler.");this.interruptHandlers.set(vector,handler);}
-    _interrupt(vector){if(this.pendingInterrupt)throw new Error("An asynchronous BIOS interrupt is still pending.");if(this.protectedMode)throw new Error("Protected-mode interrupt delivery requires IDT gate support (#GP).");const handler=this.interruptHandlers.get(vector);this._push(this.registers.FLAGS);this._push(this.registers.CS);this._push(this.registers.IP);this.registers.FLAGS&=~(VirtualRealModeCPU.FLAGS.IF|VirtualRealModeCPU.FLAGS.TF);if(handler){const result=handler(this);if(result&&typeof result.then==="function")this.pendingInterrupt=Promise.resolve(result).finally(()=>{this.pendingInterrupt=null;});return;}const at=vector*4;this.registers.IP=this.memory.read(at,2)[0]|(this.memory.read(at+1,1)[0]<<8);this.registers.CS=this.memory.read(at+2,2)[0]|(this.memory.read(at+3,1)[0]<<8);}
+    _interrupt(vector,software=true){
+      if(this.pendingInterrupt)throw new Error("An asynchronous BIOS interrupt is still pending.");
+      if(!Number.isInteger(vector)||vector<0||vector>255)throw new RangeError("Invalid interrupt vector.");
+      if(this.protectedMode){
+        const gateOffset=vector*8;if(gateOffset+7>this.idtr.limit)throw new Error("Interrupt vector exceeds IDTR limit (#GP).");
+        const gateAddress=this.idtr.base+gateOffset;if(!Number.isSafeInteger(gateAddress)||gateAddress<0||gateAddress+8>this.memory.sizeBytes)throw new Error("IDT gate is outside guest memory (#GP).");
+        const gate=this.memory.read(gateAddress,8),targetOffset=gate[0]|(gate[1]<<8),selector=gate[2]|(gate[3]<<8),access=gate[5],type=access&15,dpl=(access>>>5)&3;
+        if(gate[4]!==0)throw new Error("Invalid IDT gate reserved byte (#GP).");
+        if(type!==6&&type!==7)throw new Error("Only 16-bit interrupt and trap gates are supported (#GP).");
+        if(!(access&128))throw new Error("IDT gate is not present (#NP).");
+        if(software&&this.cpl>dpl)throw new Error("Software interrupt gate privilege check failed (#GP).");
+        if(selector===0)throw new Error("IDT gate has a null code selector (#GP).");
+        const oldCS=this.registers.CS,oldIP=this.registers.IP,oldFlags=this.registers.FLAGS;
+        this._loadSegment(selector,"CS");
+        this._push(oldFlags);this._push(oldCS);this._push(oldIP);
+        this.registers.FLAGS&=~VirtualRealModeCPU.FLAGS.TF;
+        if(type===6)this.registers.FLAGS&=~VirtualRealModeCPU.FLAGS.IF;
+        this.registers.IP=targetOffset;
+        return;
+      }
+      const handler=this.interruptHandlers.get(vector);this._push(this.registers.FLAGS);this._push(this.registers.CS);this._push(this.registers.IP);this.registers.FLAGS&=~(VirtualRealModeCPU.FLAGS.IF|VirtualRealModeCPU.FLAGS.TF);
+      if(handler){const result=handler(this);if(result&&typeof result.then==="function")this.pendingInterrupt=Promise.resolve(result).finally(()=>{this.pendingInterrupt=null;});return;}
+      const at=vector*4;this.registers.IP=this.memory.read(at,2)[0]|(this.memory.read(at+1,1)[0]<<8);this.registers.CS=this.memory.read(at+2,2)[0]|(this.memory.read(at+3,1)[0]<<8);
+    }
     step(){
       if(this.state==="halted")return {halted:true};if(this.state==="faulted")throw new Error("Real-mode CPU is faulted; reset it before execution.");
       this.state="running";const startCS=this.registers.CS,startIP=this.registers.IP;
@@ -2911,7 +2934,7 @@ case 0x06:this._push(this.registers.ES);break;
           case 0xea:{const off=this._fetch16(),seg=this._fetch16();this._loadSegment(seg,"CS");this.registers.IP=off;break;}
           case 0xc3:this.registers.IP=this._pop();break;
           case 0xcb:{const off=this._read16("SS",this.registers.SP),selector=this._read16("SS",(this.registers.SP+2)&0xffff);this._loadSegment(selector,"CS");this.registers.SP=(this.registers.SP+4)&0xffff;this.registers.IP=off;break;}
-          case 0xcf:this.registers.IP=this._pop();this.registers.CS=this._pop();this.registers.FLAGS=(this._pop()|2)&0xffff;break;
+          case 0xcf:{if(this.protectedMode){const off=this._read16("SS",this.registers.SP),selector=this._read16("SS",(this.registers.SP+2)&0xffff),flags=this._read16("SS",(this.registers.SP+4)&0xffff);this._loadSegment(selector,"CS");this.registers.SP=(this.registers.SP+6)&0xffff;this.registers.IP=off;this.registers.FLAGS=(flags|2)&0xffff;}else{this.registers.IP=this._pop();this.registers.CS=this._pop();this.registers.FLAGS=(this._pop()|2)&0xffff;}break;}
           case 0xcd:{const vector=this._fetch8();this.lastInterruptVector=vector;this.recentInterrupts.push({cs:startCS,ip:startIP,vector});if(this.recentInterrupts.length>32)this.recentInterrupts.shift();this._interrupt(vector);break;}
           case 0xcc:this._interrupt(3);break;
           case 0xce:if(this.registers.FLAGS&VirtualRealModeCPU.FLAGS.OF)this._interrupt(4);break;

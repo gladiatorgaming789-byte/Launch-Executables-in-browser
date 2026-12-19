@@ -328,6 +328,16 @@ body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sa
 .bios-runtime-note{margin-top:18px;padding:10px;border-left:2px solid #9a761c;background:#d2c69b55;color:#55451c;font-size:10px;line-height:1.5}
 @media(max-width:700px){.bios-actions{gap:6px}.bios-actions button{flex:1 1 100%;min-height:38px}.bios-empty{padding:18px 8px}}
 
+
+/* Keep native file inputs available to their associated visible labels. */
+.file-picker-input{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important;opacity:0!important}
+.bios-actions label{display:inline-flex;align-items:center;justify-content:center;cursor:pointer;user-select:none;min-height:40px;padding:9px 16px;background:#d2d4d8;border:1px solid #777f91;border-bottom-width:2px;color:#17214a;font:600 11px Tahoma,Arial,sans-serif;box-shadow:0 1px 0 #fff inset}
+.bios-actions label:hover,.bios-actions label:focus-visible{background:#e4e6ea;border-color:#182a9b;outline:2px solid #182a9b;outline-offset:2px}
+.bios-actions label.bios-add-button{background:#111b9e;color:#fff;border-color:#fff;outline:1px solid #10186d}
+.bios-actions label.bios-add-button:hover{background:#2638bd}
+.bios-actions label:active{transform:translateY(1px);filter:brightness(.94)}
+@media(max-width:760px){.bios-actions label{flex:1 1 100%;min-height:40px}}
+
 </style>
 </head>
 <body>
@@ -341,7 +351,7 @@ body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sa
         <div class="boot-list" id="bootList" role="listbox" aria-label="Operating system images">
           <div class="bios-empty" id="osEmpty"><strong>No operating systems have been added.</strong><span>Add an ISO image or select your OperatingSystems folder to populate this list.</span></div>
         </div>
-        <div class="bios-actions"><button type="button" class="bios-add-button" id="addOsButton">＋ Add operating system</button><button type="button" class="bios-folder-button" id="addOsFolderButton">▰ Import OperatingSystems folder</button></div>
+        <div class="bios-actions"><label class="bios-add-button" for="osIsoPicker" role="button" tabindex="0">＋ Add operating system</label><label class="bios-folder-button" for="osFolderPicker" role="button" tabindex="0">▰ Import OperatingSystems folder</label></div>
         <div class="bios-device-note"><span class="bios-device-icon">▣</span><span><b>Boot source</b><small>Locally selected operating system image</small></span><span class="bios-device-value">LOCAL</span></div>
       </section>
       <aside class="bios-help" aria-label="Item help">
@@ -379,8 +389,8 @@ body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sa
   <div class="desktop-selection hidden" id="desktopSelection" aria-hidden="true"></div>
   <div class="toast hidden" id="toast" role="status"></div>
   <input id="filePicker" type="file" multiple hidden>
-  <input id="osIsoPicker" type="file" accept=".iso,application/x-iso9660-image" multiple hidden>
-  <input id="osFolderPicker" type="file" webkitdirectory directory multiple hidden>
+  <input id="osIsoPicker" class="file-picker-input" type="file" accept=".iso,application/x-iso9660-image" multiple>
+  <input id="osFolderPicker" class="file-picker-input" type="file" webkitdirectory directory multiple>
   <input id="wasmPicker" type="file" accept=".wasm,application/wasm" hidden>
   <input id="wasiFilePicker" type="file" multiple hidden>
 </div>
@@ -2957,22 +2967,13 @@ self.onmessage=async function(ev){try{
     if(help&&record)help.textContent=osEntryName(record)+" · "+fmtSize(record.size)+" · ISO image selected. The VM boot engine will be connected in the next integration stage.";
     if(focus)entry.focus();
   }
-  // Use showPicker where supported; keep click() as a browser-compatible fallback.
-  function openLocalPicker(input,label){
-    if(!input){toast(label+" picker is unavailable in this browser.");return;}
-    try{
-      input.value="";
-      if(typeof input.showPicker==="function")input.showPicker();
-      else input.click();
-    }catch(error){
-      try{input.click();}
-      catch(fallbackError){toast("Could not open "+label+" picker. Check browser file-access permissions.");}
-    }
+  // Native label-to-file-input activation keeps the import controls working even
+  // if unrelated application scripts fail before their event handlers initialize.
+  for(const label of document.querySelectorAll(".bios-actions label[role='button']")){
+    label.addEventListener("keydown",event=>{
+      if(event.key==="Enter"||event.key===" "){event.preventDefault();label.click();}
+    });
   }
-  const addOsButton=document.getElementById("addOsButton");
-  const addOsFolderButton=document.getElementById("addOsFolderButton");
-  addOsButton.addEventListener("click",event=>{event.preventDefault();openLocalPicker(osPicker,"ISO file");});
-  addOsFolderButton.addEventListener("click",event=>{event.preventDefault();openLocalPicker(osFolderPicker,"folder");});
   async function handleOsPickerChange(event){
     const picker=event.currentTarget;
     try{await addOperatingSystemFiles(picker.files);}

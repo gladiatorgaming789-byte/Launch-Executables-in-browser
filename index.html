@@ -423,7 +423,7 @@ body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sa
         <div class="bios-help-divider"></div>
         <div class="bios-system-heading">System Status</div>
         <dl><div><dt>Boot manager</dt><dd id="bootManagerStatus">Ready</dd></div><div><dt>ISO images</dt><dd id="biosImageCount">0 detected</dd></div><div><dt>Storage</dt><dd id="biosStorageStatus">Checking…</dd></div><div><dt>VM engine</dt><dd class="bios-pending">Integration pending</dd></div></dl>
-        <p id="storageDiagnostics" class="tiny muted" aria-live="polite">Checking browser storage availability…</p>
+        <p id="storageDiagnostics" class="tiny muted" aria-live="polite">Checking browser storage availability…</p><button type="button" id="requestPersistentStorage" class="bios-entry-action-button" hidden>Protect browser storage</button>
         <div class="bios-runtime-note">ISO files are stored in this browser profile. The virtual-machine engine is not connected yet, so selecting an image will not start it until that integration is complete.</div>
       </aside>
     </div>
@@ -2440,7 +2440,8 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     });
   }
   async function updateStorageDiagnostics(){
-    const label=document.getElementById("biosStorageStatus"),detail=document.getElementById("storageDiagnostics");
+    const label=document.getElementById("biosStorageStatus"),detail=document.getElementById("storageDiagnostics"),protectButton=document.getElementById("requestPersistentStorage");
+    if(protectButton)protectButton.hidden=!(navigator.storage&&typeof navigator.storage.persist==="function");
     const set=(status,message)=>{if(label)label.textContent=status;if(detail)detail.textContent=message;};
     if(!("indexedDB" in window)||!state.db){set("Unavailable","IndexedDB is unavailable. Imported data and boot-list changes may only last until this tab closes.");return;}
     try{
@@ -2455,6 +2456,18 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       set("Available",usage+" used of "+quota+(percent===null?"":" ("+percent+"%).")+(persisted===true?" Persistent storage granted.":persisted===false?" Browser-managed storage; the browser may evict it under pressure.":"")+warning);
     }catch(error){set("Available","IndexedDB is connected, but quota details are unavailable: "+(error?.message||String(error)));}
   }
+  async function requestPersistentStorage(){
+    const button=document.getElementById("requestPersistentStorage");
+    if(!navigator.storage||typeof navigator.storage.persist!=="function"){toast("This browser does not offer persistent-storage requests.");return;}
+    if(button)button.disabled=true;
+    try{
+      const granted=await navigator.storage.persist();
+      await updateStorageDiagnostics();
+      toast(granted?"Browser storage protection was granted.":"The browser declined persistent storage; data may still be removed under storage pressure.");
+    }catch(error){console.warn("[LaunchBox storage] Persistent storage request failed:",error);toast("Could not request storage protection: "+(error?.message||String(error)));}
+    finally{if(button)button.disabled=false;}
+  }
+  document.getElementById("requestPersistentStorage")?.addEventListener("click",requestPersistentStorage);
   async function loadFiles(){
     if(state.memoryOnly)return;
     try{
@@ -3639,7 +3652,7 @@ self.onmessage=async function(ev){try{
     osList.querySelectorAll(".boot-entry").forEach(item=>{const active=item===entry;item.classList.toggle("selected",active);item.setAttribute("aria-selected",String(active));});
     const record=state.operatingSystems.find(item=>item.id===selectedOsId);
     const help=document.getElementById("biosHelpText");
-    if(help&&record)help.textContent=osEntryName(record)+" · "+fmtSize(record.size)+" · ISO image selected. Use Rename or Move up/down to manage the boot list. The VM boot engine will be connected in the next integration stage.";
+    if(help&&record){const validation=record.validation||{status:"unknown",message:"This image has not been validated."};help.textContent=osEntryName(record)+" · "+fmtSize(record.size)+" · "+String(validation.status||"unknown").toUpperCase()+": "+(validation.message||"No validation details are available.")+" Use Rename or Move up/down to manage the boot list. The VM boot engine will be connected in the next integration stage.";}
     const records=[...state.operatingSystems].sort((a,b)=>(Number.isFinite(a.bootOrder)?a.bootOrder:Number.MAX_SAFE_INTEGER)-(Number.isFinite(b.bootOrder)?b.bootOrder:Number.MAX_SAFE_INTEGER)||String(osEntryName(a)).localeCompare(String(osEntryName(b))));
     const index=records.findIndex(item=>item.id===selectedOsId);
     if(renameOsButton)renameOsButton.disabled=index<0;

@@ -227,33 +227,98 @@ kbd{font:inherit;color:#e1f2ff;border:1px solid #8cb6d25c;background:#ffffff0b;p
 @media(max-width:760px){.firmware-screen{padding:15px 13px 12px}.firmware-top{height:53px}.firmware-version{font-size:8px;max-width:120px;text-align:right}.firmware-content{grid-template-columns:1fr;gap:12px;padding:17px 0;overflow:auto}.boot-panel,.system-panel{padding:15px}.panel-heading{margin-bottom:15px}.boot-entry{min-height:60px;padding:9px}.boot-entry-state{font-size:8px}.system-panel{padding:15px}.system-note{margin-top:13px}.firmware-footer{font-size:9px}.boot-help{gap:9px;font-size:9px}}
 @media(max-width:390px){.boot-entry{gap:8px}.boot-entry-state{display:none}.firmware-version{max-width:100px}.firmware-footer{font-size:8px}}
 
+
+/* ===== Classic firmware setup layout ===== */
+body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sans Serif",Arial,sans-serif!important;overflow:hidden}
+.desktop{background:#000!important;display:flex;align-items:center;justify-content:center}
+.desktop:before{display:none!important}
+.firmware-screen.bios-shell{position:relative;inset:auto;width:min(100%,1100px);height:min(100vh,760px);min-height:430px;padding:0;display:flex;flex-direction:column;background:#b9bbc0;border:2px solid #e0e2e6;box-shadow:0 0 0 2px #1b2b70,0 0 0 4px #000;z-index:1;color:#111a32}
+.bios-titlebar{height:34px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 13px;background:#101a9b;color:#fff;border-bottom:2px solid #d8d9df;font: bold 12px/1.2 "Lucida Console",Consolas,monospace;letter-spacing:.35px}
+.bios-title-meta{font-weight:400;font-size:10px;color:#d8dcff}
+.bios-tabs{height:31px;flex:none;display:flex;align-items:end;gap:2px;padding:0 12px;background:#14249f;border-bottom:2px solid #111a74}
+.bios-tabs span{padding:5px 16px 4px;color:#e3e7ff;font:11px Tahoma,Arial,sans-serif;border:1px solid transparent;border-bottom:0}
+.bios-tabs span.active{background:#c5c7cc;color:#111a36;border-color:#727a9b}
+.bios-workspace{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(230px,.78fr);min-height:0;flex:1;background:#c2c4c8;border:1px solid #70778b;margin:0 2px}
+.bios-main{min-width:0;padding:20px 18px 14px;background:#c5c7cb;border-right:2px solid #777d8c}
+.bios-section-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 18px;padding:0 0 8px;border-bottom:1px solid #777e91;color:#17214a;font:12px "Lucida Console",Consolas,monospace}
+.bios-page{font-size:10px;color:#4b5267}
+.boot-list{display:grid;gap:2px}
+.boot-entry{position:relative;width:100%;min-height:43px;display:flex;align-items:center;gap:11px;text-align:left;padding:5px 9px;border:1px solid transparent;border-radius:0;background:transparent;color:#17203d;box-shadow:none;transition:none}
+.boot-entry:hover:not(:disabled),.boot-entry:focus-visible{outline:none;background:#d8dce7;border-color:#6a7595}
+.boot-entry.selected{background:#111b9e;border:1px solid #fff;outline:1px solid #10186d;box-shadow:inset 0 0 0 1px #6d8bff;color:#fff}
+.boot-entry:disabled{opacity:.55;cursor:not-allowed}
+.bios-entry-index{width:24px;flex:none;color:#59617b;font:10px "Lucida Console",Consolas,monospace}
+.boot-entry.selected .bios-entry-index{color:#bfcaff}
+.boot-entry-copy{display:block;flex:1;min-width:0}
+.boot-entry-copy strong{display:block;font:12px Tahoma,Arial,sans-serif;font-weight:600;color:inherit}
+.boot-entry-copy small{display:block;margin-top:3px;font:10px Tahoma,Arial,sans-serif;color:#50566b}
+.boot-entry.selected .boot-entry-copy small{color:#d3d9ff}
+.boot-entry-state{font:9px "Lucida Console",Consolas,monospace;letter-spacing:.2px;color:#626a7d;white-space:nowrap}
+.boot-entry.selected .boot-entry-state{color:#dce3ff}
+.bios-device-note{display:flex;align-items:center;gap:10px;margin-top:22px;padding:10px 9px;border-top:1px solid #858b9a;border-bottom:1px solid #858b9a;color:#1c294e}
+.bios-device-icon{font-size:21px;color:#18249a}
+.bios-device-note b,.bios-device-note small{display:block}.bios-device-note b{font-size:11px}.bios-device-note small{font-size:10px;color:#596078;margin-top:3px}
+.bios-device-value{margin-left:auto;color:#263a9a;font:10px "Lucida Console",Consolas,monospace}
+.bios-help{padding:18px 15px;background:#bfc1c6;color:#182143;font:11px/1.5 Tahoma,Arial,sans-serif}
+.bios-help-heading,.bios-system-heading{font-weight:bold;color:#111a7a;border-bottom:1px solid #81889b;padding-bottom:7px}
+.bios-help p{margin:12px 0;color:#333b55;min-height:72px;line-height:1.55}
+.bios-help-divider{height:1px;background:#858b9a;margin:14px 0}
+.bios-help dl{margin:10px 0 0}.bios-help dl div{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid #a4a7af}
+.bios-help dt{color:#4a5062}.bios-help dd{margin:0;text-align:right;color:#17204b}
+.bios-help .bios-pending{color:#88620a}
+.bios-footer{min-height:57px;flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 14px;background:#bfc1c6;border-top:2px solid #777d8c;color:#222b48}
+.bios-key-help{display:flex;gap:16px;flex-wrap:wrap;font:10px Tahoma,Arial,sans-serif}
+.bios-key-help kbd{display:inline-block;padding:2px 5px;margin-right:4px;background:#e3e4e7;border:1px solid #747b8d;border-bottom-width:2px;color:#151e42;font:10px "Lucida Console",Consolas,monospace}
+.bios-clock{font:10px "Lucida Console",Consolas,monospace;color:#343c55;white-space:nowrap}
+.legacy-start,.legacy-task-apps,.start-menu{display:none!important}
+@media(max-width:700px){
+ .firmware-screen.bios-shell{width:100%;height:100%;min-height:0;border:0;box-shadow:none}
+ .bios-titlebar{height:auto;min-height:38px;padding:7px 9px;font-size:10px;gap:8px}.bios-title-meta{font-size:8px;text-align:right}
+ .bios-tabs{height:29px;padding:0 5px}.bios-tabs span{padding:5px 9px 4px;font-size:10px}
+ .bios-workspace{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;overflow:auto}
+ .bios-main{padding:14px 10px 10px;border-right:0;border-bottom:2px solid #777d8c}
+ .bios-section-title{margin-bottom:10px;font-size:10px}
+ .boot-entry{min-height:49px;padding:6px 5px;gap:7px}.boot-entry-copy strong{font-size:11px}.boot-entry-copy small{font-size:9px}.boot-entry-state{font-size:8px}
+ .bios-device-note{margin-top:12px}
+ .bios-help{padding:10px 12px}.bios-help p{min-height:0;margin:7px 0;font-size:10px}
+ .bios-help-divider{margin:8px 0}.bios-help dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px;margin-top:5px}
+ .bios-help dl div{padding:4px 0;font-size:9px}
+ .bios-footer{min-height:58px;align-items:flex-start;padding:7px 8px}.bios-key-help{gap:6px 10px;font-size:9px}.bios-clock{font-size:8px}
+}
+@media(max-width:390px){.bios-title-meta{display:none}.bios-tabs span{padding-left:8px;padding-right:8px}.boot-entry-state{display:none}.bios-help dl{grid-template-columns:1fr 1fr}}
+@media(prefers-reduced-motion:reduce){.boot-entry{transition:none}}
+
 </style>
 </head>
 <body>
 <div class="desktop" id="desktop">
-  <main class="firmware-screen" aria-label="LaunchBox boot manager">
-    <div class="firmware-top"><div class="firmware-brand"><div class="firmware-logo">L</div><div><strong>LAUNCHBOX</strong><small>BOOT MANAGER</small></div></div><div class="firmware-version">LOCAL SYSTEM&nbsp; • &nbsp;UEFI-STYLE INTERFACE</div></div>
-    <div class="firmware-content">
-      <section class="boot-panel" aria-labelledby="bootHeading">
-        <div class="panel-heading"><span class="heading-mark">▤</span><div><h1 id="bootHeading">Boot selection</h1><p>Select an environment or utility to start.</p></div></div>
+  <main class="firmware-screen bios-shell" aria-label="LaunchBox firmware boot manager">
+    <header class="bios-titlebar"><span>LAUNCHBOX SETUP UTILITY</span><span class="bios-title-meta">Copyright (C) 2026 LaunchBox</span></header>
+    <nav class="bios-tabs" aria-label="Firmware sections">
+      <span class="active">Boot</span><span>Devices</span><span>Advanced</span><span>Security</span><span>Exit</span>
+    </nav>
+    <div class="bios-workspace">
+      <section class="bios-main" aria-labelledby="bootHeading">
+        <div class="bios-section-title"><span id="bootHeading">Boot Device Priority</span><span class="bios-page">Boot configuration</span></div>
         <div class="boot-list" id="bootList" role="listbox" aria-label="Boot options">
-          <button class="boot-entry" type="button" role="option" aria-selected="false" data-boot-action="reactos" disabled title="ReactOS virtual machine integration is being prepared"><span class="boot-icon os-icon">▣</span><span class="boot-entry-copy"><strong>ReactOS Virtual Machine</strong><small>Operating system environment · integration in progress</small></span><span class="boot-entry-state">COMING SOON</span></button>
-          <button class="boot-entry selected" type="button" role="option" aria-selected="true" data-open="library"><span class="boot-icon">▤</span><span class="boot-entry-copy"><strong>LaunchBox File Library</strong><small>Browse imported programs and inspect executable details</small></span><span class="boot-entry-arrow">›</span></button>
-          <button class="boot-entry" type="button" role="option" aria-selected="false" id="heroImport"><span class="boot-icon">＋</span><span class="boot-entry-copy"><strong>Import Programs</strong><small>Add local files to the LaunchBox library</small></span><span class="boot-entry-arrow">›</span></button>
-          <button class="boot-entry" type="button" role="option" aria-selected="false" data-open="wasm"><span class="boot-icon">⌘</span><span class="boot-entry-copy"><strong>WebAssembly Runtime</strong><small>Run compatible WASI modules in an isolated worker</small></span><span class="boot-entry-arrow">›</span></button>
-          <button class="boot-entry" type="button" role="option" aria-selected="false" data-open="compat"><span class="boot-icon">✓</span><span class="boot-entry-copy"><strong>Compatibility & Diagnostics</strong><small>Inspect supported formats and run development tests</small></span><span class="boot-entry-arrow">›</span></button>
-          <button class="boot-entry" type="button" role="option" aria-selected="false" data-open="about"><span class="boot-icon">ⓘ</span><span class="boot-entry-copy"><strong>System Information</strong><small>Runtime status, privacy, and project information</small></span><span class="boot-entry-arrow">›</span></button>
+          <button class="boot-entry" type="button" role="option" aria-selected="false" data-boot-action="reactos" disabled title="ReactOS virtual machine integration is being prepared"><span class="bios-entry-index">01</span><span class="boot-entry-copy"><strong>ReactOS Virtual Machine</strong><small>Boot the ReactOS virtual machine</small></span><span class="boot-entry-state">UNAVAILABLE</span></button>
+          <button class="boot-entry selected" type="button" role="option" aria-selected="true" data-open="library"><span class="bios-entry-index">02</span><span class="boot-entry-copy"><strong>LaunchBox File Library</strong><small>Browse imported programs and executable details</small></span><span class="bios-entry-state">READY</span></button>
+          <button class="boot-entry" type="button" role="option" aria-selected="false" id="heroImport"><span class="bios-entry-index">03</span><span class="boot-entry-copy"><strong>Import Programs</strong><small>Add local files to the LaunchBox library</small></span><span class="boot-entry-state">UTILITY</span></button>
+          <button class="boot-entry" type="button" role="option" aria-selected="false" data-open="wasm"><span class="bios-entry-index">04</span><span class="boot-entry-copy"><strong>WebAssembly Runtime</strong><small>Run compatible WASI modules</small></span><span class="boot-entry-state">READY</span></button>
+          <button class="boot-entry" type="button" role="option" aria-selected="false" data-open="compat"><span class="bios-entry-index">05</span><span class="boot-entry-copy"><strong>Compatibility &amp; Diagnostics</strong><small>Inspect formats and run development tests</small></span><span class="boot-entry-state">UTILITY</span></button>
+          <button class="boot-entry" type="button" role="option" aria-selected="false" data-open="about"><span class="bios-entry-index">06</span><span class="boot-entry-copy"><strong>System Information</strong><small>View runtime and local system information</small></span><span class="bios-entry-state">UTILITY</span></button>
         </div>
-        <div class="boot-help"><span><kbd>↑</kbd><kbd>↓</kbd> Select</span><span><kbd>ENTER</kbd> Open selected</span><span><kbd>CLICK</kbd> Select / open</span></div>
+        <div class="bios-device-note"><span class="bios-device-icon">▣</span><span><b>Boot mode</b><small>Local browser environment · no network boot</small></span><span class="bios-device-value">LOCAL</span></div>
       </section>
-      <aside class="system-panel">
-        <div class="panel-heading compact"><span class="heading-mark">◈</span><div><h2>System overview</h2><p>Browser-hosted environment</p></div></div>
-        <div class="system-status"><i></i><span><strong>LaunchBox ready</strong><small>Running locally in this browser</small></span></div>
-        <dl class="system-details"><div><dt>Boot mode</dt><dd>Browser / local file</dd></div><div><dt>Network access</dt><dd class="status-off">Disabled</dd></div><div><dt>Storage</dt><dd>Local browser database</dd></div><div><dt>OS runtime</dt><dd>ReactOS · preparing</dd></div></dl>
-        <div class="system-note"><strong>About this boot menu</strong><p>This interface is the LaunchBox startup screen. Select an entry with your mouse or keyboard. Native operating systems will only be shown as bootable when their runtime is available.</p></div>
+      <aside class="bios-help" aria-label="Item help">
+        <div class="bios-help-heading">Item Specific Help</div>
+        <p id="biosHelpText">Select a boot entry to view its description. Press ENTER to open the selected item.</p>
+        <div class="bios-help-divider"></div>
+        <div class="bios-system-heading">System Status</div>
+        <dl><div><dt>Environment</dt><dd>LaunchBox</dd></div><div><dt>Storage</dt><dd>Local</dd></div><div><dt>Network</dt><dd>Disabled</dd></div><div><dt>ReactOS</dt><dd class="bios-pending">Preparing</dd></div></dl>
       </aside>
     </div>
-    <footer class="firmware-footer"><span>LaunchBox <b>•</b> Standalone browser environment</span><span id="clock"></span></footer>
+    <footer class="bios-footer"><div class="bios-key-help"><span><kbd>↑ ↓</kbd> Select Item</span><span><kbd>ENTER</kbd> Select</span><span><kbd>ESC</kbd> Back</span><span><kbd>CLICK</kbd> Select</span></div><span class="bios-clock" id="clock"></span></footer>
   </main>
   <button class="legacy-start" id="startButton" aria-hidden="true" tabindex="-1"></button>
   <nav class="legacy-task-apps" aria-hidden="true"><button class="task-app" data-open="library"></button><button class="task-app" data-open="compat"></button><button class="task-app" data-open="wasm"></button><button class="task-app" data-open="about"></button><button class="task-app" data-open="console"></button></nav>

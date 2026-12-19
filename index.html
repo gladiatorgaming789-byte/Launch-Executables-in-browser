@@ -2733,7 +2733,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       const finish=(carry,status=0)=>{const retIP=cpu._pop(),retCS=cpu._pop(),savedFlags=cpu._pop();cpu.registers.IP=retIP;cpu.registers.CS=retCS;cpu.registers.FLAGS=((savedFlags&~1)|(carry?1:0)|2)&65535;setAH(status);};
       const fail=(status)=>{this.diskStatus=status;setAH(status);finish(true,status);};
       cpu.registerInterrupt(0x13,async c=>{
-        const ah=(c.registers.AX>>>8)&255,drive=c.registers.DX>>>8;
+        const ah=(c.registers.AX>>>8)&255,drive=c.registers.DX&255;
         if(!this.blockDevice||drive!==0xe0){fail(0x01);return;}
         if(ah===0x00){this.diskStatus=0;finish(false,0);return;}
         if(ah===0x01){const status=this.diskStatus;finish(!!status,status);return;}
@@ -2789,7 +2789,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       const bytes=count*512,image=await this.read(file,lba*sec,bytes,"El Torito boot image");return {catalogLba:catalog,imageLba:lba,sectorCount:count,byteLength:bytes,segment,offset:0,image};
     }
     async powerOn(record){
-      if(this.state==="booting")throw Error("VM is already booting.");this.state="booting";this.log=[];this.output="";this.bootInfo=null;this.isoProgress={phase:"Opening ISO image…",bytesRead:0,totalBytes:0};
+      if(this.state==="booting")throw Error("VM is already booting.");this.hw.bus.unregister("boot-cdrom");this.blockDevice=null;this.disk=null;this.diskStatus=0;this.state="booting";this.log=[];this.output="";this.bootInfo=null;this.isoProgress={phase:"Opening ISO image…",bytesRead:0,totalBytes:0};
       try{if(!record||record.imageFormat!=="iso")throw Error("Select an ISO image first.");this.note("POST: initializing virtual CPU, RAM and devices.");this.hw.reset();this.cpu=this.hw.realModeCpus[0];const file=await this.getFile(record);this.isoProgress={phase:"Scanning ISO volume descriptors…",bytesRead:0,totalBytes:file.size};this.reportProgress(this.isoProgress.phase,0,file.size);this.note("BIOS: scanning ISO volume descriptors.");const boot=await this.findBootImage(file);const physical=this.cpu.physical(boot.segment,boot.offset);this.hw.memory.write(physical,boot.image);this.cpu.reset();Object.assign(this.cpu.registers,{CS:boot.segment,IP:boot.offset,DS:0,ES:0,SS:0,SP:0x7c00,DX:0x00e0,FLAGS:2});this.cpu.state="ready";this.disk=file;this.blockDevice=new VirtualIsoBlockDevice(file,(phase,bytes)=>this.reportProgress(phase,bytes,file.size));this.hw.bus.register({id:"boot-cdrom",type:"block-storage",model:"El Torito ISO CD-ROM",capacityBytes:file.size,blockSize:2048,blockCount:this.blockDevice.blockCount,status:"ready",device:this.blockDevice});this.installDiskServices();this.bootInfo={name:osEntryName(record),fileSize:file.size,catalogLba:boot.catalogLba,imageLba:boot.imageLba,sectorCount:boot.sectorCount,byteLength:boot.byteLength,segment:boot.segment,offset:0,physical};this.state="booted";this.note("POST: complete. Loaded "+boot.byteLength+" bytes at "+boot.segment.toString(16)+":0000.");this.note("BIOS: transferring control to guest boot code.");return this.snapshot();}catch(e){this.state="failed";this.note("BOOT FAILURE: "+(e.message||e));throw e;}
     }
     async run(budget=50000){if(!["booted","paused"].includes(this.state))throw Error("Power on a boot image first.");if(this.state==="running")throw Error("The virtual CPU is already running.");this.state="running";try{const r=await this.cpu.runAsync({maxInstructions:budget});this.state=r.state==="halted"?"halted":"paused";this.note("CPU "+this.state+" after "+r.executed+" instruction(s), CS:IP "+r.cs.toString(16)+":"+r.ip.toString(16)+".");return r;}catch(error){this.state="failed";this.note("CPU FAULT: "+(error?.message||error));throw error;}}
@@ -2799,6 +2799,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     constructor(){this.devices=new Map();}
     register(device){if(!device||typeof device.id!=="string"||!device.id||this.devices.has(device.id))throw new Error("Virtual device requires a unique ID.");this.devices.set(device.id,Object.freeze({...device}));return this.devices.get(device.id);}
     get(id){return this.devices.get(id)||null;}
+    unregister(id){return this.devices.delete(id);}
     list(){return [...this.devices.values()].map(x=>({...x}));}
   }
   class VirtualMachineHardware {

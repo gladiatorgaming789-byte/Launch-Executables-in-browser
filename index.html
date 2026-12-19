@@ -2589,7 +2589,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
         if(isCode&&!readable)throw new Error("Unreadable code segment cannot be loaded into "+name+" (#GP).");
         if(!(isCode&&conforming)&&Math.max(this.cpl,rpl)>dpl)throw new Error("Data segment privilege check failed (#GP).");
       }
-      let effectiveLimit=limit;if(flags&8)effectiveLimit=(limit<<12)|0xfff;
+      let effectiveLimit=limit;if(flags&8)effectiveLimit=((limit<<12)|0xfff)>>>0;
       const default32=!!(flags&4);if(name==="CS"&&default32)throw new Error("32-bit protected-mode code execution is not enabled yet; use a 16-bit code descriptor (#GP).");
       const cache={selector,base,limit:effectiveLimit,present,usable:true,code:isCode,readable,writable,conforming,expandDown:!isCode&&!!(type&4),dpl,default32,granularity:!!(flags&8),realMode:false};
       this.registers[name]=selector;this.segmentCache[name]=cache;

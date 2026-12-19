@@ -2641,7 +2641,20 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
             this._flagsWidth(result,carry,overflow,32);
             if(kind!==7){if(m.address===undefined)this._set32(m.rm,result);else this._write32(m.segment,m.address,result);}
           }
-          else if(wide===0x87){const m=this._modrm(),left=m.address===undefined?this._get32(m.rm):this._read32(m.segment,m.address),right=this._get32(m.reg);if(m.address===undefined)this._set32(m.rm,right);else this._write32(m.segment,m.address,right);this._set32(m.reg,left);}
+          else if(wide===0x01||wide===0x03||wide===0x09||wide===0x0b||wide===0x11||wide===0x13||wide===0x19||wide===0x1b||wide===0x21||wide===0x23||wide===0x29||wide===0x2b||wide===0x31||wide===0x33||wide===0x39||wide===0x3b){
+            const m=this._modrm(),reverse=!!(wide&2),kind=wide&0xf8,a=reverse?this._get32(m.reg):(m.address===undefined?this._get32(m.rm):this._read32(m.segment,m.address)),b=reverse?(m.address===undefined?this._get32(m.rm):this._read32(m.segment,m.address)):this._get32(m.reg),mask=0xffffffff;let v,cf=false,of=false,write=kind!==0x38;
+            if(kind===0||kind===0x10){const ci=kind===0x10&&(this.registers.FLAGS&1)?1:0,n=a+b+ci;v=n>>>0;cf=n>0xffffffff;of=!!(~(a^b)&(a^v)&0x80000000);}
+            else if(kind===0x08)v=(a|b)>>>0;else if(kind===0x20)v=(a&b)>>>0;else if(kind===0x30)v=(a^b)>>>0;
+            else{const ci=kind===0x18&&(this.registers.FLAGS&1)?1:0;v=(a-b-ci)>>>0;cf=a<(b+ci);of=!!((a^b)&(a^v)&0x80000000);}
+            this._flagsWidth(v,cf,of,32);if(write){if(reverse)this._set32(m.reg,v);else if(m.address===undefined)this._set32(m.rm,v);else this._write32(m.segment,m.address,v);}
+          }
+          else if(wide===0x8d){const m=this._modrm();if(m.address===undefined)throw Error("LEA requires a memory operand.");this._set32(m.reg,m.address>>>0);}
+          else if(wide===0xc2){const n=this._fetch16();this.registers.EIP=this._pop32();this.registers.SP=(this.registers.SP+n)&65535;}
+          else if(wide===0xc3)this.registers.EIP=this._pop32();
+          else if(wide===0xe8){const d=(this._fetch16()|(this._fetch16()<<16))|0;this._push32(this.registers.EIP);this.registers.EIP=(this.registers.EIP+d)>>>0;}
+          else if(wide===0xe9){const d=(this._fetch16()|(this._fetch16()<<16))|0;this.registers.EIP=(this.registers.EIP+d)>>>0;}
+          else if(wide===0x0f){const second=this._fetch8();if(second>=0x80&&second<=0x8f){const d=(this._fetch16()|(this._fetch16()<<16))|0;if(this._condition(second&15))this.registers.EIP=(this.registers.EIP+d)>>>0;}else if(second===0x20||second===0x22){const m=this._modrm(),cr=({0:"CR0",2:"CR2",3:"CR3",4:"CR4"})[m.reg];if(!cr||m.address!==undefined)throw Error("Invalid MOV control-register encoding.");if(second===0x20)this._set32(m.rm,this.controlRegisters[cr]>>>0);else{this.controlRegisters[cr]=this._get32(m.rm);if(cr==="CR0")this.protectedMode=!!(this.controlRegisters.CR0&1);}}else throw Error("Unsupported 66 0F opcode 0x"+second.toString(16)+".");}
+                    else if(wide===0x87){const m=this._modrm(),left=m.address===undefined?this._get32(m.rm):this._read32(m.segment,m.address),right=this._get32(m.reg);if(m.address===undefined)this._set32(m.rm,right);else this._write32(m.segment,m.address,right);this._set32(m.reg,left);}
           else if(wide===0x0f){const second=this._fetch8();if(second===0xb6||second===0xbe||second===0xaf){const m=this._modrm(),src=second===0xaf?(m.address===undefined?this._get32(m.rm):this._read32(m.segment,m.address)):m.read8(),value=second===0xb6?src&255:second===0xbe?(src&128?(0xffffff00|(src&255))>>>0:src&255):Math.imul(this._get32(m.reg)|0,src|0)>>>0;this._set32(m.reg,value);if(second===0xaf)this._flagsWidth(value,false,false,32);}
             else if(second===0x01){const m=this._modrm();if(m.address===undefined)throw Error("LGDT/LIDT requires memory.");const limit=this._read16(m.segment,m.address),base=this._read32(m.segment,(m.address+2)&65535);if(m.reg===2)this.gdtr={base,limit};else if(m.reg===3)this.idtr={base,limit};else throw Error("Unsupported 0F 01 group /"+m.reg+".");}
             else if(second===0x22){const m=this._modrm();if(m.address!==undefined)throw Error("MOV to CR requires a register operand.");const cr=["CR0","CR2","CR3","CR4"][m.reg];if(!cr)throw Error("Unsupported control register CR"+m.reg+".");this.controlRegisters[cr]=this._get32(m.rm);if(cr==="CR0")this.protectedMode=!!(this.controlRegisters.CR0&1);}
@@ -2694,7 +2707,9 @@ case 0x04:case 0x0c:case 0x14:case 0x1c:case 0x24:case 0x2c:case 0x34:case 0x3c:
                     case 0x90:break;
           case 0x9c:this._push(this.registers.FLAGS|2);break;
           case 0x9d:this.registers.FLAGS=(this._pop()|2)&0xffff;break;
-          case 0x88:case 0x8a:{const m=this._modrm();if(op===0x88)m.write8(this._get8(m.reg));else this._set8(m.reg,m.read8());break;}
+          case 0x0f:{const second=this._fetch8();if(second>=0x80&&second<=0x8f){const d=this._fetch16();if(this._condition(second&15))this.registers.IP=(this.registers.IP+(d&0x8000?d-0x10000:d))&65535;}else if(second===0x20||second===0x22){const m=this._modrm(),cr=({0:"CR0",2:"CR2",3:"CR3",4:"CR4"})[m.reg];if(!cr||m.address!==undefined)throw Error("Invalid MOV control-register encoding.");if(second===0x20)this._set16(m.rm,this.controlRegisters[cr]&65535);else{this.controlRegisters[cr]=this._get16(m.rm);if(cr==="CR0")this.protectedMode=!!(this.controlRegisters.CR0&1);}}else throw Error("Unsupported 0F opcode 0x"+second.toString(16)+".");break;}
+          case 0xc2:{const n=this._fetch16();this.registers.IP=this._pop();this.registers.SP=(this.registers.SP+n)&65535;break;}
+                    case 0x88:case 0x8a:{const m=this._modrm();if(op===0x88)m.write8(this._get8(m.reg));else this._set8(m.reg,m.read8());break;}
           case 0x80:case 0x81:case 0x83:{
             const m=this._modrm(),kind=m.reg,width=op===0x80?8:16,mask=width===8?255:65535,sign=width===8?128:32768;
             const left=width===8?m.read8():m.read(),rawImmediate=op===0x80?this._fetch8():op===0x81?this._fetch16():this._signed8(),right=rawImmediate&mask;

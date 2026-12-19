@@ -2565,6 +2565,40 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     _pop(){const v=this._read16(this.registers.SS,this.registers.SP);this.registers.SP=(this.registers.SP+2)&0xffff;return v;}
     _flagsWidth(result,carry=null,overflow=null,width=16){const mask=width===32?0xffffffff:width===8?0xff:0xffff,sign=width===32?0x80000000:width===8?0x80:0x8000,r=result&mask;let f=this.registers.FLAGS&~(1|4|64|128|2048);if(carry!==null&&carry)f|=1;if(r===0)f|=64;if(r&sign)f|=128;let x=r&255;x^=x>>>4;x&=15;if(((0x6996>>>x)&1)===0)f|=4;if(overflow)f|=2048;this.registers.FLAGS=(f|2)&0xffff;}
     _flags(result,carry=null,overflow=null){const r=result&0xffff;let f=this.registers.FLAGS&~(1|4|64|128|2048);if(carry!==null&&carry)f|=1;if(r===0)f|=64;if(r&0x8000)f|=128;let x=r&255;x^=x>>>4;x&=15;if(((0x6996>>>x)&1)===0)f|=4;if(overflow)f|=2048;this.registers.FLAGS=(f|2)&0xffff;}
+    _shiftGroup(value,width,group,count){
+      const mask=width===32?0xffffffff:width===16?0xffff:0xff,sign=width===32?0x80000000:1<<(width-1);
+      let v=value&mask,n=count&31;if(!n)return v;
+      const rotate=group<=3;
+      if(group===0||group===1)n%=width;
+      else if(group===2||group===3)n%=width+1;
+      if(!n)return v;
+      let cf=!!(this.registers.FLAGS&VirtualRealModeCPU.FLAGS.CF),of=null;
+      const bit=(v>>> (width-1))&1;
+      for(let i=0;i<n;i++){
+        if(group===0){const top=(v>>>(width-1))&1;v=((v<<1)|top)&mask;cf=!!top;}
+        else if(group===1){const low=v&1;v=(v>>>1)|(low<<(width-1));cf=!!low;}
+        else if(group===2){const top=(v>>>(width-1))&1;v=((v<<1)|(cf?1:0))&mask;cf=!!top;}
+        else if(group===3){const low=v&1;v=(v>>>1)|((cf?1:0)<<(width-1));cf=!!low;}
+        else if(group===4||group===6){cf=!!((v>>>(width-1))&1);v=(v<<1)&mask;}
+        else if(group===5){cf=!!(v&1);v>>>=1;}
+        else {cf=!!(v&1);v=(v>>>1)|(v&sign);}
+      }
+      if(n===1){
+        if(group===0||group===2)of=!!(((v&sign)!==0)!==cf);
+        else if(group===1)of=!!((((v&sign)!==0)!==((v&(sign>>>1))!==0)));
+        else if(group===3)of=!!((((v&sign)!==0)!==((v&(sign>>>1))!==0)));
+        else if(group===4||group===6)of=!!((((v&sign)!==0)!==cf));
+        else if(group===5)of=!!(value&sign);
+        else of=false;
+      }
+      if(rotate){
+        let flags=this.registers.FLAGS;
+        flags=(flags&~VirtualRealModeCPU.FLAGS.CF)|(cf?VirtualRealModeCPU.FLAGS.CF:0);
+        if(of!==null)flags=(flags&~VirtualRealModeCPU.FLAGS.OF)|(of?VirtualRealModeCPU.FLAGS.OF:0);
+        this.registers.FLAGS=(flags|2)&0xffff;
+      }else this._flagsWidth(v,cf,of,width);
+      return v>>>0;
+    }
     _condition(c){const f=this.registers.FLAGS,cf=!!(f&1),zf=!!(f&64),sf=!!(f&128),of=!!(f&2048),pf=!!(f&4);return [of,!of,cf,!cf,zf,!zf,cf||zf,!cf&&!zf,sf,!sf,pf,!pf,sf!==of,sf===of,zf||(sf!==of),!zf&&(sf===of)][c&15];}
     _modrm(){const b=this._fetch8(),mod=b>>>6,reg=(b>>>3)&7,rm=b&7;if(mod===3)return {reg,rm,read:()=>this._get16(rm),write:v=>this._set16(rm,v),read8:()=>this._get8(rm),write8:v=>this._set8(rm,v)};
       const combos=[[this.registers.BX+this.registers.SI,"DS"],[this.registers.BX+this.registers.DI,"DS"],[this.registers.BP+this.registers.SI,"SS"],[this.registers.BP+this.registers.DI,"SS"],[this.registers.SI,"DS"],[this.registers.DI,"DS"],[this.registers.BP,"SS"],[this.registers.BX,"DS"]];
@@ -2587,6 +2621,13 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
           else if(wide===0x61){for(const n of [7,6,5])this._set32(n,this._pop32());this._pop32();for(const n of [3,2,1,0])this._set32(n,this._pop32());}
           else if(wide===0x89||wide===0x8b){const m=this._modrm();if(wide===0x89){if(m.address===undefined)this._set32(m.rm,this._get32(m.reg));else this._write32(m.segment,m.address,this._get32(m.reg));}else{const v=m.address===undefined?this._get32(m.rm):this._read32(m.segment,m.address);this._set32(m.reg,v);}}
           else if(wide===0x05||wide===0x2d||wide===0x3d){const a=this._get32(0),b=(this._fetch16()|(this._fetch16()<<16))>>>0,v=wide===0x05?(a+b)>>>0:(a-b)>>>0;if(wide!==0x3d)this._set32(0,v);this._flagsWidth(v,wide===0x05?a+b>0xffffffff:a<b,wide===0x05?!!(~(a^b)&(a^v)&0x80000000):!!((a^b)&(a^v)&0x80000000),32);}
+          else if([0xc0,0xc1,0xd0,0xd1,0xd2,0xd3].includes(wide)){
+            const byte=[0xc0,0xd0,0xd2].includes(wide),m=this._modrm(),count=wide===0xc0||wide===0xc1?this._fetch8():wide===0xd0||wide===0xd1?1:this.registers.CX&255;
+            if(m.reg===6){} // SAL is the architectural alias of SHL.
+            const width=byte?8:32,original=byte?m.read8():(m.address===undefined?this._get32(m.rm):this._read32(m.segment,m.address));
+            const result=this._shiftGroup(original,width,m.reg,count);
+            if(byte)m.write8(result);else if(m.address===undefined)this._set32(m.rm,result);else this._write32(m.segment,m.address,result);
+          }
           else if(wide===0x90){}
           else if([0xa4,0xa5,0xaa,0xab,0xac,0xad,0xa6,0xa7,0xae,0xaf].includes(wide)){
             const isDword=[0xa5,0xab,0xad,0xa7,0xaf].includes(wide),size=isDword?4:1,rep=repeatPrefix!==0;
@@ -2627,6 +2668,12 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
             else {result=left^right;}
             this._flagsWidth(result,carry,overflow,8);
             if(kind!=="cmp"){if(toRm)m.write8(result);else this._set8(m.reg,result);}
+            break;
+          }
+          case 0xc0:case 0xc1:case 0xd0:case 0xd1:case 0xd2:case 0xd3:{
+            const byte=op===0xc0||op===0xd0||op===0xd2,m=this._modrm(),count=op===0xc0||op===0xc1?this._fetch8():op===0xd0||op===0xd1?1:this.registers.CX&255;
+            const width=byte?8:16,original=byte?m.read8():m.read(),result=this._shiftGroup(original,width,m.reg,count);
+            if(byte)m.write8(result);else m.write(result);
             break;
           }
           case 0x89:case 0x8b:{const m=this._modrm();if(op===0x89)m.write(this._get16(m.reg));else this._set16(m.reg,m.read());break;}

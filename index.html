@@ -338,15 +338,18 @@ body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sa
 @media(max-width:760px){.bios-actions label{flex:1 1 100%;min-height:40px}}
 
 
-/* Desktop window interaction polish: subtle beveled edges and native resize grips. */
-.window:not(.maximized){border-radius:4px;box-shadow:0 18px 60px #000b, inset 0 1px 0 #ffffff18;border-color:#666}
-.window:not(.maximized) .titlebar{border-radius:3px 3px 0 0}
-.window-resize-handle{position:absolute;z-index:12;display:block;touch-action:none;user-select:none}
-.window-resize-handle.resize-n,.window-resize-handle.resize-s{left:9px;right:9px;height:7px;cursor:ns-resize}
+/* Classic raised-frame bevel and generous, reliable resize hit targets. */
+.window:not(.maximized){
+  min-width:220px;min-height:180px;border:2px outset #c9cbd2;border-radius:0;
+  box-shadow:0 18px 60px #000b,inset 1px 1px 0 #fff,inset -1px -1px 0 #555b68;
+}
+.window:not(.maximized) .titlebar{border-radius:0}
+.window-resize-handle{position:absolute;z-index:50;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
+.window-resize-handle.resize-n,.window-resize-handle.resize-s{left:10px;right:10px;height:10px;cursor:ns-resize}
 .window-resize-handle.resize-n{top:0}.window-resize-handle.resize-s{bottom:0}
-.window-resize-handle.resize-e,.window-resize-handle.resize-w{top:9px;bottom:9px;width:7px;cursor:ew-resize}
+.window-resize-handle.resize-e,.window-resize-handle.resize-w{top:10px;bottom:10px;width:10px;cursor:ew-resize}
 .window-resize-handle.resize-e{right:0}.window-resize-handle.resize-w{left:0}
-.window-resize-handle.resize-ne,.window-resize-handle.resize-nw,.window-resize-handle.resize-se,.window-resize-handle.resize-sw{width:12px;height:12px}
+.window-resize-handle.resize-ne,.window-resize-handle.resize-nw,.window-resize-handle.resize-se,.window-resize-handle.resize-sw{width:18px;height:18px;z-index:51}
 .window-resize-handle.resize-ne{right:0;top:0;cursor:nesw-resize}
 .window-resize-handle.resize-nw{left:0;top:0;cursor:nwse-resize}
 .window-resize-handle.resize-se{right:0;bottom:0;cursor:nwse-resize}
@@ -2157,68 +2160,83 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     w.addEventListener("pointerdown",()=>activateWindow(w));
     w.querySelector("#minimizeWindow").onclick=()=>hideWindow(w);
     w.querySelector("#closeWindow").onclick=()=>hideWindow(w,true);
-    w.querySelector("#maximizeWindow").onclick=()=>{activateWindow(w);const on=w.classList.toggle("maximized");w.querySelector("#maximizeWindow").innerHTML=on?"&#10064;":"&#9744;";w.querySelector("#maximizeWindow").setAttribute("aria-label",on?"Restore":"Maximize");};
+    w.querySelector("#maximizeWindow").onclick=()=>{
+      activateWindow(w);
+      const on=w.classList.toggle("maximized");
+      w.querySelector("#maximizeWindow").innerHTML=on?"&#10064;":"&#9744;";
+      w.querySelector("#maximizeWindow").setAttribute("aria-label",on?"Restore":"Maximize");
+      if(on){w.style.left="";w.style.top="";w.style.width="";w.style.height="";w.style.transform="";}
+      else{w.style.left="calc(50% - 390px)";w.style.top="calc(50% - 270px)";w.style.transform="none";}
+    };
     const bar=w.querySelector("#titlebar");
     bar.addEventListener("dblclick",e=>{if(!e.target.closest("button"))w.querySelector("#maximizeWindow").click();});
-    let drag=null;
-    bar.addEventListener("pointerdown",e=>{
-      if(e.pointerType==="touch"||e.target.closest("button,.window-resize-handle")||w.classList.contains("maximized")||matchMedia("(max-width:700px)").matches)return;
-      activateWindow(w);
-      const r=w.getBoundingClientRect();
-      drag={pointerId:e.pointerId,x:e.clientX,y:e.clientY,left:r.left,top:r.top};
-      try{bar.setPointerCapture(e.pointerId);}catch(_){}
-    });
-    bar.addEventListener("pointermove",e=>{
-      if(!drag||drag.pointerId!==e.pointerId)return;
-      const maxLeft=Math.max(8,innerWidth-Math.min(w.offsetWidth,innerWidth-16)-8);
-      const maxTop=Math.max(8,innerHeight-Math.min(bar.offsetHeight,innerHeight-8));
-      const x=Math.max(8,Math.min(maxLeft,drag.left+e.clientX-drag.x));
-      const y=Math.max(8,Math.min(maxTop,drag.top+e.clientY-drag.y));
-      w.style.left=x+"px";w.style.top=y+"px";w.style.transform="none";
-    });
-    const endDrag=e=>{if(drag&&(!e||drag.pointerId===e.pointerId))drag=null;};
-    bar.addEventListener("pointerup",endDrag);bar.addEventListener("pointercancel",endDrag);bar.addEventListener("lostpointercapture",endDrag);
 
-    // Add resize grips once per window. Pointer capture keeps resizing reliable
-    // even when the pointer moves quickly outside the narrow grip.
+    // Track one pointer interaction per window and capture it on the window
+    // itself. Capturing on the titlebar/grip can fail when nested content or
+    // browser chrome changes the event target during a fast drag.
+    let interaction=null;
+    const canMove=e=>e.pointerType!=="touch"&&!e.target.closest("button,.window-resize-handle")&&
+      !w.classList.contains("maximized")&&!matchMedia("(max-width:700px)").matches;
+    bar.addEventListener("pointerdown",e=>{
+      if(!canMove(e))return;
+      e.preventDefault();activateWindow(w);
+      const r=w.getBoundingClientRect();
+      interaction={kind:"move",id:e.pointerId,x:e.clientX,y:e.clientY,left:r.left,top:r.top};
+      try{w.setPointerCapture(e.pointerId);}catch(_){}
+    });
+    w.addEventListener("pointermove",e=>{
+      const d=interaction;if(!d||d.id!==e.pointerId)return;
+      if(d.kind==="move"){
+        const maxLeft=Math.max(8,innerWidth-w.offsetWidth-8);
+        const maxTop=Math.max(8,innerHeight-Math.min(bar.offsetHeight,innerHeight-8));
+        const left=Math.max(8,Math.min(maxLeft,d.left+e.clientX-d.x));
+        const top=Math.max(8,Math.min(maxTop,d.top+e.clientY-d.y));
+        w.style.left=left+"px";w.style.top=top+"px";w.style.transform="none";
+        return;
+      }
+      const dx=e.clientX-d.startX,dy=e.clientY-d.startY,dir=d.direction;
+      const minW=Math.min(320,Math.max(180,innerWidth-16));
+      const minH=Math.min(220,Math.max(140,innerHeight-16));
+      let left=d.left,top=d.top,width=d.width,height=d.height;
+      if(dir.includes("e"))width=d.width+dx;
+      if(dir.includes("s"))height=d.height+dy;
+      if(dir.includes("w")){width=d.width-dx;left=d.left+dx;}
+      if(dir.includes("n")){height=d.height-dy;top=d.top+dy;}
+      const maxW=Math.max(1,dir.includes("w")?d.left+d.width-8:innerWidth-8-Math.max(8,left));
+      const maxH=Math.max(1,dir.includes("n")?d.top+d.height-8:innerHeight-8-Math.max(8,top));
+      width=Math.max(Math.min(minW,maxW),Math.min(width,maxW));
+      height=Math.max(Math.min(minH,maxH),Math.min(height,maxH));
+      if(dir.includes("w"))left=d.left+d.width-width;
+      if(dir.includes("n"))top=d.top+d.height-height;
+      left=Math.max(8,Math.min(left,innerWidth-width-8));
+      top=Math.max(8,Math.min(top,innerHeight-height-8));
+      w.style.left=left+"px";w.style.top=top+"px";
+      w.style.width=width+"px";w.style.height=height+"px";w.style.transform="none";
+    });
+    const endInteraction=e=>{
+      if(!interaction||e&&interaction.id!==e.pointerId)return;
+      const id=interaction.id;interaction=null;
+      try{if(w.hasPointerCapture(id))w.releasePointerCapture(id);}catch(_){}
+    };
+    w.addEventListener("pointerup",endInteraction);
+    w.addEventListener("pointercancel",endInteraction);
+    w.addEventListener("lostpointercapture",e=>{if(interaction&&interaction.id===e.pointerId)interaction=null;});
+
     if(!w.dataset.resizeReady){
       w.dataset.resizeReady="true";
       ["n","e","s","w","ne","nw","se","sw"].forEach(direction=>{
         const grip=document.createElement("div");
         grip.className="window-resize-handle resize-"+direction;
-        grip.dataset.direction=direction;
-        grip.setAttribute("aria-hidden","true");
+        grip.dataset.direction=direction;grip.setAttribute("aria-hidden","true");
         w.appendChild(grip);
-        let resizing=null;
         grip.addEventListener("pointerdown",e=>{
           if(e.pointerType==="touch"||w.classList.contains("maximized")||matchMedia("(max-width:700px)").matches)return;
           e.preventDefault();e.stopPropagation();activateWindow(w);
           const r=w.getBoundingClientRect();
-          resizing={id:e.pointerId,direction,startX:e.clientX,startY:e.clientY,left:r.left,top:r.top,width:r.width,height:r.height};
-          try{grip.setPointerCapture(e.pointerId);}catch(_){}
+          interaction={kind:"resize",id:e.pointerId,direction,startX:e.clientX,startY:e.clientY,
+            left:r.left,top:r.top,width:r.width,height:r.height};
+          try{w.setPointerCapture(e.pointerId);}catch(_){}
         });
-        grip.addEventListener("pointermove",e=>{
-          if(!resizing||resizing.id!==e.pointerId)return;
-          const d=resizing,dx=e.clientX-d.startX,dy=e.clientY-d.startY;
-          const minW=Math.min(320,Math.max(180,innerWidth-16));
-          const minH=Math.min(220,Math.max(140,innerHeight-16));
-          let left=d.left,top=d.top,width=d.width,height=d.height;
-          if(d.direction.includes("e"))width=d.width+dx;
-          if(d.direction.includes("s"))height=d.height+dy;
-          if(d.direction.includes("w")){width=d.width-dx;left=d.left+dx;}
-          if(d.direction.includes("n")){height=d.height-dy;top=d.top+dy;}
-          const maxW=Math.max(1,d.direction.includes("w")?d.left+d.width-8:innerWidth-8-Math.max(8,left));
-          const maxH=Math.max(1,d.direction.includes("n")?d.top+d.height-8:innerHeight-8-Math.max(8,top));
-          width=Math.max(Math.min(minW,maxW),Math.min(width,maxW));
-          height=Math.max(Math.min(minH,maxH),Math.min(height,maxH));
-          if(d.direction.includes("w"))left=d.left+d.width-width;
-          if(d.direction.includes("n"))top=d.top+d.height-height;
-          left=Math.max(8,Math.min(left,innerWidth-width-8));
-          top=Math.max(8,Math.min(top,innerHeight-height-8));
-          w.style.left=left+"px";w.style.top=top+"px";w.style.width=width+"px";w.style.height=height+"px";w.style.transform="none";
-        });
-        const endResize=e=>{if(resizing&&(!e||resizing.id===e.pointerId))resizing=null;};
-        grip.addEventListener("pointerup",endResize);grip.addEventListener("pointercancel",endResize);grip.addEventListener("lostpointercapture",endResize);
       });
     }
   }

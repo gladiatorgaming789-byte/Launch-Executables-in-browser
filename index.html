@@ -2728,7 +2728,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       return {reg,rm,address:off>>>0,segment:seg,read:()=>this._read16(seg,off),write:v=>this._write16(seg,off,v),read8:()=>this._read8(seg,off),write8:v=>this._write8(seg,off,v)};
     }
     registerInterrupt(vector,handler){if(!Number.isInteger(vector)||vector<0||vector>255||typeof handler!=="function")throw new TypeError("Invalid real-mode interrupt handler.");this.interruptHandlers.set(vector,handler);}
-    _interrupt(vector){if(this.pendingInterrupt)throw new Error("An asynchronous BIOS interrupt is still pending.");const handler=this.interruptHandlers.get(vector);this._push(this.registers.FLAGS);this._push(this.registers.CS);this._push(this.registers.IP);this.registers.FLAGS&=~(VirtualRealModeCPU.FLAGS.IF|VirtualRealModeCPU.FLAGS.TF);if(this.protectedMode)throw new Error("Protected-mode interrupt delivery requires IDT gate support (#GP).");if(handler){const result=handler(this);if(result&&typeof result.then==="function")this.pendingInterrupt=Promise.resolve(result).finally(()=>{this.pendingInterrupt=null;});return;}const at=vector*4;this.registers.IP=this.memory.read(at,2)[0]|(this.memory.read(at+1,1)[0]<<8);this.registers.CS=this.memory.read(at+2,2)[0]|(this.memory.read(at+3,1)[0]<<8);}
+    _interrupt(vector){if(this.pendingInterrupt)throw new Error("An asynchronous BIOS interrupt is still pending.");if(this.protectedMode)throw new Error("Protected-mode interrupt delivery requires IDT gate support (#GP).");const handler=this.interruptHandlers.get(vector);this._push(this.registers.FLAGS);this._push(this.registers.CS);this._push(this.registers.IP);this.registers.FLAGS&=~(VirtualRealModeCPU.FLAGS.IF|VirtualRealModeCPU.FLAGS.TF);if(handler){const result=handler(this);if(result&&typeof result.then==="function")this.pendingInterrupt=Promise.resolve(result).finally(()=>{this.pendingInterrupt=null;});return;}const at=vector*4;this.registers.IP=this.memory.read(at,2)[0]|(this.memory.read(at+1,1)[0]<<8);this.registers.CS=this.memory.read(at+2,2)[0]|(this.memory.read(at+3,1)[0]<<8);}
     step(){
       if(this.state==="halted")return {halted:true};if(this.state==="faulted")throw new Error("Real-mode CPU is faulted; reset it before execution.");
       this.state="running";const startCS=this.registers.CS,startIP=this.registers.IP;
@@ -2831,7 +2831,7 @@ case 0x06:this._push(this.registers.ES);break;
           case 0x1f:this._loadSegment(this._pop(),"DS");break;
           case 0x86:{const m=this._modrm(),v=m.read8(),r=this._get8(m.reg);m.write8(r);this._set8(m.reg,v);break;}
           case 0x8f:{const m=this._modrm();if(m.reg!==0)throw Error("Invalid POP r/m group.");m.write(this._pop());break;}
-          case 0x9a:{const off=this._fetch16(),seg=this._fetch16();this._push(this.registers.CS);this._push(this.registers.IP);this.registers.CS=seg;this.registers.IP=off;break;}
+          case 0x9a:{const off=this._fetch16(),seg=this._fetch16(),returnCS=this.registers.CS,returnIP=this.registers.IP;this._loadSegment(seg,"CS");this._push(returnCS);this._push(returnIP);this.registers.IP=off;break;}
           case 0x9e:{const ah=this._get8(4);this.registers.FLAGS=(this.registers.FLAGS&~(1|4|128|64|2048))|(ah&0xd5)|2;break;}
           case 0x9f:{const f=this.registers.FLAGS;this._set8(4,(f&1)|((f&4)<<2)|((f&16)<<1)|((f&64)>>1)|((f&128)>>1)|((f&2048)>>8));break;}
           case 0x98:this.registers.AX=(this._get8(0)&128)?(0xff00|this._get8(0)):this._get8(0);break;
@@ -2910,7 +2910,7 @@ case 0x06:this._push(this.registers.ES);break;
           case 0xeb:this.registers.IP=(this.registers.IP+this._signed8())&0xffff;break;
           case 0xea:{const off=this._fetch16(),seg=this._fetch16();this._loadSegment(seg,"CS");this.registers.IP=off;break;}
           case 0xc3:this.registers.IP=this._pop();break;
-          case 0xcb:this.registers.IP=this._pop();this.registers.CS=this._pop();break;
+          case 0xcb:{const off=this._read16("SS",this.registers.SP),selector=this._read16("SS",(this.registers.SP+2)&0xffff);this._loadSegment(selector,"CS");this.registers.SP=(this.registers.SP+4)&0xffff;this.registers.IP=off;break;}
           case 0xcf:this.registers.IP=this._pop();this.registers.CS=this._pop();this.registers.FLAGS=(this._pop()|2)&0xffff;break;
           case 0xcd:{const vector=this._fetch8();this.lastInterruptVector=vector;this.recentInterrupts.push({cs:startCS,ip:startIP,vector});if(this.recentInterrupts.length>32)this.recentInterrupts.shift();this._interrupt(vector);break;}
           case 0xcc:this._interrupt(3);break;

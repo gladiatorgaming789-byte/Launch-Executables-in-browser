@@ -2626,6 +2626,36 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       return v>>>0;
     }
     _condition(c){const f=this.registers.FLAGS,cf=!!(f&1),zf=!!(f&64),sf=!!(f&128),of=!!(f&2048),pf=!!(f&4);return [of,!of,cf,!cf,zf,!zf,cf||zf,!cf&&!zf,sf,!sf,pf,!pf,sf!==of,sf===of,zf||(sf!==of),!zf&&(sf===of)][c&15];}
+    _executeString(op,size,repeatPrefix=0,repeat=false){
+      const valid=[0xa4,0xa5,0xa6,0xa7,0xaa,0xab,0xac,0xad,0xae,0xaf];
+      if(!valid.includes(op)||![1,2,4].includes(size))throw new Error("Invalid string instruction parameters.");
+      const compare=[0xa6,0xa7,0xae,0xaf].includes(op);
+      if(repeatPrefix===0xf2&&!compare)throw new Error("REPNE is only valid for CMPS/SCAS.");
+      const address32=!!this.addressSizeOverride;
+      let count=repeat?(address32?this.registers.ECX:this.registers.CX):1,iterations=0;
+      const mask=size===4?0xffffffff:size===2?0xffff:0xff,sign=size===4?0x80000000:size===2?0x8000:0x80;
+      while(count>0){
+        const si=address32?this.registers.ESI:this.registers.SI,di=address32?this.registers.EDI:this.registers.DI;
+        const sourceSegment=this.segmentOverride||this.registers.DS;
+        const read=(seg,off)=>size===4?this._read32(seg,off):size===2?this._read16(seg,off):this._read8(seg,off);
+        const write=(seg,off,value)=>size===4?this._write32(seg,off,value):size===2?this._write16(seg,off,value):this._write8(seg,off,value);
+        const accumulator=()=>size===4?this._get32(0):size===2?this.registers.AX:this._get8(0);
+        const setAccumulator=value=>{if(size===4)this._set32(0,value);else if(size===2)this.registers.AX=value&0xffff;else this._set8(0,value);};
+        const delta=(this.registers.FLAGS&VirtualRealModeCPU.FLAGS.DF)?-size:size;
+        if(op===0xa4||op===0xa5){write(this.registers.ES,di,read(sourceSegment,si));}
+        else if(op===0xaa||op===0xab){write(this.registers.ES,di,accumulator());}
+        else if(op===0xac||op===0xad){setAccumulator(read(sourceSegment,si));}
+        else if(op===0xa6||op===0xa7){const left=read(sourceSegment,si),right=read(this.registers.ES,di),result=(left-right)&mask;this._flagsWidth(result,left<right,!!((left^right)&(left^result)&sign),size*8);}
+        else {const left=accumulator(),right=read(this.registers.ES,di),result=(left-right)&mask;this._flagsWidth(result,left<right,!!((left^right)&(left^result)&sign),size*8);}
+        const updateIndex=(name,value)=>{if(address32)this.registers[name==="SI"?"ESI":"EDI"]=value>>>0;else this.registers[name]=(value&0xffff);};
+        if([0xa4,0xa5,0xa6,0xa7,0xac,0xad].includes(op))updateIndex("SI",si+delta);
+        if([0xa4,0xa5,0xa6,0xa7,0xaa,0xab,0xae,0xaf].includes(op))updateIndex("DI",di+delta);
+        count--;
+        if(repeat){if(address32)this.registers.ECX=count>>>0;else this.registers.CX=count&0xffff;}
+        if(compare&&repeat&&((repeatPrefix===0xf3&&!(this.registers.FLAGS&VirtualRealModeCPU.FLAGS.ZF))||(repeatPrefix===0xf2&&(this.registers.FLAGS&VirtualRealModeCPU.FLAGS.ZF))))break;
+        if(++iterations>1000000)throw new Error("REP string instruction exceeded the 1,000,000-iteration safety limit.");
+      }
+    }
     _modrm(){
       const b=this._fetch8(),mod=b>>>6,reg=(b>>>3)&7,rm=b&7;
       if(mod===3)return {reg,rm,read:()=>this._get16(rm),write:v=>this._set16(rm,v),read8:()=>this._get8(rm),write8:v=>this._set8(rm,v)};
@@ -2735,20 +2765,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
           else if(wide===0x9c)this._push32(this.registers.FLAGS|2);
           else if(wide===0x9d)this.registers.FLAGS=(this._pop32()|2)&0xffff;
           else if([0xa4,0xa5,0xaa,0xab,0xac,0xad,0xa6,0xa7,0xae,0xaf].includes(wide)){
-            const isDword=[0xa5,0xab,0xad,0xa7,0xaf].includes(wide),size=isDword?4:1,rep=repeatPrefix!==0;
-            if(repeatPrefix===0xf2&&![0xa6,0xa7,0xae,0xaf].includes(wide))throw new Error("REPNE prefix is only supported for string comparison/scan instructions.");
-            let count=rep?this.registers.CX:1,iterations=0;
-            while(count>0){
-              const si=this.registers.SI,di=this.registers.DI,srcSeg=this.registers.DS,delta=(this.registers.FLAGS&VirtualRealModeCPU.FLAGS.DF)?-size:size;
-              if(wide===0xa4||wide===0xa5){const value=isDword?this._read32(srcSeg,si):this._read8(srcSeg,si);if(isDword)this._write32(this.registers.ES,di,value);else this._write8(this.registers.ES,di,value);this.registers.SI=(si+delta)&0xffff;this.registers.DI=(di+delta)&0xffff;}
-              else if(wide===0xaa||wide===0xab){const value=isDword?this._get32(0):this._get8(0);if(isDword)this._write32(this.registers.ES,di,value);else this._write8(this.registers.ES,di,value);this.registers.DI=(di+delta)&0xffff;}
-              else if(wide===0xac||wide===0xad){const value=isDword?this._read32(srcSeg,si):this._read8(srcSeg,si);if(isDword)this._set32(0,value);else this._set8(0,value);this.registers.SI=(si+delta)&0xffff;}
-              else if(wide===0xa6||wide===0xa7){const left=isDword?this._read32(srcSeg,si):this._read8(srcSeg,si),right=isDword?this._read32(this.registers.ES,di):this._read8(this.registers.ES,di),result=isDword?(left-right)>>>0:(left-right)&255;this._flagsWidth(result,isDword?left<right:left<right,isDword?!!((left^right)&(left^result)&0x80000000):!!((left^right)&(left^result)&0x80),isDword?32:8);this.registers.SI=(si+delta)&0xffff;this.registers.DI=(di+delta)&0xffff;}
-              else {const value=isDword?this._get32(0):this._get8(0),right=isDword?this._read32(this.registers.ES,di):this._read8(this.registers.ES,di),result=isDword?(value-right)>>>0:(value-right)&255;this._flagsWidth(result,value<right,isDword?!!((value^right)&(value^result)&0x80000000):!!((value^right)&(value^result)&0x80),isDword?32:8);this.registers.DI=(di+delta)&0xffff;}
-              count--;iterations++;if(rep)this.registers.CX=count&0xffff;
-              if((wide===0xa6||wide===0xa7||wide===0xae||wide===0xaf)&&rep&&((repeatPrefix===0xf3&&!(this.registers.FLAGS&VirtualRealModeCPU.FLAGS.ZF))||(repeatPrefix===0xf2&&(this.registers.FLAGS&VirtualRealModeCPU.FLAGS.ZF))))break;
-              if(iterations>0xffff)throw new Error("REP string instruction exceeded the 16-bit iteration limit.");
-            }
+            this._executeString(wide,[0xa5,0xab,0xad,0xa7,0xaf].includes(wide)?4:1,repeatPrefix,repeatPrefix!==0);
           }
           else throw new Error("Unsupported 32-bit operand-size instruction 0x"+wide.toString(16).padStart(2,"0")+".");
         }
@@ -2792,8 +2809,8 @@ case 0x06:this._push(this.registers.ES);break;
                     case 0x90:break;
           case 0x9c:this._push(this.registers.FLAGS|2);break;
           case 0x9d:this.registers.FLAGS=(this._pop()|2)&0xffff;break;
-          case 0xf2:case 0xf3:{const prefix=op,next=this._fetch8();if(![0xa4,0xa5,0xa6,0xa7,0xaa,0xab,0xac,0xad,0xae,0xaf].includes(next))throw Error("REP prefix on unsupported string instruction.");let count=this.registers.CX,iterations=0;while(count){const word=[0xa5,0xa7,0xab,0xad,0xaf].includes(next),size=word?2:1,delta=(this.registers.FLAGS&VirtualRealModeCPU.FLAGS.DF)?-size:size,seg=this.segmentOverride||"DS";if(next===0xa4||next===0xa5){const v=word?this._read16(seg,this.registers.SI):this._read8(seg,this.registers.SI);if(word)this._write16(this.registers.ES,this.registers.DI,v);else this._write8(this.registers.ES,this.registers.DI,v);this.registers.SI=(this.registers.SI+delta)&65535;this.registers.DI=(this.registers.DI+delta)&65535;}else if(next===0xaa||next===0xab){const v=word?this.registers.AX:this._get8(0);if(word)this._write16(this.registers.ES,this.registers.DI,v);else this._write8(this.registers.ES,this.registers.DI,v);this.registers.DI=(this.registers.DI+delta)&65535;}else if(next===0xa6||next===0xa7){const a=word?this._read16(seg,this.registers.SI):this._read8(seg,this.registers.SI),b=word?this._read16(this.registers.ES,this.registers.DI):this._read8(this.registers.ES,this.registers.DI),v=(a-b)&(word?65535:255);this._flagsWidth(v,a<b,!!((a^b)&(a^v)&(word?32768:128)),word?16:8);this.registers.SI=(this.registers.SI+delta)&65535;this.registers.DI=(this.registers.DI+delta)&65535;}else if(next===0xac||next===0xad){const v=word?this._read16(seg,this.registers.SI):this._read8(seg,this.registers.SI);if(word)this.registers.AX=v;else this._set8(0,v);this.registers.SI=(this.registers.SI+delta)&65535;}else{const a=word?this.registers.AX:this._get8(0),b=word?this._read16(this.registers.ES,this.registers.DI):this._read8(this.registers.ES,this.registers.DI),v=(a-b)&(word?65535:255);this._flagsWidth(v,a<b,!!((a^b)&(a^v)&(word?32768:128)),word?16:8);this.registers.DI=(this.registers.DI+delta)&65535;}count--;this.registers.CX=count;if((next===0xa6||next===0xa7||next===0xae||next===0xaf)&&((prefix===0xf3&&!(this.registers.FLAGS&64))||(prefix===0xf2&&(this.registers.FLAGS&64))))break;if(++iterations>65535)throw Error("REP string instruction exceeded 65535 iterations.");}break;}
-          case 0x0f:{const second=this._fetch8();if(second>=0x80&&second<=0x8f){const d=this._fetch16();if(this._condition(second&15))this.registers.IP=(this.registers.IP+(d&0x8000?d-0x10000:d))&65535;}else if(second===0x20||second===0x22){const m=this._modrm(),cr=({0:"CR0",2:"CR2",3:"CR3",4:"CR4"})[m.reg];if(!cr||m.address!==undefined)throw Error("Invalid MOV control-register encoding.");if(second===0x20)this._set16(m.rm,this.controlRegisters[cr]&65535);else{this.controlRegisters[cr]=this._get16(m.rm);if(cr==="CR0")this.protectedMode=!!(this.controlRegisters.CR0&1);}}else throw Error("Unsupported 0F opcode 0x"+second.toString(16)+".");break;}
+          case 0xf2:case 0xf3:{const prefix=op,next=this._fetch8(),word=[0xa5,0xa7,0xab,0xad,0xaf].includes(next);this._executeString(next,word?2:1,prefix,true);break;}
+                    case 0x0f:{const second=this._fetch8();if(second>=0x80&&second<=0x8f){const d=this._fetch16();if(this._condition(second&15))this.registers.IP=(this.registers.IP+(d&0x8000?d-0x10000:d))&65535;}else if(second===0x20||second===0x22){const m=this._modrm(),cr=({0:"CR0",2:"CR2",3:"CR3",4:"CR4"})[m.reg];if(!cr||m.address!==undefined)throw Error("Invalid MOV control-register encoding.");if(second===0x20)this._set16(m.rm,this.controlRegisters[cr]&65535);else{this.controlRegisters[cr]=this._get16(m.rm);if(cr==="CR0")this.protectedMode=!!(this.controlRegisters.CR0&1);}}else throw Error("Unsupported 0F opcode 0x"+second.toString(16)+".");break;}
           case 0xc2:{const n=this._fetch16();this.registers.IP=this._pop();this.registers.SP=(this.registers.SP+n)&65535;break;}
                     case 0x88:case 0x8a:{const m=this._modrm();if(op===0x88)m.write8(this._get8(m.reg));else this._set8(m.reg,m.read8());break;}
           case 0x80:case 0x81:case 0x83:{
@@ -2840,8 +2857,8 @@ case 0x06:this._push(this.registers.ES);break;
           case 0x3d:{const a=this.registers.AX,b=this._fetch16(),v=(a-b)&0xffff;this._flags(v,a<b,!!((a^b)&(a^v)&0x8000));break;}
           case 0xa0:case 0xa1:case 0xa2:case 0xa3:{const off=this.addressSizeOverride?this._fetch32():this._fetch16(),seg=this.segmentOverride||this.registers.DS;if(op===0xa0)this._set8(0,this._read8(seg,off));else if(op===0xa1)this.registers.AX=this._read16(seg,off);else if(op===0xa2)this._write8(seg,off,this._get8(0));else this._write16(seg,off,this.registers.AX);break;}
           case 0xc6:case 0xc7:{const m=this._modrm();if(m.reg!==0)throw new Error("Invalid MOV immediate group.");const v=op===0xc6?this._fetch8():this._fetch16();m.write(v);break;}
-          case 0xa4:case 0xa5:case 0xa6:case 0xa7:case 0xaa:case 0xab:case 0xac:case 0xad:case 0xae:case 0xaf:{const word=[0xa5,0xa7,0xab,0xad,0xaf].includes(op),size=word?2:1,delta=(this.registers.FLAGS&VirtualRealModeCPU.FLAGS.DF)?-size:size,seg=this.segmentOverride||"DS";if(op===0xa4||op===0xa5){const v=word?this._read16(seg,this.registers.SI):this._read8(seg,this.registers.SI);if(word)this._write16(this.registers.ES,this.registers.DI,v);else this._write8(this.registers.ES,this.registers.DI,v);this.registers.SI=(this.registers.SI+delta)&65535;this.registers.DI=(this.registers.DI+delta)&65535;}else if(op===0xaa||op===0xab){const v=word?this.registers.AX:this._get8(0);if(word)this._write16(this.registers.ES,this.registers.DI,v);else this._write8(this.registers.ES,this.registers.DI,v);this.registers.DI=(this.registers.DI+delta)&65535;}else if(op===0xac||op===0xad){const v=word?this._read16(seg,this.registers.SI):this._read8(seg,this.registers.SI);if(word)this.registers.AX=v;else this._set8(0,v);this.registers.SI=(this.registers.SI+delta)&65535;}else if(op===0xa6||op===0xa7){const a=word?this._read16(seg,this.registers.SI):this._read8(seg,this.registers.SI),b=word?this._read16(this.registers.ES,this.registers.DI):this._read8(this.registers.ES,this.registers.DI),v=(a-b)&(word?65535:255);this._flagsWidth(v,a<b,!!((a^b)&(a^v)&(word?32768:128)),word?16:8);this.registers.SI=(this.registers.SI+delta)&65535;this.registers.DI=(this.registers.DI+delta)&65535;}else{const a=word?this.registers.AX:this._get8(0),b=word?this._read16(this.registers.ES,this.registers.DI):this._read8(this.registers.ES,this.registers.DI),v=(a-b)&(word?65535:255);this._flagsWidth(v,a<b,!!((a^b)&(a^v)&(word?32768:128)),word?16:8);this.registers.DI=(this.registers.DI+delta)&65535;}break;}
-          case 0xe8:{const d=this._fetch16();this._push(this.registers.IP);this.registers.IP=(this.registers.IP+(d&0x8000?d-0x10000:d))&0xffff;break;}
+          case 0xa4:case 0xa5:case 0xa6:case 0xa7:case 0xaa:case 0xab:case 0xac:case 0xad:case 0xae:case 0xaf:{const word=[0xa5,0xa7,0xab,0xad,0xaf].includes(op);this._executeString(op,word?2:1,0,false);break;}
+                    case 0xe8:{const d=this._fetch16();this._push(this.registers.IP);this.registers.IP=(this.registers.IP+(d&0x8000?d-0x10000:d))&0xffff;break;}
           case 0xe9:{const d=this._fetch16();this.registers.IP=(this.registers.IP+(d&0x8000?d-0x10000:d))&0xffff;break;}
           case 0xe0:case 0xe1:case 0xe2:{const displacement=this._signed8(),count=this.addressSizeOverride?((this.registers.ECX-1)>>>0):((this.registers.CX-1)&0xffff);if(this.addressSizeOverride)this.registers.ECX=count;else this.registers.CX=count;const nonzero=count!==0,zf=!!(this.registers.FLAGS&VirtualRealModeCPU.FLAGS.ZF);if(nonzero&&(op===0xe2||(op===0xe1&&zf)||(op===0xe0&&!zf)))this.registers.IP=(this.registers.IP+displacement)&0xffff;break;}
           case 0xe3:{const displacement=this._signed8(),count=this.addressSizeOverride?this.registers.ECX:this.registers.CX;if(count===0)this.registers.IP=(this.registers.IP+displacement)&0xffff;break;}

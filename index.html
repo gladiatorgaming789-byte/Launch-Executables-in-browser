@@ -2735,11 +2735,12 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       cpu.registerInterrupt(0x13,async c=>{
         const ah=(c.registers.AX>>>8)&255,drive=c.registers.DX&255;
         if(!this.blockDevice||drive!==0xe0){fail(0x01);return;}
-        if(ah===0x00){this.diskStatus=0;finish(false,0);return;}
+        if([0x00,0x09,0x0c,0x0d,0x10,0x11,0x14,0x16].includes(ah)){this.diskStatus=0;finish(false,0);return;}
         if(ah===0x01){const status=this.diskStatus;finish(!!status,status);return;}
+        if(ah===0x43){this.diskStatus=0x03;finish(true,0x03);return;}
         if(ah===0x41){
           if((c.registers.BX&65535)!==0x55aa){fail(0x01);return;}
-          c.registers.BX=0xaa55;c.registers.CX=(c.registers.CX|1)&65535;this.diskStatus=0;finish(false,0);return;
+          c.registers.BX=0xaa55;c.registers.CX=0x0007;this.diskStatus=0;finish(false,0x30);return;
         }
         if(ah===0x42){
           let completed=0;
@@ -2749,6 +2750,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
             const lba=Number(view.getBigUint64(8,true));
             if(size<0x10||dap[1]!==0||!count||count>127||!Number.isSafeInteger(lba))throw Object.assign(new Error("Invalid Disk Address Packet."),{biosStatus:0x01});
             const total=count*this.blockDevice.blockSize;
+            if(lba>=this.blockDevice.blockCount||lba+count>this.blockDevice.blockCount)throw Object.assign(new Error("Requested LBA range is outside the CD-ROM."),{biosStatus:0x01});
             if((offset&0xffff)+total>0x10000)throw Object.assign(new Error("Disk transfer crosses a 64 KiB DMA boundary."),{biosStatus:0x09});
             const target=c.physical(segment,offset);this.hw.memory.access(target,total,"w");
             const data=await this.blockDevice.readBlocks(lba,count);
@@ -2756,7 +2758,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
             const updated=this.hw.memory.read(dapAddress,16);new DataView(updated.buffer).setUint16(2,completed,true);this.hw.memory.write(dapAddress,updated);
             this.diskStatus=0;finish(false,0);
           }catch(error){
-            const status=error?.biosStatus||(/outside the ISO|extend beyond/i.test(error?.message||"")?0x04:0x20);
+            const status=error?.biosStatus||0x0c;
             try{const dapAddress=c.physical(c.registers.DS,c.registers.SI),updated=this.hw.memory.read(dapAddress,16);new DataView(updated.buffer).setUint16(2,completed,true);this.hw.memory.write(dapAddress,updated);}catch(_){}
             this.note("INT 13h AH=42h failed: "+(error?.message||error));fail(status);
           }
@@ -2767,7 +2769,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
             const address=c.physical(c.registers.DS,c.registers.SI),head=this.hw.memory.read(address,2),size=head[0]|head[1]<<8;
             if(size<0x1a)throw Object.assign(new Error("EDD parameter buffer is too small."),{biosStatus:0x01});
             const length=Math.min(size,0x1e),out=new Uint8Array(length),v=new DataView(out.buffer);
-            v.setUint16(0,length,true);v.setUint16(2,0x0002,true);v.setUint32(4,0xffffffff,true);v.setUint32(8,0xffffffff,true);v.setUint32(12,0xffffffff,true);
+            v.setUint16(0,length,true);v.setUint16(2,0x0074,true);v.setUint32(4,0xffffffff,true);v.setUint32(8,0xffffffff,true);v.setUint32(12,0xffffffff,true);
             v.setBigUint64(16,BigInt(this.blockDevice.blockCount),true);v.setUint16(24,this.blockDevice.blockSize,true);
             this.hw.memory.write(address,out);this.diskStatus=0;finish(false,0);
           }catch(error){fail(error?.biosStatus||0x01);}

@@ -3167,6 +3167,7 @@ self.onmessage=async function(ev){try{
         if(!state.memoryOnly&&state.db)await tx("operatingSystems","readwrite",store=>store.delete(item.id));
       }
       renderOperatingSystems();
+      setProjectStatus("Detected "+found.length+" ISO file(s) in OperatingSystems; boot list now contains "+state.operatingSystems.length+" image(s). Updating project index…");
       let manifestStatus="Project index updated.";
       try{
         await writeProjectManifest(rootHandle,found.map(x=>({name:x.file.name,folder:x.folder,relativePath:x.relativePath,size:x.file.size,lastModified:x.file.lastModified||0})));
@@ -3264,7 +3265,7 @@ self.onmessage=async function(ev){try{
   }
   function renderOperatingSystems(){
     if(!osList)return;
-    const records=[...state.operatingSystems].sort((a,b)=>String(osEntryName(a)).localeCompare(String(osEntryName(b)))||String(a.name).localeCompare(String(b.name)));
+    const records=[...state.operatingSystems].filter(record=>record&&typeof record.id==="string"&&typeof record.name==="string").sort((a,b)=>String(osEntryName(a)).localeCompare(String(osEntryName(b)))||String(a.name).localeCompare(String(b.name)));
     osList.querySelectorAll(".boot-entry").forEach(node=>node.remove());
     if(osEmpty)osEmpty.hidden=records.length>0;
     records.forEach((record,index)=>{
@@ -3298,33 +3299,48 @@ self.onmessage=async function(ev){try{
     });
   }
   async function addOperatingSystemFiles(fileList){
-    const selected=Array.from(fileList||[]).filter(file=>file&&file.name);
-    const files=selected.filter(file=>/\.iso$/i.test(file.name));
+    // Adding an image to the boot list is a file-library operation, not an ISO
+    // filesystem parsing operation. Validate the selection by name/size only;
+    // parsing the image here incorrectly rejected otherwise valid OS ISOs.
+    const selected=Array.from(fileList||[]).filter(file=>file&&typeof file.name==="string");
+    const files=selected.filter(file=>/\.iso$/i.test(file.name)&&Number.isFinite(file.size)&&file.size>0);
     const ignored=selected.length-files.length;
-    if(!files.length){toast(selected.length?"No ISO files were found. Select the folder containing your .iso files, or choose ISO files directly.":"No files were selected.");return;}
-    let added=0,duplicates=0,failed=0,sessionOnly=0,invalid=0;
+    if(!files.length){
+      toast(selected.length?"No non-empty .iso files were selected.":"No files were selected.");
+      setProjectStatus("Import received "+selected.length+" file(s), but found no non-empty .iso files.");
+      return;
+    }
+    let added=0,duplicates=0,failed=0,sessionOnly=0;
     for(const file of files){
       const info=getOsFolderInfo(file);
-      const id=[info.relativePath,file.size,file.lastModified||0].join("|");
+      const id="import:"+[info.relativePath,file.size,file.lastModified||0].join("|");
       if(state.operatingSystems.some(item=>item.id===id)){duplicates++;continue;}
+      const record={
+        id,name:file.name,displayName:info.displayName,folder:info.folder,
+        size:file.size,type:file.type||"application/x-iso9660-image",
+        imageFormat:"iso",lastModified:file.lastModified||0,
+        relativePath:info.relativePath,blob:file,source:"import",addedAt:Date.now()
+      };
+      // Add to application state and paint the boot entry BEFORE attempting
+      // IndexedDB. A storage quota error must never make the new entry vanish.
+      state.operatingSystems.push(record);
+      added++;
+      renderOperatingSystems();
       try{
-        const reader=new window.WindowsIso9660Reader(file);
-        const volume=await reader.open();
-        const record={id,name:file.name,displayName:info.displayName,folder:info.folder,size:file.size,type:file.type||"application/x-iso9660-image",imageFormat:"iso",lastModified:file.lastModified||0,relativePath:info.relativePath,blob:file,volumeId:volume.volumeId||"",isoFilesystem:volume.udfDetected?"UDF":volume.joliet?"Joliet":"ISO 9660",addedAt:Date.now()};
-        state.operatingSystems.push(record);added++;renderOperatingSystems();
-        try{const persisted=await saveOperatingSystemRecord(record);if(!persisted)sessionOnly++;}
-        catch(error){failed++;sessionOnly++;console.error("Could not persist operating system ISO "+file.name,error);if(error&&(/quota/i.test(String(error.name)+" "+String(error.message))))break;}
+        const persisted=await saveOperatingSystemRecord(record);
+        if(!persisted)sessionOnly++;
       }catch(error){
-        invalid++;console.warn("Selected file is not a readable ISO image: "+file.name,error);
+        failed++;sessionOnly++;
+        console.error("Could not persist operating system ISO "+file.name,error);
       }
     }
     renderOperatingSystems();
-    let message=added+" operating system ISO"+(added===1?"":"s")+" added";
-    if(duplicates)message+=" · "+duplicates+" duplicate"+(duplicates===1?"":"s")+" skipped";
-    if(sessionOnly)message+=" · "+sessionOnly+" only available until this tab closes";
-    if(failed)message+=" · browser storage error";
-    if(invalid)message+=" · "+invalid+" invalid/unreadable ISO"+(invalid===1?"":"s")+" rejected";
-    if(ignored)message+=" · "+ignored+" non-ISO file"+(ignored===1?"":"s")+" ignored";
+    const message=added+" operating system ISO"+(added===1?"":"s")+" added"+
+      (duplicates?" · "+duplicates+" duplicate(s) skipped":"")+
+      (sessionOnly?" · "+sessionOnly+" available only until this tab closes":"")+
+      (failed?" · browser storage failed":"")+
+      (ignored?" · "+ignored+" unsupported/empty file(s) ignored":"");
+    setProjectStatus("ISO import finished: "+added+" added, "+duplicates+" duplicate(s), "+failed+" storage failure(s). Boot list currently contains "+state.operatingSystems.length+" image(s).");
     toast(message+".");
   }
   async function removeOperatingSystem(id){

@@ -2653,25 +2653,70 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       if(software&&this.cpl>dpl)throw new Error("Software interrupt gate privilege check failed (#GP).");
       if(!selector)throw new Error("IDT gate has a null code selector (#GP).");
       const targetOffset=(gate[0]|(gate[1]<<8)|(is32?(gate[6]<<16)|(gate[7]<<24):0))>>>0;
-      const oldCpl=this.cpl,oldCS=this.registers.CS,oldIP=this.registers.EIP>>>0,oldFlags=this.registers.FLAGS>>>0,oldSS=this.registers.SS,oldSP=this._stackPointer();
-      const transfer=this._loadInterruptCodeSegment(selector),newCpl=transfer.newCpl;
-      if(targetOffset>transfer.descriptor.limit)throw new Error("Interrupt handler offset exceeds code-segment limit (#GP).");
-      if(newCpl<oldCpl){
-        const stack=this._tssStackForPrivilege(newCpl);
-        this._loadSegment((stack.ss&0xfffc)|newCpl,"SS");
-        this._setStackPointer(stack.esp);
-        if(is32){this._push32(oldSS);this._push32(oldSP);}
-        else{this._push(oldSS);this._push(oldSP);}
+      const targetDescriptor=this._readProtectedDescriptor(selector),oldCpl=this.cpl;
+      if(targetDescriptor.system||!(targetDescriptor.type&8))throw new Error("Interrupt gate target is not a code segment (#GP).");
+      if(!targetDescriptor.present)throw new Error("Interrupt gate target code segment is not present (#NP).");
+      const conforming=!!(targetDescriptor.type&4),newCpl=conforming?oldCpl:targetDescriptor.dpl;
+      if(targetDescriptor.dpl>oldCpl)throw new Error("Interrupt target privilege is less privileged than the caller (#GP).");
+      if(targetOffset>targetDescriptor.limit)throw new Error("Interrupt handler offset exceeds code-segment limit (#GP).");
+      const oldRegisters={...this.registers},oldCaches=Object.fromEntries(Object.entries(this.segmentCache).map(([name,cache])=>[name,{...cache}])),oldCplSnapshot=this.cpl;
+      try{
+        let newStack=null;
+        if(newCpl<oldCpl){
+          newStack=this._tssStackForPrivilege(newCpl);
+          const stackDescriptor=this._readProtectedDescriptor(newStack.ss);
+          if(stackDescriptor.system||(stackDescriptor.type&8)||!(stackDescriptor.type&2)||stackDescriptor.dpl!==newCpl)throw new Error("TSS privilege stack selector is not a writable ring-matched data segment (#TS).");
+          if(!stackDescriptor.present)throw new Error("TSS privilege stack segment is not present (#SS).");
+        }
+        this.cpl=newCpl;
+        this._loadSegment((selector&0xfffc)|newCpl,"CS");
+        if(newStack){
+          this._loadSegment((newStack.ss&0xfffc)|newCpl,"SS");
+          this._setStackPointer(newStack.esp);
+          if(is32){this._push32(oldRegisters.SS);this._push32(oldRegisters.ESP>>>0);}
+          else{this._push(oldRegisters.SS);this._push(oldRegisters.SP);}
+        }
+        if(is32){this._push32(oldRegisters.FLAGS>>>0);this._push32(oldRegisters.CS);this._push32(oldRegisters.EIP>>>0);if(errorCode!==null)this._push32(errorCode>>>0);}
+        else{this._push(oldRegisters.FLAGS);this._push(oldRegisters.CS);this._push(oldRegisters.IP);if(errorCode!==null)this._push(errorCode&0xffff);}
+        this.registers.EIP=targetOffset;
+        this.registers.FLAGS&=~VirtualRealModeCPU.FLAGS.TF;
+        if(type===6||type===0xe)this.registers.FLAGS&=~VirtualRealModeCPU.FLAGS.IF;
+        this.lastInterruptVector=vector;
+        this.recentInterrupts.push({vector,cs:oldRegisters.CS,ip:oldRegisters.EIP>>>0,cpl:oldCpl,targetCpl:newCpl,gate32:is32,errorCode});
+        if(this.recentInterrupts.length>32)this.recentInterrupts.shift();
+        return {vector,targetOffset,selector,is32,oldCpl,newCpl};
+      }catch(error){
+        for(const key of Object.keys(this.registers))if(key!=="IP")this.registers[key]=oldRegisters[key];
+        this.segmentCache=oldCaches;this.cpl=oldCplSnapshot;
+        throw error;
       }
-      if(is32){this._push32(oldFlags);this._push32(oldCS);this._push32(oldIP);if(errorCode!==null)this._push32(errorCode>>>0);}
-      else{this._push(oldFlags);this._push(oldCS);this._push(oldIP);if(errorCode!==null)this._push(errorCode&0xffff);}
-      this.registers.EIP=targetOffset;
-      this.registers.FLAGS&=~VirtualRealModeCPU.FLAGS.TF;
-      if(type===6||type===0xe)this.registers.FLAGS&=~VirtualRealModeCPU.FLAGS.IF;
-      this.lastInterruptVector=vector;
-      this.recentInterrupts.push({vector,cs:oldCS,ip:oldIP,cpl:oldCpl,targetCpl:newCpl,gate32:is32,errorCode});
-      if(this.recentInterrupts.length>32)this.recentInterrupts.shift();
-      return {vector,targetOffset,selector,is32,oldCpl,newCpl};
+    }
+    _exceptionVectorForError(error){
+      const message=error?.message||String(error);
+      if(message.includes("#TS"))return 10;
+      if(message.includes("#NP"))return 11;
+      if(message.includes("#SS"))return 12;
+      if(message.includes("#GP"))return 13;
+      if(message.includes("#PF"))return 14;
+      if(/divide|division by zero/i.test(message))return 0;
+      if(/Unsupported .*opcode|Invalid .*opcode|#UD/.test(message))return 6;
+      return null;
+    }
+    _deliverCpuException(vector,errorCode,returnEip){
+      this.registers.EIP=returnEip>>>0;
+      try{
+        this._deliverProtectedInterrupt(vector,false,errorCode);
+        this.state="ready";this.lastError=null;return {vector,doubleFault:false};
+      }catch(firstError){
+        if(vector===8){this.state="faulted";this.tripleFault=true;this.lastError={message:"Triple fault: double-fault handler could not be delivered.",cause:firstError.message};return null;}
+        this.registers.EIP=returnEip>>>0;
+        try{
+          this._deliverProtectedInterrupt(8,false,0);
+          this.state="ready";this.lastError=null;return {vector:8,doubleFault:true,originalVector:vector};
+        }catch(doubleFaultError){
+          this.state="faulted";this.tripleFault=true;this.lastError={message:"Triple fault: both the original exception and double-fault handler failed.",original:firstError.message,doubleFault:doubleFaultError.message};return null;
+        }
+      }
     }
     _iretProtected32(){
       const sp=this._stackPointer(),read32=off=>this._read32("SS",off>>>0),read16=off=>this._read16("SS",off>>>0);
@@ -3069,7 +3114,17 @@ case 0x06:this._push(this.registers.ES);break;
           default:throw new Error("Unsupported real-mode opcode 0x"+op.toString(16).padStart(2,"0")+".");
         }
         this.segmentOverride=null;this.addressSizeOverride=false;this.instructionsRetired++;if(this.state!=="halted")this.state="ready";this.lastError=null;const trace={cs:startCS,ip:startIP,eip:this.registers.EIP>>>0,opcode:op,nextCS:this.registers.CS,nextIP:this.registers.IP,nextEIP:this.registers.EIP>>>0,interruptVector:op===0xcd?this.lastInterruptVector:null,halted:this.state==="halted"};if(this.registers.CS!==startCS||(this.registers.IP!==((startIP+1)&0xffff)&&[0xe8,0xe9,0xea,0xeb,0xc3,0xcb,0xcf,0xcd,0xcc,0xce,0xe0,0xe1,0xe2,0xe3].includes(op))){this.recentControlFlow.push({cs:startCS,ip:startIP,opcode:op,nextCS:this.registers.CS,nextIP:this.registers.IP,interruptVector:trace.interruptVector});if(this.recentControlFlow.length>48)this.recentControlFlow.shift();}this.recentInstructions.push(trace);if(this.recentInstructions.length>24)this.recentInstructions.shift();return trace;
-      }catch(error){this.segmentOverride=null;this.addressSizeOverride=false;this.state="faulted";this.lastError={cs:startCS,ip:startIP,eip:this.registers.EIP>>>0,message:error?.message||String(error)};throw new Error("Virtual CPU "+this.index+" fault at "+startCS.toString(16).padStart(4,"0")+":"+Number(startIP>>>0).toString(16).padStart(this._code32()?8:4,"0")+": "+(error?.message||String(error)));}
+      }catch(error){
+        this.segmentOverride=null;this.addressSizeOverride=false;
+        const exceptionVector=this.protectedMode?this._exceptionVectorForError(error):null;
+        if(exceptionVector!==null){
+          const delivered=this._deliverCpuException(exceptionVector,[8,10,11,12,13,14].includes(exceptionVector)?0:null,startIP);
+          if(delivered){const trace={cs:startCS,ip:startIP,eip:this.registers.EIP>>>0,opcode:op,nextCS:this.registers.CS,nextIP:this.registers.IP,nextEIP:this.registers.EIP>>>0,exception:delivered.vector,doubleFault:!!delivered.doubleFault,halted:false};this.recentInstructions.push(trace);if(this.recentInstructions.length>24)this.recentInstructions.shift();return trace;}
+          throw new Error("Virtual CPU "+this.index+" triple fault: "+(this.lastError?.message||error?.message||String(error)));
+        }
+        this.state="faulted";this.lastError={cs:startCS,ip:startIP,eip:this.registers.EIP>>>0,message:error?.message||String(error)};
+        throw new Error("Virtual CPU "+this.index+" fault at "+startCS.toString(16).padStart(4,"0")+":"+Number(startIP>>>0).toString(16).padStart(this._code32()?8:4,"0")+": "+(error?.message||String(error)));
+      }
     }
     run(options={}){const budget=options.maxInstructions===undefined?100000:Number(options.maxInstructions);if(!Number.isSafeInteger(budget)||budget<1||budget>1000000)throw new RangeError("Instruction budget must be between 1 and 1,000,000.");if(this.state==="faulted")throw new Error("Real-mode CPU is faulted; reset it before execution.");let executed=0;while(executed<budget&&this.state!=="halted"){this.step();executed++;if(this.pendingInterrupt)throw new Error("Guest invoked an asynchronous BIOS service; use runAsync().");}if(this.state!=="halted")this.state="paused";return {state:this.state,executed,totalInstructions:this.instructionsRetired,cs:this.registers.CS,ip:this.registers.IP,eip:this.registers.EIP>>>0,registers:{...this.registers}};}
     async runAsync(options={}){const budget=options.maxInstructions===undefined?100000:Number(options.maxInstructions);if(!Number.isSafeInteger(budget)||budget<1||budget>1000000)throw new RangeError("Instruction budget must be between 1 and 1,000,000.");if(this.state==="faulted")throw new Error("Real-mode CPU is faulted; reset it before execution.");let executed=0;const addressCounts=new Map();while(executed<budget&&this.state!=="halted"){const trace=this.step();executed++;if(trace&&!trace.halted){const key=trace.cs.toString(16).padStart(4,"0")+":"+trace.ip.toString(16).padStart(4,"0");addressCounts.set(key,(addressCounts.get(key)||0)+1);}if(this.pendingInterrupt)await this.pendingInterrupt;if((executed&4095)===0)await new Promise(resolve=>setTimeout(resolve,0));}if(this.state!=="halted")this.state="paused";const hotspots=[...addressCounts].filter(([,count])=>count>1).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([address,count])=>({address,count}));return {state:this.state,executed,totalInstructions:this.instructionsRetired,cs:this.registers.CS,ip:this.registers.IP,eip:this.registers.EIP>>>0,registers:{...this.registers},hotspots,recentInstructions:this.recentInstructions.slice(),recentControlFlow:this.recentControlFlow.slice(),recentInterrupts:this.recentInterrupts.slice()};}

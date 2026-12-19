@@ -2642,6 +2642,8 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
           case 0xc6:case 0xc7:{const m=this._modrm();if(m.reg!==0)throw new Error("Invalid MOV immediate group.");const v=op===0xc6?this._fetch8():this._fetch16();m.write(v);break;}
           case 0xe8:{const d=this._fetch16();this._push(this.registers.IP);this.registers.IP=(this.registers.IP+(d&0x8000?d-0x10000:d))&0xffff;break;}
           case 0xe9:{const d=this._fetch16();this.registers.IP=(this.registers.IP+(d&0x8000?d-0x10000:d))&0xffff;break;}
+          case 0xe0:case 0xe1:case 0xe2:{const displacement=this._signed8();this.registers.CX=(this.registers.CX-1)&0xffff;const nonzero=this.registers.CX!==0,zf=!!(this.registers.FLAGS&VirtualRealModeCPU.FLAGS.ZF);if(nonzero&&(op===0xe2||(op===0xe1&&zf)||(op===0xe0&&!zf)))this.registers.IP=(this.registers.IP+displacement)&0xffff;break;}
+          case 0xe3:{const displacement=this._signed8();if(this.registers.CX===0)this.registers.IP=(this.registers.IP+displacement)&0xffff;break;}
           case 0xeb:this.registers.IP=(this.registers.IP+this._signed8())&0xffff;break;
           case 0xea:{const off=this._fetch16(),seg=this._fetch16();this.registers.IP=off;this.registers.CS=seg;break;}
           case 0xc3:this.registers.IP=this._pop();break;

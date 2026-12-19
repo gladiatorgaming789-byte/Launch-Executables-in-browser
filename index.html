@@ -2609,7 +2609,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       const use32=codeOffset?!!cache.default32:!!this.addressSizeOverride;
       if(cache.realMode){const linear=cache.base+(use32?(offset>>>0):(offset&0xffff));return this.a20Enabled?linear:linear&0xfffff;}
       if(!cache.usable)throw new Error("Access through unusable "+label+" segment (#GP).");
-      const off=use32?(offset>>>0):(offset&0xffff),addressUpper=use32?0xffffffff:0xffff,segmentUpper=cache.default32?0xffffffff:0xffff;
+      const off=codeOffset?(offset>>>0):(use32?(offset>>>0):(offset&0xffff)),addressUpper=codeOffset?(cache.default32?0xffffffff:0xffff):(use32?0xffffffff:0xffff),segmentUpper=cache.default32?0xffffffff:0xffff;
       if(!Number.isSafeInteger(off)||off<0||off>addressUpper)throw new Error(label+" segment offset is outside its address-size range (#GP).");
       if(cache.expandDown){if(off<=cache.limit||off>segmentUpper)throw new Error(label+" expand-down segment limit violation (#GP).");}
       else if(off>cache.limit)throw new Error(label+" segment limit violation (#GP).");
@@ -2634,7 +2634,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     _write8(seg,off,v){this.memory.write(this._segmentLinear(seg,off,"write"),new Uint8Array([v&255]));}
     _read16(seg,off){return this._read8(seg,off)|(this._read8(seg,this.addressSizeOverride?(off+1)>>>0:(off+1)&0xffff)<<8);}
     _write16(seg,off,v){this._write8(seg,off,v);this._write8(seg,this.addressSizeOverride?(off+1)>>>0:(off+1)&0xffff,v>>>8);}
-    _fetch8(){const offset=this._code32()?(this.registers.EIP>>>0):(this.registers.IP&0xffff),v=this.memory.read(this._segmentLinear("CS",offset,"execute"),1)[0];if(this._code32())this.registers.EIP=(this.registers.EIP+1)>>>0;else this.registers.IP=(this.registers.IP+1)&0xffff;return v;}
+    _fetch8(){const offset=this.registers.EIP>>>0;if(!this._code32()&&offset>0xffff)throw new Error("EIP exceeds a 16-bit code segment offset (#GP).");const v=this.memory.read(this._segmentLinear("CS",offset,"execute"),1)[0];if(this._code32())this.registers.EIP=(this.registers.EIP+1)>>>0;else this.registers.EIP=(this.registers.EIP+1)&0xffff;return v;}
     _fetch16(){const lo=this._fetch8();return lo|(this._fetch8()<<8);}
     _fetch32(){return (this._fetch16()|(this._fetch16()<<16))>>>0;}
     _signed8(){const n=this._fetch8();return n&128?n-256:n;}
@@ -2942,7 +2942,7 @@ case 0x06:this._push(this.registers.ES);break;
           case 0x3d:{const a=this.registers.AX,b=this._fetch16(),v=(a-b)&0xffff;this._flags(v,a<b,!!((a^b)&(a^v)&0x8000));break;}
           case 0xa0:case 0xa1:case 0xa2:case 0xa3:{const off=this.addressSizeOverride?this._fetch32():this._fetch16(),seg=this.segmentOverride||this.registers.DS;if(op===0xa0)this._set8(0,this._read8(seg,off));else if(op===0xa1)this.registers.AX=this._read16(seg,off);else if(op===0xa2)this._write8(seg,off,this._get8(0));else this._write16(seg,off,this.registers.AX);break;}
           case 0xc6:case 0xc7:{const m=this._modrm();if(m.reg!==0)throw new Error("Invalid MOV immediate group.");const v=op===0xc6?this._fetch8():this._fetch16();m.write(v);break;}
-          case 0xa4:case 0xa5:case 0xa6:case 0xa7:case 0xaa:case 0xab:case 0xac:case 0xad:case 0xae:case 0xaf:{const word=[0xa5,0xa7,0xab,0xad,0xaf].includes(op);this._executeString(op,word?2:1,0,false);break;}
+          case 0xa4:case 0xa5:case 0xa6:case 0xa7:case 0xaa:case 0xab:case 0xac:case 0xad:case 0xae:case 0xaf:{const word=[0xa5,0xa7,0xab,0xad,0xaf].includes(op);this._executeString(op,word?2:1,repeatPrefix,repeatPrefix!==0);break;}
                     case 0xe8:{const d=this._fetch16();this._push(this.registers.IP);this.registers.IP=(this.registers.IP+(d&0x8000?d-0x10000:d))&0xffff;break;}
           case 0xe9:{const d=this._fetch16();this.registers.IP=(this.registers.IP+(d&0x8000?d-0x10000:d))&0xffff;break;}
           case 0xe0:case 0xe1:case 0xe2:{const displacement=this._signed8(),count=this.addressSizeOverride?((this.registers.ECX-1)>>>0):((this.registers.CX-1)&0xffff);if(this.addressSizeOverride)this.registers.ECX=count;else this.registers.CX=count;const nonzero=count!==0,zf=!!(this.registers.FLAGS&VirtualRealModeCPU.FLAGS.ZF);if(nonzero&&(op===0xe2||(op===0xe1&&zf)||(op===0xe0&&!zf)))this.registers.IP=(this.registers.IP+displacement)&0xffff;break;}

@@ -2691,7 +2691,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
         else if(op===0xaa||op===0xab){write("ES",di,accumulator());}
         else if(op===0xac||op===0xad){setAccumulator(read(sourceSegment,si));}
         else if(op===0xa6||op===0xa7){const left=read(sourceSegment,si),right=read("ES",di),result=(left-right)&mask;this._flagsWidth(result,left<right,!!((left^right)&(left^result)&sign),size*8);}
-        else {const left=accumulator(),right=read(this.registers.ES,di),result=(left-right)&mask;this._flagsWidth(result,left<right,!!((left^right)&(left^result)&sign),size*8);}
+        else {const left=accumulator(),right=read("ES",di),result=(left-right)&mask;this._flagsWidth(result,left<right,!!((left^right)&(left^result)&sign),size*8);}
         const updateIndex=(name,value)=>{if(address32)this.registers[name==="SI"?"ESI":"EDI"]=value>>>0;else this.registers[name]=(value&0xffff);};
         if([0xa4,0xa5,0xa6,0xa7,0xac,0xad].includes(op))updateIndex("SI",si+delta);
         if([0xa4,0xa5,0xa6,0xa7,0xaa,0xab,0xae,0xaf].includes(op))updateIndex("DI",di+delta);

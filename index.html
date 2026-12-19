@@ -2628,6 +2628,19 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
             const result=this._shiftGroup(original,width,m.reg,count);
             if(byte)m.write8(result);else if(m.address===undefined)this._set32(m.rm,result);else this._write32(m.segment,m.address,result);
           }
+          else if(wide===0x81||wide===0x83){
+            const m=this._modrm(),kind=m.reg,left=m.address===undefined?this._get32(m.rm):this._read32(m.segment,m.address);
+            const immediate=wide===0x81?((this._fetch16()|(this._fetch16()<<16))>>>0):(this._signed8()>>>0);
+            const carryIn=(kind===2||kind===3)&&(this.registers.FLAGS&VirtualRealModeCPU.FLAGS.CF)?1:0;
+            let result,carry=false,overflow=false;
+            if(kind===0||kind===2){const sum=left+immediate+carryIn;result=sum>>>0;carry=sum>0xffffffff;overflow=!!(~(left^immediate)&(left^result)&0x80000000);}
+            else if(kind===1){result=(left|immediate)>>>0;}
+            else if(kind===3||kind===5||kind===7){result=(left-immediate-carryIn)>>>0;carry=left<(immediate+carryIn);overflow=!!((left^immediate)&(left^result)&0x80000000);}
+            else if(kind===4){result=(left&immediate)>>>0;}
+            else {result=(left^immediate)>>>0;}
+            this._flagsWidth(result,carry,overflow,32);
+            if(kind!==7){if(m.address===undefined)this._set32(m.rm,result);else this._write32(m.segment,m.address,result);}
+          }
           else if(wide===0x90){}
           else if([0xa4,0xa5,0xaa,0xab,0xac,0xad,0xa6,0xa7,0xae,0xaf].includes(wide)){
             const isDword=[0xa5,0xab,0xad,0xa7,0xaf].includes(wide),size=isDword?4:1,rep=repeatPrefix!==0;
@@ -2657,6 +2670,20 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
         else switch(op){
           case 0x90:break;
           case 0x88:case 0x8a:{const m=this._modrm();if(op===0x88)m.write8(this._get8(m.reg));else this._set8(m.reg,m.read8());break;}
+          case 0x80:case 0x81:case 0x83:{
+            const m=this._modrm(),kind=m.reg,width=op===0x80?8:16,mask=width===8?255:65535,sign=width===8?128:32768;
+            const left=width===8?m.read8():m.read(),rawImmediate=op===0x80?this._fetch8():op===0x81?this._fetch16():this._signed8(),right=rawImmediate&mask;
+            const carryIn=(kind===2||kind===3)&&(this.registers.FLAGS&VirtualRealModeCPU.FLAGS.CF)?1:0;
+            let result,carry=false,overflow=false;
+            if(kind===0||kind===2){const sum=left+right+carryIn;result=sum&mask;carry=sum>mask;overflow=!!(~(left^right)&(left^result)&sign);}
+            else if(kind===1)result=(left|right)&mask;
+            else if(kind===3||kind===5||kind===7){result=(left-right-carryIn)&mask;carry=left<right+carryIn;overflow=!!((left^right)&(left^result)&sign);}
+            else if(kind===4)result=(left&right)&mask;
+            else result=(left^right)&mask;
+            this._flagsWidth(result,carry,overflow,width);
+            if(kind!==7){if(width===8)m.write8(result);else m.write(result);}
+            break;
+          }
           case 0x00:case 0x02:case 0x08:case 0x0a:case 0x10:case 0x12:case 0x18:case 0x1a:case 0x20:case 0x22:case 0x28:case 0x2a:case 0x30:case 0x32:case 0x38:case 0x3a:{
             const m=this._modrm(),toRm=(op&2)===0,group=op&0x38,kind=group===0x00?"add":group===0x08?"or":group===0x10?"adc":group===0x18?"sbb":group===0x20?"and":group===0x28?"sub":group===0x30?"xor":"cmp";
             const left=toRm?m.read8():this._get8(m.rm),right=toRm?this._get8(m.reg):m.read8(),carryIn=(kind==="adc"||kind==="sbb")&&(this.registers.FLAGS&VirtualRealModeCPU.FLAGS.CF)?1:0;
@@ -2720,7 +2747,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
   // Firmware bootstrap and BIOS services for El Torito no-emulation images.
   class VirtualBIOS{
     constructor(hw,onProgress=()=>{}){if(!hw?.memory||!hw.realModeCpus?.length)throw new TypeError("BIOS requires virtual hardware.");this.hw=hw;this.cpu=hw.realModeCpus[0];this.state="powered-off";this.log=[];this.output="";this.bootInfo=null;this.disk=null;this.blockDevice=null;this.diskStatus=0;this.onProgress=typeof onProgress==="function"?onProgress:()=>{};this.isoProgress={phase:"Idle",bytesRead:0,totalBytes:0};}
-    reportProgress(phase,bytes=0,total=this.isoProgress.totalBytes){this.isoProgress={phase,bytesRead:this.isoProgress.bytesRead+bytes,totalBytes:total};try{this.onProgress({...this.isoProgress});}catch(error){console.warn("[Virtual BIOS] Progress display callback failed:",error);}}
+    reportProgress(phase,bytes=0,total=this.isoProgress.totalBytes){const totalBytes=Number.isFinite(total)&&total>=0?total:this.isoProgress.totalBytes,added=Number.isFinite(bytes)&&bytes>0?bytes:0;this.isoProgress={phase,bytesRead:Math.min(totalBytes||Number.MAX_SAFE_INTEGER,this.isoProgress.bytesRead+added),totalBytes};try{this.onProgress({...this.isoProgress});}catch(error){console.warn("[Virtual BIOS] Progress display callback failed:",error);}}
     note(s){this.log.push(String(s));if(this.log.length>100)this.log.shift();}
     u16(b,o){if(o<0||o+2>b.length)throw Error("Truncated El Torito field.");return b[o]|b[o+1]<<8;}
     u32(b,o){if(o<0||o+4>b.length)throw Error("Truncated ISO field.");return (b[o]|b[o+1]<<8|b[o+2]<<16|b[o+3]<<24)>>>0;}

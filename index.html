@@ -3119,7 +3119,7 @@ case 0x06:this._push(this.registers.ES);break;
         const exceptionVector=this.protectedMode?this._exceptionVectorForError(error):null;
         if(exceptionVector!==null){
           const delivered=this._deliverCpuException(exceptionVector,[8,10,11,12,13,14].includes(exceptionVector)?0:null,startIP);
-          if(delivered){const trace={cs:startCS,ip:startIP,eip:this.registers.EIP>>>0,opcode:op,nextCS:this.registers.CS,nextIP:this.registers.IP,nextEIP:this.registers.EIP>>>0,exception:delivered.vector,doubleFault:!!delivered.doubleFault,halted:false};this.recentInstructions.push(trace);if(this.recentInstructions.length>24)this.recentInstructions.shift();return trace;}
+          if(delivered){const trace={cs:startCS,ip:startIP,eip:this.registers.EIP>>>0,opcode:faultOpcode,nextCS:this.registers.CS,nextIP:this.registers.IP,nextEIP:this.registers.EIP>>>0,exception:delivered.vector,doubleFault:!!delivered.doubleFault,halted:false};this.recentInstructions.push(trace);if(this.recentInstructions.length>24)this.recentInstructions.shift();return trace;}
           throw new Error("Virtual CPU "+this.index+" triple fault: "+(this.lastError?.message||error?.message||String(error)));
         }
         this.state="faulted";this.lastError={cs:startCS,ip:startIP,eip:this.registers.EIP>>>0,message:error?.message||String(error)};

@@ -3891,7 +3891,10 @@ self.onmessage=async function(ev){try{
       async readAt(offset,length) {
         if(!Number.isSafeInteger(offset)||!Number.isSafeInteger(length)||offset<0||length<0||offset+length>this.file.size) throw new Error("ISO read is outside the image bounds.");
         if(length>64*1024*1024) throw new Error("A single ISO read exceeds the 64 MiB safety limit.");
-        return new Uint8Array(await this.file.slice(offset,offset+length).arrayBuffer());
+        const bytes=new Uint8Array(await this.file.slice(offset,offset+length).arrayBuffer());
+        if(bytes.length!==length)throw new Error("Short read while inspecting ISO contents.");
+        if(typeof this.onProgress==="function")this.onProgress(length);
+        return bytes;
       }
       u32(v,o){return (v[o]|(v[o+1]<<8)|(v[o+2]<<16)|(v[o+3]<<24))>>>0;}
       both32(v,o,label){

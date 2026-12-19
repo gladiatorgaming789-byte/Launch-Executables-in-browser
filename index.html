@@ -2770,12 +2770,12 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
         const cr3=this.controlRegisters.CR3>>>0,pdptBase=cr3&0xffffffe0,pdptIndex=address>>>30,pdpteAddress=pdptBase+pdptIndex*8;
         let pdpte;try{pdpte=this._readPhysical64(pdpteAddress);}catch(error){this._pageFault(address,access,false,"PAE page-directory-pointer entry is unavailable");}
         if(!(pdpte&1n))this._pageFault(address,access,false,"PAE page-directory-pointer entry is not present");
-        if((pdpte&0x00000000000001e6n)!==0n||(pdpte>>36n)!==0n)this._pageFault(address,access,true,"reserved bits set in PAE page-directory-pointer entry",true);
+        if((pdpte&0x00000000000001e6n)!==0n||(pdpte>>32n)!==0n)this._pageFault(address,access,true,"reserved bits set in PAE page-directory-pointer entry",true);
         const directoryBase=Number(pdpte&0x0000000ffffff000n);
         pdeAddress=directoryBase+((address>>>21)&0x1ff)*8;
         try{pde=this._readPhysical64(pdeAddress);}catch(error){this._pageFault(address,access,false,"PAE page directory is unavailable");}
         if(!(pde&1n))this._pageFault(address,access,false,"PAE page-directory entry is not present");
-        if((pde>>36n)!==0n)this._pageFault(address,access,true,"reserved physical-address bits set in PAE page-directory entry",true);
+        if((pde>>32n)!==0n)this._pageFault(address,access,true,"reserved physical-address bits set in PAE page-directory entry",true);
         large=!!(pde&0x80n);
         if(large){
           if(!(this.controlRegisters.CR4&0x10))this._pageFault(address,access,true,"2 MiB page used while CR4.PSE is disabled",true);
@@ -2786,7 +2786,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
           pteAddress=tableBase+((address>>>12)&0x1ff)*8;
           try{pte=this._readPhysical64(pteAddress);}catch(error){this._pageFault(address,access,false,"PAE page table is unavailable");}
           if(!(pte&1n))this._pageFault(address,access,false,"PAE page-table entry is not present");
-          if((pte>>36n)!==0n)this._pageFault(address,access,true,"reserved physical-address bits set in PAE page-table entry",true);
+          if((pte>>32n)!==0n)this._pageFault(address,access,true,"reserved physical-address bits set in PAE page-table entry",true);
           frame=Number(pte&0x0000000ffffff000n);offsetMask=0xfff;key=smallKey;writable=!!((pde&2n)&&(pte&2n));userPage=!!((pde&4n)&&(pte&4n));dirtyAddress=pteAddress;
         }
         // PAE permission bits are accumulated from PDE/PTE; the PDPTE only selects the directory.

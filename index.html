@@ -344,8 +344,8 @@ body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sa
 </style>
 </head>
 <body>
-<div id="projectPermissionGate" tabindex="0" role="dialog" aria-modal="true" aria-labelledby="projectPermissionTitle" style="position:fixed;inset:0;z-index:99999;display:none;align-items:center;justify-content:center;padding:24px;background:rgba(8,12,24,.78);font:13px Tahoma,Arial,sans-serif;color:#18213d">
-  <div style="width:min(520px,100%);padding:22px 24px;background:#e1e3e8;border:2px solid #fff;box-shadow:0 12px 48px #0009">
+<div id="projectPermissionGate" tabindex="0" role="dialog" aria-modal="false" aria-labelledby="projectPermissionTitle" style="position:fixed;inset:0;z-index:99999;display:none;align-items:flex-start;justify-content:center;padding:18px 24px;background:rgba(8,12,24,.24);font:13px Tahoma,Arial,sans-serif;color:#18213d;pointer-events:none">
+  <div style="width:min(520px,100%);padding:22px 24px;background:#e1e3e8;border:2px solid #fff;box-shadow:0 12px 48px #0009;pointer-events:auto">
     <strong id="projectPermissionTitle" style="display:block;font-size:16px;margin-bottom:10px">LaunchBox project access</strong>
     <p style="line-height:1.55;margin:0 0 8px">LaunchBox needs read/write access to the project folder so it can automatically find operating-system ISO files and update its local project index.</p>
     <p style="line-height:1.55;margin:0;color:#4c5670">Click anywhere in this panel to open the browser's native folder permission request. This grants direct access; it does not upload your files.</p>
@@ -362,7 +362,7 @@ body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sa
         <div class="boot-list" id="bootList" role="listbox" aria-label="Operating system images">
           <div class="bios-empty" id="osEmpty"><strong>No operating systems have been added.</strong><span>Add an ISO image or select your OperatingSystems folder to populate this list.</span></div>
         </div>
-        <div class="bios-actions"><label class="bios-add-button" for="osIsoPicker" role="button" tabindex="0">＋ Add operating system</label><label class="bios-folder-button" for="osFolderPicker" role="button" tabindex="0">▰ Import OperatingSystems folder</label></div><p id="projectAccessStatus" class="tiny muted" aria-live="polite">Checking project read/write access…</p>
+        <div class="bios-actions"><button type="button" class="bios-add-button" id="addOperatingSystemButton">＋ Add operating system</button><button type="button" class="bios-folder-button" id="importOperatingSystemsFolderButton">▰ Import OperatingSystems folder</button></div><p id="projectAccessStatus" class="tiny muted" aria-live="polite">Checking project read/write access…</p>
         <div class="bios-device-note"><span class="bios-device-icon">▣</span><span><b>Boot source</b><small>Locally selected operating system image</small></span><span class="bios-device-value">LOCAL</span></div>
       </section>
       <aside class="bios-help" aria-label="Item help">
@@ -400,8 +400,8 @@ body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sa
   <div class="desktop-selection hidden" id="desktopSelection" aria-hidden="true"></div>
   <div class="toast hidden" id="toast" role="status"></div>
   <input id="filePicker" type="file" multiple hidden>
-  <input id="osIsoPicker" class="file-picker-input" type="file" accept=".iso,.img,.ima,.bin,.vhd,.vhdx,.qcow2,.raw,application/octet-stream" multiple>
-  <input id="osFolderPicker" class="file-picker-input" type="file" webkitdirectory directory multiple>
+  <input id="osIsoPicker" type="file" accept=".iso,application/x-iso9660-image" multiple hidden>
+  <input id="osFolderPicker" type="file" webkitdirectory directory multiple hidden>
   <input id="wasmPicker" type="file" accept=".wasm,application/wasm" hidden>
   <input id="wasiFilePicker" type="file" multiple hidden>
 </div>
@@ -3360,24 +3360,36 @@ self.onmessage=async function(ev){try{
     if(help&&record)help.textContent=osEntryName(record)+" · "+fmtSize(record.size)+" · ISO image selected. The VM boot engine will be connected in the next integration stage.";
     if(focus)entry.focus();
   }
-  // Native label-to-file-input activation keeps the import controls working even
-  // if unrelated application scripts fail before their event handlers initialize.
-  for(const label of document.querySelectorAll(".bios-actions label[role='button']")){
-    label.addEventListener("keydown",event=>{
-      if(event.key==="Enter"||event.key===" "){event.preventDefault();label.click();}
-    });
+  // Use the same explicit picker activation pattern as the working
+  // iso-backed-windows-runtime branch.
+  const addOperatingSystemButton=document.getElementById("addOperatingSystemButton");
+  const importOperatingSystemsFolderButton=document.getElementById("importOperatingSystemsFolderButton");
+  if(!addOperatingSystemButton||!importOperatingSystemsFolderButton||!osPicker||!osFolderPicker){
+    console.error("LaunchBox OS import controls are missing from the document.");
+    setProjectStatus("Import controls failed to initialize. Reload LaunchBox.");
+  }else{
+    addOperatingSystemButton.addEventListener("click",()=>osPicker.click());
+    importOperatingSystemsFolderButton.addEventListener("click",()=>osFolderPicker.click());
   }
   async function handleOsPickerChange(event){
     const picker=event.currentTarget;
-    try{await addOperatingSystemFiles(picker.files);}
-    catch(error){console.error("Operating system import failed:",error);toast("Import failed: "+(error&&error.message?error.message:"browser storage error"));}
-    finally{picker.value="";}
+    const files=Array.from(picker.files||[]);
+    console.info("[LaunchBox OS import] picker change",picker.id,"files:",files.map(file=>({name:file.name,size:file.size,path:file.webkitRelativePath||""})));
+    setProjectStatus("Import picker returned "+files.length+" file(s). Processing…");
+    try{
+      await addOperatingSystemFiles(files);
+    }catch(error){
+      console.error("Operating system import failed:",error);
+      setProjectStatus("Import failed: "+(error&&error.message?error.message:String(error)));
+      toast("Import failed: "+(error&&error.message?error.message:"unknown error"));
+    }finally{
+      picker.value="";
+    }
   }
-  osPicker.addEventListener("change",handleOsPickerChange);
-  osFolderPicker.addEventListener("change",handleOsPickerChange);
-  for(const picker of [osPicker,osFolderPicker]){
-    picker.addEventListener("cancel",()=>{picker.value="";});
-  }
+  osPicker.onchange=handleOsPickerChange;
+  osFolderPicker.onchange=handleOsPickerChange;
+  osPicker.addEventListener("cancel",()=>{osPicker.value="";});
+  osFolderPicker.addEventListener("cancel",()=>{osFolderPicker.value="";});
   osList.addEventListener("pointermove",event=>{const entry=event.target.closest(".boot-entry");if(entry)selectOsEntry(entry,false);});
   osList.addEventListener("click",event=>{const entry=event.target.closest(".boot-entry");if(!entry)return;selectOsEntry(entry,false);});
   osList.addEventListener("keydown",event=>{

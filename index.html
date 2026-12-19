@@ -2597,10 +2597,11 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     }
     _segmentLinear(name,offset,access="read"){
       let segmentName=typeof name==="string"?name:null;
+      if(!this.protectedMode){const selector=segmentName?(this.registers[segmentName]||0):(Number(name)||0),linear=((selector&0xffff)<<4)+(this.addressSizeOverride?(offset>>>0):(offset&0xffff));return this.a20Enabled?linear:linear&0xfffff;}
       let cache=segmentName?this.segmentCache[segmentName]:Object.values(this.segmentCache).find(item=>item.selector===(Number(name)&0xffff));
-      if(!cache){if(this.protectedMode)throw new Error("No loaded segment cache matches selector 0x"+(Number(name)&0xffff).toString(16)+" (#GP).");cache=this._realSegment(Number(name)||0,"DS");}
+      if(!cache)throw new Error("No loaded segment cache matches selector 0x"+(Number(name)&0xffff).toString(16)+" (#GP).");
       const label=segmentName||"selector";
-      if(!this.protectedMode||cache.realMode){const linear=cache.base+(this.addressSizeOverride?(offset>>>0):(offset&0xffff));return this.a20Enabled?linear:linear&0xfffff;}
+      if(cache.realMode){const linear=cache.base+(this.addressSizeOverride?(offset>>>0):(offset&0xffff));return this.a20Enabled?linear:linear&0xfffff;}
       if(!cache.usable)throw new Error("Access through unusable "+label+" segment (#GP).");
       const off=this.addressSizeOverride?(offset>>>0):(offset&0xffff),addressUpper=this.addressSizeOverride?0xffffffff:0xffff,segmentUpper=cache.default32?0xffffffff:0xffff;
       if(!Number.isSafeInteger(off)||off<0||off>addressUpper)throw new Error(label+" segment offset is outside its address-size range (#GP).");

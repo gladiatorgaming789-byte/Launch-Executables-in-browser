@@ -121,7 +121,7 @@ assert.deepEqual(vga.planes.map(p=>p[4]),[0xf3,0x33,0xf3,0x33],"Write mode 3 com
 vga.attr[0]=5;vga.attr[0x14]=0;vga.gc[5]=0;
 assert.equal(vga.mapAttributeColor(0),5,"Planar pixels pass through the attribute palette.");
 vga.writePort(0x3c0,0x20);assert.equal(vga.videoEnabled,true);
-vga.writePort(0x3c0,0x00);vga.writePort(0x3c0,0x01);assert.equal(vga.attr[0],1,"Attribute controller index/data flip-flop works.");
+vga.writePort(0x3c0,0x00);vga.writePort(0x3c0,0x00);vga.writePort(0x3c0,0x01);assert.equal(vga.attr[0],1,"Attribute controller index/data flip-flop works.");
 vga.crtc[0x11]=0x80;vga.crtc[0]=0x12;vga.writePort(0x3d4,0);vga.writePort(0x3d5,0x55);assert.equal(vga.crtc[0],0x12,"CRTC protection blocks writes to protected timing registers.");
 vga.writePort(0x3d4,7);vga.writePort(0x3d5,0x10);assert.equal(vga.crtc[7]&0x10,0x10,"CRTC protection permits the overflow-register bit.");
 vga.writePort(0x3d4,0x0c);vga.writePort(0x3d5,0x12);vga.writePort(0x3d4,0x0d);vga.writePort(0x3d5,0x34);

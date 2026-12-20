@@ -3734,9 +3734,9 @@ case 0x06:this._push(this.registers.ES);break;
         }else if(ah===0x0f){
           c.registers.AX=(80<<8)|(this.videoMode&0xff);c.registers.BX&=0xff00;
         }else if(ah===0x0e){
-          const ch=String.fromCharCode(al);
+          const ch=String.fromCharCode(al),rowBefore=this.videoRow,columnBefore=this.videoColumn;
           emit(ch);
-          const base=this.videoMode===7?0xb0000:0xb8000,cell=this.videoRow*this.videoColumns+this.videoColumn-1;
+          const base=this.videoMode===7?0xb0000:0xb8000,cell=rowBefore*this.videoColumns+columnBefore;
           if(al>=32&&al<=126&&cell>=0&&cell<2000){
             const address=base+cell*2;
             if(address+1<this.hw.memory.sizeBytes)this.hw.memory.write(address,new Uint8Array([al,0x07]));
@@ -3763,12 +3763,11 @@ case 0x06:this._push(this.registers.ES);break;
             this.output=lines.slice(0,this.videoRows).join("\\n");setCursor(top,left);
           }
         }else handled=false;
-        finish(c,!handled);
+        if(handled)finish(c,false);
         if(handled&&ah!==0x0e)this.note("BIOS INT 10h: AH="+ah.toString(16).padStart(2,"0")+"h handled.");
         else if(!handled)this.note("BIOS INT 10h: unsupported AH="+ah.toString(16).padStart(2,"0")+"h; transferred through IVT.");
         if(!handled){
-          // Undo the synthetic IRET and let the guest's own video handler run.
-          c._push(c.registers.FLAGS);c._push(c.registers.CS);c._push(c.registers.IP);
+          // Keep the original interrupt frame intact for the guest IVT handler.
           const vector=0x10*4,ip=this.hw.memory.read(vector,2),cs=this.hw.memory.read(vector+2,2);
           c.registers.IP=ip[0]|(ip[1]<<8);c.registers.CS=cs[0]|(cs[1]<<8);
         }

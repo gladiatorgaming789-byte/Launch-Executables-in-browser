@@ -3639,7 +3639,7 @@ case 0x06:this._push(this.registers.ES);break;
         if(drive===0x80){
           if(!this.bootImage){this.note("BIOS INT 13h rejected: virtual hard disk image is unavailable.");fail(0x01);return;}
           if(ah===0x00||ah===0x01){const status=this.diskStatus;finish(!!status,status);if(ah===0)this.note("BIOS INT 13h hard-disk reset: success.");return;}
-          if(ah===0x08){c.registers.AX=(c.registers.AX&0xff00);c.registers.CX=(c.registers.CX&0xff00)|63;c.registers.DX=(c.registers.DX&0xff00)|0x000f;this.diskStatus=0;finish(false,0);this.note("BIOS INT 13h AH=08h: virtual hard disk geometry 16 heads, 63 sectors/track.");return;}
+          if(ah===0x08){c.registers.AX=(c.registers.AX&0x00ff);c.registers.CX=63;c.registers.DX=0x0f01;this.diskStatus=0;finish(false,0);this.note("BIOS INT 13h AH=08h: virtual hard disk geometry 16 heads, 63 sectors/track.");return;}
           if(ah===0x15){c.registers.AX=(c.registers.AX&0x00ff)|0x0300;c.registers.CX=0;c.registers.DX=0;this.diskStatus=0;finish(false,0);return;}
           if(ah===0x02){
             const count=c.registers.AX&255,sector=c.registers.CX&63,cylinder=((c.registers.CX>>>8)&255)|((c.registers.CX&0xc0)<<2),head=(c.registers.DX>>>8)&255,heads=16,sectorsPerTrack=63;

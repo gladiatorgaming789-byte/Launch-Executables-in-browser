@@ -26,7 +26,7 @@ function extractMethod(declaration){
   let nesting=0,q="",escape=false,inLine=false,inBlock=false,finish=-1;
   for(let i=openBrace;i<source.length;i++){
     const ch=source[i],next=source[i+1];
-    if(inLine){if(ch==="\\n")inLine=false;continue;}
+    if(inLine){if(ch==="\n")inLine=false;continue;}
     if(inBlock){if(ch==="*"&&next==="/"){inBlock=false;i++;}continue;}
     if(q){if(escape)escape=false;else if(ch==="\\")escape=true;else if(ch===q)q="";continue;}
     if(ch==="/"&&next==="/"){inLine=true;i++;continue;}

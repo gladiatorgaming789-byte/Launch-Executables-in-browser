@@ -37,3 +37,6 @@ jobs:
 
       - name: Run CPU privilege regression tests
         run: node scripts/privilege-tests.mjs
+
+      - name: Run CPU exception regression tests
+        run: node scripts/exception-tests.mjs

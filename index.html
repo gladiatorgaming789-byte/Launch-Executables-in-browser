@@ -3541,6 +3541,31 @@ case 0x06:this._push(this.registers.ES);break;
             if(kind!==7){if(width===8)m.write8(result);else m.write(result);}
             break;
           }
+          case 0x27:case 0x2f:{
+            // DAA / DAS: adjust AL after packed-BCD addition or subtraction.
+            const oldAL=this._get8(0),oldCF=!!(this.registers.FLAGS&1),oldAF=!!(this.registers.FLAGS&16);
+            let value=oldAL,carry=oldCF,auxiliary=false;
+            if((oldAL&15)>9||oldAF){value=(op===0x27?value+6:value-6)&255;auxiliary=true;}
+            if(oldAL>0x99||oldCF){value=(op===0x27?value+0x60:value-0x60)&255;carry=true;}else carry=false;
+            this._set8(0,value);
+            let flags=this.registers.FLAGS&~(1|4|16|64|128);
+            if(carry)flags|=1;if(auxiliary)flags|=16;if(value===0)flags|=64;if(value&0x80)flags|=128;
+            let parity=value;parity^=parity>>>4;parity&=15;if(((0x6996>>>parity)&1)===0)flags|=4;
+            this.registers.FLAGS=(flags|2)&0xffff;
+            break;
+          }
+          case 0x37:case 0x3f:{
+            // AAA / AAS: adjust AX after unpacked-BCD addition or subtraction.
+            const al=this._get8(0),adjust=(al&15)>9||!!(this.registers.FLAGS&16);
+            if(adjust){
+              const ax=this.registers.AX;
+              this.registers.AX=(op===0x37?ax+0x0106:ax-0x0106)&0xffff;
+              this.registers.FLAGS|=1|16;
+            }else this.registers.FLAGS&=~(1|16);
+            this._set8(0,this._get8(0)&15);
+            this.registers.FLAGS|=2;
+            break;
+          }
           case 0x00:case 0x02:case 0x08:case 0x0a:case 0x10:case 0x12:case 0x18:case 0x1a:case 0x20:case 0x22:case 0x28:case 0x2a:case 0x30:case 0x32:case 0x38:case 0x3a:{
             const m=this._modrm(),toRm=(op&2)===0,group=op&0x38,kind=group===0x00?"add":group===0x08?"or":group===0x10?"adc":group===0x18?"sbb":group===0x20?"and":group===0x28?"sub":group===0x30?"xor":"cmp";
             const left=toRm?m.read8():this._get8(m.rm),right=toRm?this._get8(m.reg):m.read8(),carryIn=(kind==="adc"||kind==="sbb")&&(this.registers.FLAGS&VirtualRealModeCPU.FLAGS.CF)?1:0;
@@ -3772,6 +3797,7 @@ case 0x06:this._push(this.registers.ES);break;
         if(this.videoRow>=this.videoRows){scroll();this.videoRow=this.videoRows-1;}
         if(this.output.length>6000)this.output=this.output.slice(-6000);
       };
+      let videoCalls=0;
       cpu.registerInterrupt(0x10,c=>{
         const ah=(c.registers.AX>>>8)&255,al=c.registers.AX&255;
         let handled=true;
@@ -3816,7 +3842,8 @@ case 0x06:this._push(this.registers.ES);break;
           }
         }else handled=false;
         if(handled)finish(c,false);
-        if(handled&&ah!==0x0e)this.note("BIOS INT 10h: AH="+ah.toString(16).padStart(2,"0")+"h handled.");
+        videoCalls++;
+        if(handled&&ah!==0x0e&&(videoCalls<=8||videoCalls%256===0))this.note("BIOS INT 10h: AH="+ah.toString(16).padStart(2,"0")+"h handled (call "+videoCalls+").");
         else if(!handled)this.note("BIOS INT 10h: unsupported AH="+ah.toString(16).padStart(2,"0")+"h; transferred through IVT.");
         if(!handled){
           // Keep the original interrupt frame intact for the guest IVT handler.

@@ -3726,7 +3726,7 @@ case 0x06:this._push(this.registers.ES);break;
     apertureRead(o,b){
       for(let i=0;i<b.length;i++){
         const physical=o+i;
-        if(this.mode===19&&physical<0x10000){b[i]=this.framebuffer[physical]??255;continue;}
+        if((this.mode===19||VirtualVGA.VBE_MODES[this.mode])&&physical<0x10000){const address=this.mode===19?physical:this.bank*65536+physical;b[i]=this.framebuffer[address]??255;continue;}
         if(this.mode===18){
           const mapped=this._graphicsApertureOffset(physical);
           if(mapped>=0){
@@ -3744,7 +3744,7 @@ case 0x06:this._push(this.registers.ES);break;
       let planarChanged=false;
       for(let i=0;i<b.length;i++){
         const physical=o+i,value=b[i];
-        if(this.mode===19&&physical<0x10000){this.framebuffer[physical]=value;this.markDirtyBytes(physical,1);continue;}
+        if((this.mode===19||VirtualVGA.VBE_MODES[this.mode])&&physical<0x10000){const address=this.mode===19?physical:this.bank*65536+physical;this.framebuffer[address]=value;this.markDirtyBytes(address,1);continue;}
         if(this.mode===18){
           const mapped=this._graphicsApertureOffset(physical);
           if(mapped>=0){

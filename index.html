@@ -2743,6 +2743,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       this.sizeBytes=sizeMiB*1024*1024;this.pageSize=4096;this.pages=new Map();this.regions=[];this.devices=[];
     }
     check(address,length=1){address=Number(address);length=Number(length);if(!Number.isSafeInteger(address)||!Number.isSafeInteger(length)||address<0||length<0||address+length>this.sizeBytes)throw new RangeError("Virtual memory access is outside configured RAM.");return address;}
+    checkBus(address,length=1){address=Number(address);length=Number(length);if(!Number.isSafeInteger(address)||!Number.isSafeInteger(length)||address<0||length<0||address+length>0x100000000)throw new RangeError("Physical address is outside the 32-bit bus.");let cursor=address,end=address+length;while(cursor<end){if(cursor<this.sizeBytes){cursor=Math.min(end,this.sizeBytes);continue;}const d=this.devices.find(x=>cursor>=x.start&&cursor<x.end);if(!d)throw new RangeError("Physical address is not backed by RAM or a mapped device at 0x"+cursor.toString(16)+".");cursor=Math.min(end,d.end);}return address;}
     map(address,length,permissions="rw"){
       this.check(address,length);if(!length||!/^(r|rw|rx|rwx|x)$/.test(permissions))throw new TypeError("Invalid memory region or permissions.");
       const end=address+length;if(this.regions.some(r=>address<r.end&&end>r.start))throw new Error("Virtual memory regions cannot overlap.");
@@ -2750,13 +2751,37 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     }
     unmap(address,length){this.check(address,length);const end=address+length;if(!length)return;const remaining=[];for(const r of this.regions){if(r.end<=address||r.start>=end){remaining.push(r);continue;}if(r.start<address)remaining.push({start:r.start,end:address,permissions:r.permissions});if(r.end>end)remaining.push({start:end,end:r.end,permissions:r.permissions});}this.regions=remaining;let cursor=address;while(cursor<end){const page=Math.floor(cursor/this.pageSize),within=cursor%this.pageSize,count=Math.min(end-cursor,this.pageSize-within),data=this.pages.get(page);if(data){data.fill(0,within,within+count);if(data.every(byte=>byte===0))this.pages.delete(page);}cursor+=count;}}
     protect(address,length,permissions){this.check(address,length);if(!/^(r|rw|rx|rwx|x)$/.test(permissions))throw new TypeError("Invalid memory permissions.");const end=address+length;if(!length)return;let cursor=address;const ordered=this.regions.filter(r=>r.end>address&&r.start<end).sort((a,b)=>a.start-b.start);for(const r of ordered){if(r.start>cursor)break;cursor=Math.max(cursor,Math.min(end,r.end));if(cursor===end)break;}if(cursor!==end)throw new Error("Cannot protect unmapped memory.");const next=[];for(const r of this.regions){if(r.end<=address||r.start>=end){next.push(r);continue;}if(r.start<address)next.push({start:r.start,end:address,permissions:r.permissions});next.push({start:Math.max(address,r.start),end:Math.min(end,r.end),permissions});if(r.end>end)next.push({start:end,end:r.end,permissions:r.permissions});}this.regions=next;}
-    access(address,length,mode){this.check(address,length);const end=address+length;let cursor=address;for(const r of this.regions.filter(x=>x.end>address&&x.start<end).sort((a,b)=>a.start-b.start)){if(r.start>cursor||!r.permissions.includes(mode))throw new Error("Virtual memory access violation ("+mode+").");cursor=Math.max(cursor,Math.min(end,r.end));if(cursor===end)return;}if(length===0)return;throw new Error("Virtual memory access violation ("+mode+").");}
-    registerDevice(start,length,handlers){this.check(start,length);if(!length||!handlers||typeof handlers.read!=="function"||typeof handlers.write!=="function")throw new TypeError("Invalid memory device.");const end=start+length;if(this.devices.some(d=>start<d.end&&end>d.start))throw new Error("Memory devices overlap.");const d={start,end,read:handlers.read,write:handlers.write};this.devices.push(d);return d;}
-    transfer(address,bytes,write){this.access(address,bytes.length,write?"w":"r");let offset=0;while(offset<bytes.length){const at=address+offset,d=this.devices.find(x=>at>=x.start&&at<x.end);if(d){const n=Math.min(bytes.length-offset,d.end-at),v=bytes.subarray(offset,offset+n);if(write)d.write(at-d.start,v);else d.read(at-d.start,v);offset+=n;continue;}let n=Math.min(bytes.length-offset,this.pageSize-at%this.pageSize);for(const x of this.devices)if(x.start>at)n=Math.min(n,x.start-at);const page=Math.floor(at/this.pageSize),within=at%this.pageSize;let data=this.pages.get(page);if(!data){if(!write)bytes.fill(0,offset,offset+n);else{data=new Uint8Array(this.pageSize);this.pages.set(page,data);}}if(write)data.set(bytes.subarray(offset,offset+n),within);else if(data)bytes.set(data.subarray(within,within+n),offset);offset+=n;}return bytes;}
-
+    access(address,length,mode){
+      this.checkBus(address,length);if(!["r","w","x"].includes(mode))throw new TypeError("Invalid memory access mode.");
+      let cursor=address,end=address+length;
+      while(cursor<end){
+        if(cursor>=this.sizeBytes){const d=this.devices.find(x=>cursor>=x.start&&cursor<x.end);if(!d||!d.permissions.includes(mode))throw new Error("Physical device access violation ("+mode+").");cursor=Math.min(end,d.end);continue;}
+        const region=this.regions.find(r=>cursor>=r.start&&cursor<r.end);if(!region||!region.permissions.includes(mode))throw new Error("Virtual memory access violation ("+mode+").");cursor=Math.min(end,region.end,this.sizeBytes);
+      }
+    }
+    registerDevice(start,length,handlers){
+      start=Number(start);length=Number(length);
+      if(!Number.isSafeInteger(start)||!Number.isSafeInteger(length)||start<0||length<=0||start+length>0x100000000||start<this.sizeBytes)throw new RangeError("Memory devices must occupy a valid, non-RAM physical address range.");
+      if(!handlers||typeof handlers.read!=="function"||typeof handlers.write!=="function")throw new TypeError("Invalid memory device.");
+      const end=start+length;if(this.devices.some(d=>start<d.end&&end>d.start))throw new Error("Memory devices overlap.");
+      const d={start,end,read:handlers.read,write:handlers.write,permissions:handlers.permissions||"rwx",name:handlers.name||"memory device"};this.devices.push(d);this.devices.sort((a,b)=>a.start-b.start);return d;
+    }
+    transfer(address,bytes,write){
+      this.access(address,bytes.length,write?"w":"r");let offset=0;
+      while(offset<bytes.length){
+        const at=address+offset,d=this.devices.find(x=>at>=x.start&&at<x.end);
+        if(d){const n=Math.min(bytes.length-offset,d.end-at),v=bytes.subarray(offset,offset+n);if(write)d.write(at-d.start,v);else d.read(at-d.start,v);offset+=n;continue;}
+        if(at>=this.sizeBytes)throw new RangeError("Physical bus hole at 0x"+at.toString(16)+".");
+        let n=Math.min(bytes.length-offset,this.pageSize-at%this.pageSize,this.sizeBytes-at);
+        for(const x of this.devices)if(x.start>at)n=Math.min(n,x.start-at);
+        const page=Math.floor(at/this.pageSize),within=at%this.pageSize;let data=this.pages.get(page);
+        if(!data){if(!write)bytes.fill(0,offset,offset+n);else{data=new Uint8Array(this.pageSize);this.pages.set(page,data);}}
+        if(write)data.set(bytes.subarray(offset,offset+n),within);else if(data)bytes.set(data.subarray(within,within+n),offset);offset+=n;
+      }return bytes;
+    }
     read(address,length){if(!Number.isSafeInteger(length)||length<0||length>16*1024*1024)throw new RangeError("Read length is invalid or exceeds the 16 MiB safety limit.");return this.transfer(address,new Uint8Array(length),false);}
     write(address,bytes){if(!(bytes instanceof Uint8Array))throw new TypeError("Memory writes require Uint8Array data.");this.transfer(address,bytes,true);return bytes.length;}
-    stats(){return {sizeBytes:this.sizeBytes,residentPages:this.pages.size,residentBytes:this.pages.size*this.pageSize,regions:this.regions.length};}
+    stats(){return {sizeBytes:this.sizeBytes,residentPages:this.pages.size,residentBytes:this.pages.size*this.pageSize,regions:this.regions.length,devices:this.devices.length};}
   }
   class VirtualCPU {
     static REGISTER_NAMES=["EAX","ECX","EDX","EBX","ESP","EBP","ESI","EDI"];
@@ -3126,10 +3151,10 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     _translateLinear(linear,access="read"){
       if(!Number.isSafeInteger(linear)||linear<0||linear>0xffffffff)throw new RangeError("Linear address is outside the 32-bit address space.");
       if(access!=="read"&&access!=="write"&&access!=="execute")throw new TypeError("Invalid paging access type.");
-      if(!this._pagingEnabled()){const physical=this._physicalBusAddress(linear);this.memory.check(physical,1);return physical;}
+      if(!this._pagingEnabled()){const physical=this._physicalBusAddress(linear);this.memory.checkBus(physical,1);return physical;}
       const address=linear>>>0,pae=!!(this.controlRegisters.CR4&0x20),largeKey=(pae?"2m:":"4m:")+(address>>>(pae?21:22)),smallKey="4k:"+(address>>>12);
       let entry=this.tlb.get(smallKey)||this.tlb.get(largeKey);
-      if(entry){this.tlbHits++;this.tlb.delete(entry.key);this.tlb.set(entry.key,entry);this._checkTlbPermissions(entry,address,access);this._markTlbDirty(entry,address,access);const physical=this._physicalBusAddress((entry.frame|(address&entry.offsetMask))>>>0);try{this.memory.check(physical,1);}catch(error){this._pageFault(address,access,false,"cached physical page is outside RAM");}return physical;}
+      if(entry){this.tlbHits++;this.tlb.delete(entry.key);this.tlb.set(entry.key,entry);this._checkTlbPermissions(entry,address,access);this._markTlbDirty(entry,address,access);const physical=this._physicalBusAddress((entry.frame|(address&entry.offsetMask))>>>0);try{this.memory.checkBus(physical,1);}catch(error){this._pageFault(address,access,false,"cached physical page is outside the physical bus map");}return physical;}
       this.tlbMisses++;
       let pdeAddress,pde,pte=0n,pteAddress=0,frame,offsetMask,key,writable,userPage,dirtyAddress,large=false;
       if(pae){
@@ -3175,7 +3200,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
         this._checkTlbPermissions(entry,address,access);
       }
       this._cacheTlbEntry(key,entry);this._markTlbDirty(entry,address,access);
-      const physical=this._physicalBusAddress((entry.frame|(address&entry.offsetMask))>>>0);try{this.memory.check(physical,1);}catch(error){this._pageFault(address,access,false,"translated physical address is outside RAM");}return physical;
+      const physical=this._physicalBusAddress((entry.frame|(address&entry.offsetMask))>>>0);try{this.memory.checkBus(physical,1);}catch(error){this._pageFault(address,access,false,"translated physical address is outside the physical bus map");}return physical;
     }
     _readLinearBytes(address,length,access="read"){
       if(!Number.isSafeInteger(address)||!Number.isSafeInteger(length)||address<0||length<0||address+length>0x100000000)throw new RangeError("Linear memory read is outside the 32-bit address space.");
@@ -3667,24 +3692,68 @@ case 0x06:this._push(this.registers.ES);break;
   }
   class VirtualVGA{
     static EGA=[[0,0,0],[0,0,170],[0,170,0],[0,170,170],[170,0,0],[170,0,170],[170,85,0],[170,170,170],[85,85,85],[85,85,255],[85,255,85],[85,255,255],[255,85,85],[255,85,255],[255,255,85],[255,255,255]];
-    static VBE_MODES={257:{width:640,height:480,bpp:8},259:{width:800,height:600,bpp:8},261:{width:1024,height:768,bpp:8}};
-    constructor(memory){if(!(memory instanceof VirtualMemory))throw new TypeError("VGA requires virtual memory.");this.memory=memory;this.mode=3;this.width=640;this.height=400;this.palette=new Uint8Array(768);this.seq=new Uint8Array(8);this.gc=new Uint8Array(16);this.attr=new Uint8Array(32);this.crtc=new Uint8Array(32);this.seqIndex=this.gcIndex=this.crtcIndex=this.attrIndex=0;this.attrPhase=false;this.planes=Array.from({length:4},()=>new Uint8Array(65536));this.latches=new Uint8Array(4);this.framebuffer=new Uint8Array(64000);this.fontData=new Uint8Array(8192);this.fontHeight=16;this.bank=0;this.dacIndex=this.dacReadIndex=this.dacComponent=this.dacReadComponent=0;this.dacBits=6;this.pixelMask=255;this.dirty=true;this.frameNumber=0;for(let i=0;i<256;i++){const c=i<16?VirtualVGA.EGA[i]:[i,i,i];this.palette.set(c.map(v=>Math.round(v*63/255)),i*3);}this.aperture=memory.registerDevice(0xa0000,65536,{read:(o,b)=>this.apertureRead(o,b),write:(o,b)=>this.apertureWrite(o,b)});this.setMode(3);}
+    static LFB_BASE=0xe0000000;
+    static LFB_SIZE=16*1024*1024;
+    static VBE_MODES={
+      257:{width:640,height:480,bpp:8},259:{width:800,height:600,bpp:8},261:{width:1024,height:768,bpp:8},
+      272:{width:640,height:480,bpp:15},273:{width:640,height:480,bpp:16},274:{width:640,height:480,bpp:24},275:{width:640,height:480,bpp:32},
+      276:{width:800,height:600,bpp:16},277:{width:800,height:600,bpp:24},279:{width:1024,height:768,bpp:16},280:{width:1024,height:768,bpp:24},
+      282:{width:1280,height:1024,bpp:16},283:{width:1280,height:1024,bpp:24}
+    };
+    static modeLayout(spec){
+      const bytesPerPixel=Math.ceil(spec.bpp/8),pitch=spec.width*bytesPerPixel;
+      const direct=spec.bpp>8;
+      return {bytesPerPixel,pitch,size:pitch*spec.height,redMask:spec.bpp===15?5:spec.bpp===16?5:spec.bpp===24||spec.bpp===32?8:0,greenMask:spec.bpp===15?5:spec.bpp===16?6:spec.bpp===24||spec.bpp===32?8:0,blueMask:spec.bpp===15?5:spec.bpp===16?5:spec.bpp===24||spec.bpp===32?8:0,redPos:spec.bpp===15||spec.bpp===16?10:spec.bpp>=24?16:0,greenPos:spec.bpp===15?5:spec.bpp===16?5:spec.bpp>=24?8:0,bluePos:0,reservedMask:spec.bpp===32?8:0,reservedPos:spec.bpp===32?24:0,direct};
+    }
+    constructor(memory){
+      if(!(memory instanceof VirtualMemory))throw new TypeError("VGA requires virtual memory.");
+      this.memory=memory;this.mode=3;this.width=640;this.height=400;this.bpp=8;this.pitch=640;this.bytesPerPixel=1;this.palette=new Uint8Array(768);this.seq=new Uint8Array(8);this.gc=new Uint8Array(16);this.attr=new Uint8Array(32);this.crtc=new Uint8Array(32);this.seqIndex=this.gcIndex=this.crtcIndex=this.attrIndex=0;this.attrPhase=false;this.planes=Array.from({length:4},()=>new Uint8Array(65536));this.latches=new Uint8Array(4);this.framebuffer=new Uint8Array(64000);this.fontData=new Uint8Array(8192);this.fontHeight=16;this.bank=0;this.linearFramebufferEnabled=false;this.dacIndex=this.dacReadIndex=this.dacComponent=this.dacReadComponent=0;this.dacBits=6;this.pixelMask=255;this.dirty=true;this.frameNumber=0;
+      for(let i=0;i<256;i++){const c=i<16?VirtualVGA.EGA[i]:[i,i,i];this.palette.set(c.map(v=>Math.round(v*63/255)),i*3);}
+      this.aperture=memory.registerDevice(0xa0000,65536,{name:"VGA banked aperture",read:(o,b)=>this.apertureRead(o,b),write:(o,b)=>this.apertureWrite(o,b)});
+      this.linearAperture=memory.registerDevice(VirtualVGA.LFB_BASE,VirtualVGA.LFB_SIZE,{name:"VBE linear framebuffer",read:(o,b)=>this.linearRead(o,b),write:(o,b)=>this.linearWrite(o,b)});
+      this.setMode(3);
+    }
     apertureRead(o,b){if(this.mode===18){for(let i=0;i<b.length;i++){const a=o+i;for(let p=0;p<4;p++)this.latches[p]=this.planes[p][a];b[i]=this.latches[this.gc[4]&3];}}else if(this.mode===19||VirtualVGA.VBE_MODES[this.mode]){const a=this.mode===19?o:this.bank*65536+o;for(let i=0;i<b.length;i++)b[i]=this.framebuffer[a+i]??255;}else b.fill(255);}
     apertureWrite(o,b){if(this.mode===18){for(let i=0;i<b.length;i++)this.writePlanar(o+i,b[i]);}else if(this.mode===19||VirtualVGA.VBE_MODES[this.mode]){const a=this.mode===19?o:this.bank*65536+o,n=Math.max(0,Math.min(b.length,this.framebuffer.length-a));if(n)this.framebuffer.set(b.subarray(0,n),a);}this.dirty=true;}
+    linearRead(o,b){if(!this.linearFramebufferEnabled||!VirtualVGA.VBE_MODES[this.mode]){b.fill(255);return;}const n=Math.max(0,Math.min(b.length,this.framebuffer.length-o));if(n)b.set(this.framebuffer.subarray(o,o+n));if(n<b.length)b.fill(255,n);}
+    linearWrite(o,b){if(!this.linearFramebufferEnabled||!VirtualVGA.VBE_MODES[this.mode])return;const n=Math.max(0,Math.min(b.length,this.framebuffer.length-o));if(n)this.framebuffer.set(b.subarray(0,n),o);this.dirty=true;}
     writePlanar(a,v){const rotate=this.gc[3]&7,op=(this.gc[3]>>>3)&3,mask=this.gc[8],rot=((v>>>rotate)|(v<<(8-rotate)))&255;for(let p=0;p<4;p++){if(!(this.seq[2]&(1<<p)))continue;const latch=this.latches[p];let src=(this.gc[1]&(1<<p))?((this.gc[0]&(1<<p))?255:0):rot;let out=op===1?src&latch:op===2?src|latch:op===3?src^latch:src;this.planes[p][a]=((out&mask)|(latch&~mask))&255;}}
-    setMode(m){const spec=VirtualVGA.VBE_MODES[m];if(![0,3,7,18,19].includes(m)&&!spec)throw new RangeError("Unsupported VGA mode.");this.mode=m;this.bank=0;this.dirty=true;if(m===18){this.width=640;this.height=480;for(const p of this.planes)p.fill(0);this.seq[2]=15;this.gc[4]=0;this.gc[8]=255;}else if(m===19){this.width=320;this.height=200;this.framebuffer=new Uint8Array(64000);}else if(spec){this.width=spec.width;this.height=spec.height;this.framebuffer=new Uint8Array(spec.width*spec.height);}else{this.width=640;this.height=400;this.memory.write(m===7?0xb0000:0xb8000,new Uint8Array(4000));}}
-    setVbeMode(m){if(!VirtualVGA.VBE_MODES[m])return false;this.setMode(m);return true;}
+    setMode(m){
+      const spec=VirtualVGA.VBE_MODES[m];if(![0,3,7,18,19].includes(m)&&!spec)throw new RangeError("Unsupported VGA mode.");
+      this.mode=m;this.bank=0;this.linearFramebufferEnabled=false;this.dirty=true;
+      if(m===18){this.width=640;this.height=480;this.bpp=4;this.pitch=80;this.bytesPerPixel=0;for(const p of this.planes)p.fill(0);this.seq[2]=15;this.gc[4]=0;this.gc[8]=255;this.framebuffer=new Uint8Array(64000);}
+      else if(m===19){this.width=320;this.height=200;this.bpp=8;this.pitch=320;this.bytesPerPixel=1;this.framebuffer=new Uint8Array(64000);}
+      else if(spec){const layout=VirtualVGA.modeLayout(spec);if(layout.size>VirtualVGA.LFB_SIZE)throw new RangeError("VBE framebuffer exceeds the mapped linear aperture.");this.width=spec.width;this.height=spec.height;this.bpp=spec.bpp;this.pitch=layout.pitch;this.bytesPerPixel=layout.bytesPerPixel;this.framebuffer=new Uint8Array(layout.size);}
+      else{this.width=640;this.height=400;this.bpp=8;this.pitch=640;this.bytesPerPixel=1;this.framebuffer=new Uint8Array(64000);this.memory.write(m===7?0xb0000:0xb8000,new Uint8Array(4000));}
+    }
+    setVbeMode(m,linear=false){if(!VirtualVGA.VBE_MODES[m])return false;this.setMode(m);this.linearFramebufferEnabled=!!linear;return true;}
     setBank(n){const max=Math.ceil(this.framebuffer.length/65536)-1;if(!Number.isInteger(n)||n<0||n>max)return false;this.bank=n;this.dirty=true;return true;}
-    writePixel(x,y,c,xor=false){if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||y<0||x>=this.width||y>=this.height)return false;if(this.mode===18){const a=y*80+(x>>>3),bit=1<<(7-(x&7));for(let p=0;p<4;p++){const old=!!(this.planes[p][a]&bit),v=!!(c&(1<<p)),set=xor?old!==v:v;if(set)this.planes[p][a]|=bit;else this.planes[p][a]&=~bit;}}else if(this.mode===19||VirtualVGA.VBE_MODES[this.mode]){const a=y*this.width+x;this.framebuffer[a]=xor?this.framebuffer[a]^(c&255):c&255;}else return false;this.dirty=true;return true;}
-    readPixel(x,y){if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||y<0||x>=this.width||y>=this.height)return 0;if(this.mode===18){const a=y*80+(x>>>3),bit=1<<(7-(x&7));let c=0;for(let p=0;p<4;p++)if(this.planes[p][a]&bit)c|=1<<p;return c;}return this.mode===19||VirtualVGA.VBE_MODES[this.mode]?this.framebuffer[y*this.width+x]:0;}
+    _rgbToPacked(c){const r=(c>>>16)&255,g=(c>>>8)&255,b=c&255;if(this.bpp===15)return ((r>>>3)<<10)|((g>>>3)<<5)|(b>>>3);if(this.bpp===16)return ((r>>>3)<<11)|((g>>>2)<<5)|(b>>>3);if(this.bpp===24||this.bpp===32)return (r<<16)|(g<<8)|b;return c&255;}
+    _packedToRgb(a){if(this.bpp===15){const v=this.framebuffer[a]|(this.framebuffer[a+1]<<8);return [((v>>>10)&31)*255/31,((v>>>5)&31)*255/31,(v&31)*255/31];}if(this.bpp===16){const v=this.framebuffer[a]|(this.framebuffer[a+1]<<8);return [((v>>>11)&31)*255/31,((v>>>5)&63)*255/63,(v&31)*255/31];}if(this.bpp===24||this.bpp===32){return [this.framebuffer[a+2],this.framebuffer[a+1],this.framebuffer[a]];}return this.color(this.framebuffer[a]);}
+    writePixel(x,y,c,xor=false){
+      if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||y<0||x>=this.width||y>=this.height)return false;
+      if(this.mode===18){const a=y*80+(x>>>3),bit=1<<(7-(x&7));for(let p=0;p<4;p++){const old=!!(this.planes[p][a]&bit),v=!!(c&(1<<p)),set=xor?old!==v:v;if(set)this.planes[p][a]|=bit;else this.planes[p][a]&=~bit;}}
+      else{const a=y*this.pitch+x*this.bytesPerPixel;if(this.bpp===8)this.framebuffer[a]=xor?this.framebuffer[a]^(c&255):c&255;else{const packed=this._rgbToPacked(c>>>0),old=this.framebuffer[a]|(this.framebuffer[a+1]<<8),value=xor?old^packed:packed;this.framebuffer[a]=value&255;this.framebuffer[a+1]=(value>>>8)&255;if(this.bpp>=24){this.framebuffer[a+2]=(packed>>>16)&255;if(this.bpp===32)this.framebuffer[a+3]=255;}}}
+      this.dirty=true;return true;
+    }
+    readPixel(x,y){if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||y<0||x>=this.width||y>=this.height)return 0;if(this.mode===18){const a=y*80+(x>>>3),bit=1<<(7-(x&7));let c=0;for(let p=0;p<4;p++)if(this.planes[p][a]&bit)c|=1<<p;return c;}const a=y*this.pitch+x*this.bytesPerPixel;if(this.bpp===8)return this.framebuffer[a];const rgb=this._packedToRgb(a);return ((Math.round(rgb[0])&255)<<16)|((Math.round(rgb[1])&255)<<8)|(Math.round(rgb[2])&255);}
     setDac(i,r,g,b){const a=(i&255)*3,max=this.dacBits===8?255:63;this.palette[a]=Math.min(max,r);this.palette[a+1]=Math.min(max,g);this.palette[a+2]=Math.min(max,b);this.dirty=true;}
     loadFont(bytes,count,first,per){if(!(bytes instanceof Uint8Array)||!Number.isInteger(count)||count<1||count>256||first<0||first+count>256||per<1||per>32||bytes.length<count*per)throw new RangeError("Invalid font data.");for(let n=0;n<count;n++){const a=(first+n)*32;this.fontData.fill(0,a,a+32);this.fontData.set(bytes.subarray(n*per,(n+1)*per),a);}this.fontHeight=per;this.dirty=true;}
     install(cpu){for(const p of [0x3c0,0x3c1,0x3c2,0x3c4,0x3c5,0x3c6,0x3c7,0x3c8,0x3c9,0x3cc,0x3ce,0x3cf,0x3d4,0x3d5,0x3da])cpu.registerIoPort(p,{read:()=>this.readPort(p),write:v=>this.writePort(p,v)});}
     readPort(p){switch(p){case 0x3c1:return this.attr[this.attrIndex];case 0x3c5:return this.seq[this.seqIndex];case 0x3cf:return this.gc[this.gcIndex];case 0x3d5:return this.crtc[this.crtcIndex];case 0x3c8:return this.dacIndex;case 0x3c9:{const v=this.palette[this.dacReadIndex*3+this.dacReadComponent]||0;if(++this.dacReadComponent===3){this.dacReadComponent=0;this.dacReadIndex=(this.dacReadIndex+1)&255;}return v;}case 0x3da:this.attrPhase=false;return 8;default:return 255;}}
     writePort(p,v){v&=255;switch(p){case 0x3c0:if(!this.attrPhase){this.attrIndex=v&31;this.attrPhase=true;}else{this.attr[this.attrIndex]=v;this.attrPhase=false;}break;case 0x3c4:this.seqIndex=v&7;break;case 0x3c5:this.seq[this.seqIndex]=v;break;case 0x3ce:this.gcIndex=v&15;break;case 0x3cf:this.gc[this.gcIndex]=v;break;case 0x3d4:this.crtcIndex=v&31;break;case 0x3d5:this.crtc[this.crtcIndex]=v;break;case 0x3c6:this.pixelMask=v;break;case 0x3c7:this.dacReadIndex=v;this.dacReadComponent=0;break;case 0x3c8:this.dacIndex=v;this.dacComponent=0;break;case 0x3c9:this.palette[this.dacIndex*3+this.dacComponent]=v&(this.dacBits===8?255:63);if(++this.dacComponent===3){this.dacComponent=0;this.dacIndex=(this.dacIndex+1)&255;}break;}this.dirty=true;}
     color(i){const a=(i&255)*3,k=255/(this.dacBits===8?255:63);return [Math.round(this.palette[a]*k),Math.round(this.palette[a+1]*k),Math.round(this.palette[a+2]*k)];}
-    renderToCanvas(canvas){const ctx=canvas?.getContext?.("2d");if(!ctx)return false;const w=this.width,h=this.height;canvas.width=w;canvas.height=h;canvas.style.imageRendering="pixelated";canvas.style.aspectRatio=w+"/"+h;const img=ctx.createImageData(w,h),d=img.data;if(this.mode===18){for(let y=0;y<h;y++)for(let x=0;x<w;x++){const a=y*80+(x>>>3),bit=1<<(7-(x&7));let c=0;for(let p=0;p<4;p++)if(this.planes[p][a]&bit)c|=1<<p;const rgb=this.color(c),o=(y*w+x)*4;d[o]=rgb[0];d[o+1]=rgb[1];d[o+2]=rgb[2];d[o+3]=255;}}else if(this.mode===19||VirtualVGA.VBE_MODES[this.mode]){for(let i=0;i<w*h;i++){const rgb=this.color(this.framebuffer[i]),o=i*4;d[o]=rgb[0];d[o+1]=rgb[1];d[o+2]=rgb[2];d[o+3]=255;}}else{const b=this.memory.read(this.mode===7?0xb0000:0xb8000,4000),fallback=[];for(let i=0;i<2000;i++){const ch=b[i*2],attr=b[i*2+1],fg=this.color(attr&15),bg=this.color((attr>>>4)&7),x=i%80*8,y=Math.floor(i/80)*16,g=this.fontData.subarray(ch*32,ch*32+16);let custom=false;for(let r=0;r<16;r++)if(g[r]){custom=true;break;}for(let yy=0;yy<16;yy++)for(let xx=0;xx<8;xx++){const on=custom&&!!(g[yy]&(128>>>xx)),o=((y+yy)*w+x+xx)*4,c=on?fg:bg;d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=255;}if(!custom&&ch>=33)fallback.push({ch,x,y,fg});}ctx.putImageData(img,0,0);if(fallback.length){ctx.font="16px monospace";ctx.textBaseline="top";for(const item of fallback){ctx.fillStyle="rgb("+item.fg.join(",")+")";ctx.fillText(String.fromCharCode(item.ch),item.x,item.y);}}}if(fallback.length){ctx.font="16px monospace";ctx.textBaseline="top";for(const item of fallback){ctx.fillStyle="rgb("+item.fg.join(",")+")";ctx.fillText(String.fromCharCode(item.ch),item.x,item.y);}}this.dirty=false;this.frameNumber++;return true;}
-    snapshot(){return {mode:this.mode,width:this.width,height:this.height,bank:this.bank,frameNumber:this.frameNumber,dirty:this.dirty,planar:this.mode===18,vbe:!!VirtualVGA.VBE_MODES[this.mode]};}
+    renderToCanvas(canvas){
+      const ctx=canvas?.getContext?.("2d");if(!ctx)return false;const w=this.width,h=this.height;canvas.width=w;canvas.height=h;canvas.style.imageRendering="pixelated";canvas.style.aspectRatio=w+"/"+h;
+      const img=ctx.createImageData(w,h),d=img.data;let fallback=[];
+      if(this.mode===18){for(let y=0;y<h;y++)for(let x=0;x<w;x++){const a=y*80+(x>>>3),bit=1<<(7-(x&7));let c=0;for(let p=0;p<4;p++)if(this.planes[p][a]&bit)c|=1<<p;const rgb=this.color(c),o=(y*w+x)*4;d[o]=rgb[0];d[o+1]=rgb[1];d[o+2]=rgb[2];d[o+3]=255;}}
+      else if(this.bpp>8){for(let y=0;y<h;y++)for(let x=0;x<w;x++){const rgb=this._packedToRgb(y*this.pitch+x*this.bytesPerPixel),o=(y*w+x)*4;d[o]=rgb[0];d[o+1]=rgb[1];d[o+2]=rgb[2];d[o+3]=255;}}
+      else if(this.mode===19||VirtualVGA.VBE_MODES[this.mode]){for(let y=0;y<h;y++)for(let x=0;x<w;x++){const rgb=this.color(this.framebuffer[y*this.pitch+x]),o=(y*w+x)*4;d[o]=rgb[0];d[o+1]=rgb[1];d[o+2]=rgb[2];d[o+3]=255;}}
+      else{const b=this.memory.read(this.mode===7?0xb0000:0xb8000,4000);for(let i=0;i<2000;i++){const ch=b[i*2],attr=b[i*2+1],fg=this.color(attr&15),bg=this.color((attr>>>4)&7),x=i%80*8,y=Math.floor(i/80)*16,g=this.fontData.subarray(ch*32,ch*32+16);let custom=false;for(let r=0;r<16;r++)if(g[r]){custom=true;break;}for(let yy=0;yy<16;yy++)for(let xx=0;xx<8;xx++){const on=custom&&!!(g[yy]&(128>>>xx)),o=((y+yy)*w+x+xx)*4,c=on?fg:bg;d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=255;}if(!custom&&ch>=33)fallback.push({ch,x,y,fg});}}
+      ctx.putImageData(img,0,0);if(fallback.length){ctx.font="16px monospace";ctx.textBaseline="top";for(const item of fallback){ctx.fillStyle="rgb("+item.fg.join(",")+")";ctx.fillText(String.fromCharCode(item.ch),item.x,item.y);}}
+      this.dirty=false;this.frameNumber++;return true;
+    }
+    snapshot(){return {mode:this.mode,width:this.width,height:this.height,bpp:this.bpp,pitch:this.pitch,bank:this.bank,linearFramebufferEnabled:this.linearFramebufferEnabled,linearFramebufferBase:VirtualVGA.LFB_BASE,frameNumber:this.frameNumber,dirty:this.dirty,planar:this.mode===18,vbe:!!VirtualVGA.VBE_MODES[this.mode]};}
   }
   // Firmware bootstrap and BIOS services for El Torito no-emulation images.
   class VirtualBIOS{
@@ -3841,9 +3910,9 @@ case 0x06:this._push(this.registers.ES);break;
         if(ah===0x4f){
           const fn=al,ok=()=>{finish(c,false);c.registers.AX=0x004f;},bad=()=>{finish(c,true);c.registers.AX=0x014f;};
           try{
-            if(fn===0){const dst=c.physical(c.registers.ES,c.registers.DI),listDst=c.physical(c.registers.ES,(c.registers.DI+512)&65535),b=new Uint8Array(512),m=[0x101,0x103,0x105,0xffff],list=new Uint8Array(8);b.set([86,69,83,65]);b[4]=0;b[5]=2;b[14]=listOff&255;b[15]=listOff>>>8;b[16]=c.registers.ES&255;b[17]=c.registers.ES>>>8;const totalMemory=Math.min(65535,Math.ceil(this.hw.memory.sizeBytes/65536));b[18]=totalMemory&255;b[19]=totalMemory>>>8;m.forEach((v,i)=>{list[i*2]=v&255;list[i*2+1]=v>>>8;});this.hw.memory.write(dst,b);this.hw.memory.write(listDst,list);ok();}
-            else if(fn===1){const mode=c.registers.CX&0x3fff,spec=VirtualVGA.VBE_MODES[mode];if(!spec)throw Error("Unsupported mode");const b=new Uint8Array(256),w=(o,v)=>{b[o]=v&255;b[o+1]=v>>>8;};w(0,0x009b);b[2]=7;w(4,64);w(6,64);w(8,0xa000);w(16,spec.width);w(18,spec.width);w(20,spec.height);b[24]=1;b[25]=8;b[26]=1;b[27]=4;b[28]=64;this.hw.memory.write(c.physical(c.registers.ES,c.registers.DI),b);ok();}
-            else if(fn===2){const mode=c.registers.BX&0x3fff;if(c.registers.BX&0x4000||!this.vga.setVbeMode(mode))throw Error("Unsupported VBE mode or linear framebuffer request");this.videoMode=mode;this.videoColumns=Math.floor(this.vga.width/8);this.videoRows=Math.floor(this.vga.height/16);this.videoPage=0;this.output="";ok();}
+            if(fn===0){const dst=c.physical(c.registers.ES,c.registers.DI),listOffset=(c.registers.DI+512)&65535,listDst=c.physical(c.registers.ES,listOffset),b=new Uint8Array(512),m=[...Object.keys(VirtualVGA.VBE_MODES).map(Number),0xffff],list=new Uint8Array(m.length*2);b.set([86,69,83,65]);b[4]=0;b[5]=2;b[14]=listOffset&255;b[15]=listOffset>>>8;b[16]=c.registers.ES&255;b[17]=c.registers.ES>>>8;const totalMemory=Math.min(65535,Math.ceil(VirtualVGA.LFB_SIZE/65536));b[18]=totalMemory&255;b[19]=totalMemory>>>8;m.forEach((v,i)=>{list[i*2]=v&255;list[i*2+1]=v>>>8;});this.hw.memory.write(dst,b);this.hw.memory.write(listDst,list);ok();}
+            else if(fn===1){const mode=c.registers.CX&0x3fff,spec=VirtualVGA.VBE_MODES[mode];if(!spec)throw Error("Unsupported mode");const layout=VirtualVGA.modeLayout(spec),b=new Uint8Array(256),w=(o,v)=>{b[o]=v&255;b[o+1]=v>>>8;},d=(o,v)=>{w(o,v&65535);w(o+2,Math.floor(v/65536));};w(0,0x009b);b[2]=7;w(4,64);w(6,64);w(8,0xa000);w(16,layout.pitch);w(18,spec.width);w(20,spec.height);b[24]=1;b[25]=spec.bpp;b[26]=spec.bpp>8?6:4;b[27]=layout.bytesPerPixel;b[28]=64;d(40,VirtualVGA.LFB_BASE);w(50,layout.pitch);b[54]=layout.redMask;b[55]=layout.redPos;b[56]=layout.greenMask;b[57]=layout.greenPos;b[58]=layout.blueMask;b[59]=layout.bluePos;b[60]=layout.reservedMask;b[61]=layout.reservedPos;this.hw.memory.write(c.physical(c.registers.ES,c.registers.DI),b);ok();}
+            else if(fn===2){const mode=c.registers.BX&0x3fff,linear=!!(c.registers.BX&0x4000);if(!this.vga.setVbeMode(mode,linear))throw Error("Unsupported VBE mode");this.videoMode=mode;this.videoColumns=Math.floor(this.vga.width/8);this.videoRows=Math.floor(this.vga.height/16);this.videoPage=0;this.output="";ok();}
             else if(fn===3){c.registers.BX=this.videoMode;ok();}
             else if(fn===5){if((c.registers.BX&255)!==0)throw Error("Only window A is supported");if((c.registers.BX>>>8)===0){if(!this.vga.setBank(c.registers.DX&65535))throw Error("Invalid bank");ok();}else if((c.registers.BX>>>8)===1){c.registers.DX=this.vga.bank;ok();}else throw Error("Unsupported bank operation");}
             else bad();

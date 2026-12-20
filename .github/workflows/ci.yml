@@ -34,3 +34,6 @@ jobs:
 
       - name: Run CPU paging regression tests
         run: node scripts/paging-tests.mjs
+
+      - name: Run CPU privilege regression tests
+        run: node scripts/privilege-tests.mjs

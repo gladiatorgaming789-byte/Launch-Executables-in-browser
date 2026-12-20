@@ -40,3 +40,6 @@ jobs:
 
       - name: Run CPU exception regression tests
         run: node scripts/exception-tests.mjs
+
+      - name: Run adaptive compatibility regression tests
+        run: node scripts/compatibility-tests.mjs

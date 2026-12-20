@@ -10,9 +10,9 @@ new Function(source);
 function method(signature){
   const start=source.indexOf(signature);
   assert.notEqual(start,-1,"Missing method "+signature);
-  const end=source.indexOf("\n    }",start);
+  const end=source.indexOf("\n",start);
   assert.ok(end>start,"Could not locate end of "+signature);
-  return source.slice(start,end+6);
+  return source.slice(start,end);
 }
 const push32=new Function("return ({"+method("    _push32(value){")+"})._push32;")();
 const pop32=new Function("return ({"+method("    _pop32(){")+"})._pop32;")();

@@ -3232,6 +3232,18 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     _write8(seg,off,v){this.memory.write(this._segmentLinear(seg,off,"write"),new Uint8Array([v&255]));}
     _read16(seg,off){return this._read8(seg,off)|(this._read8(seg,this.addressSizeOverride?(off+1)>>>0:(off+1)&0xffff)<<8);}
     _write16(seg,off,v){this._write8(seg,off,v);this._write8(seg,this.addressSizeOverride?(off+1)>>>0:(off+1)&0xffff,v>>>8);}
+    _read32(seg,off){
+      const mask=this.addressSizeOverride?0xffffffff:0xffff,base=off>>>0;
+      const b0=this._read8(seg,base),b1=this._read8(seg,(base+1)&mask),b2=this._read8(seg,(base+2)&mask),b3=this._read8(seg,(base+3)&mask);
+      return (b0|(b1<<8)|(b2<<16)|(b3<<24))>>>0;
+    }
+    _write32(seg,off,value){
+      const mask=this.addressSizeOverride?0xffffffff:0xffff,base=off>>>0,n=value>>>0;
+      this._write8(seg,base,n);
+      this._write8(seg,(base+1)&mask,n>>>8);
+      this._write8(seg,(base+2)&mask,n>>>16);
+      this._write8(seg,(base+3)&mask,n>>>24);
+    }
     _fetch8(){const offset=this.registers.EIP>>>0;if(!this._code32()&&offset>0xffff)throw new Error("EIP exceeds a 16-bit code segment offset (#GP).");const v=this.memory.read(this._segmentLinear("CS",offset,"execute"),1)[0];if(this._code32())this.registers.EIP=(this.registers.EIP+1)>>>0;else this.registers.EIP=(this.registers.EIP+1)&0xffff;return v;}
     _fetch16(){const lo=this._fetch8();return lo|(this._fetch8()<<8);}
     _fetch32(){return (this._fetch16()|(this._fetch16()<<16))>>>0;}

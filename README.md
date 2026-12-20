@@ -2,38 +2,22 @@
 
 ## UI design rules for this branch
 
-The interface should feel like a **slightly advanced PC firmware / UEFI setup utility**: more structured and refined than a legacy text BIOS, while remaining unmistakably firmware rather than a desktop operating system.
+The interface should feel like a refined, slightly advanced PC firmware / UEFI setup utility. Keep the established **white, light-gray, and blue** palette while improving hierarchy, spacing, legibility, and ease of use.
 
-### Visual direction
-
-- Use a restrained, flat palette: dark navy firmware title bars and outer background, cool light-gray work surfaces, darker gray separators, and muted blue for small structural accents.
-- Keep layouts compact, information-dense, and clearly grouped with section headings, aligned labels, concise status text, and consistent spacing.
-- Use square geometry throughout: no rounded corners, pill controls, rounded cards, or decorative shapes.
-- Use flat colors only. Do not use gradients, glossy bevels, glass, blur, translucency, or decorative shadows.
-- Avoid persistent bright selection/highlight fills. Selected items should be identified quietly through typography, a thin border, or a restrained indicator. Hover should not flood controls with a contrasting background.
-- Maintain clear keyboard focus visibility without turning focused or selected controls into large colored highlight blocks.
-- Use compact system typography such as Tahoma and Lucida Console where appropriate. Keep headings restrained and avoid oversized dashboard-style typography.
-- Apply the same visual language to tabs, buttons, inputs, lists, dialogs, notifications, console panels, and virtual-machine utility windows.
-- Preserve usability on touch and narrow screens without changing the firmware visual identity.
-- Keep desktop application icons on the desktop background, not inside the firmware setup window. Their button surfaces remain transparent; only the square icon glyph tile may use a gray surface.
+- Use clean white work surfaces, pale blue-gray section surfaces, dark navy/blue title bars, and restrained medium-blue accents.
+- Keep a compact, information-dense firmware layout with clear headings, aligned labels, readable status information, and useful grouping.
+- Use square geometry throughout: no rounded corners or pill controls.
+- Use flat colors only. No gradients, glossy bevels, glass, blur, translucency, or decorative shadows.
+- Keep selection and hover states restrained and readable. Prefer thin blue indicators, subtle pale-blue backgrounds, and clear typography over bright highlight blocks.
+- Use compact system typography such as Tahoma and Lucida Console where appropriate.
+- Make common tasks discoverable and reduce unnecessary clicks. Add useful search, clear actions, keyboard shortcuts, and concise status feedback where they improve real workflows.
+- Keep desktop application icons on the desktop background, not inside the firmware setup window. Their button surfaces remain transparent; only the square icon glyph tile may use a light-gray surface.
 - All utility windows must remain movable and resizable where supported, and the desktop behind them must not be dimmed.
+- Preserve keyboard access and responsive touch usability.
 
-### Avoid
+Avoid Windows 11 / Fluent styling, rounded corners, pill buttons, gradients, blur, decorative shadows, oversized dashboard cards, and large bright selection fills.
 
-- Windows 11 / Fluent Design or conventional desktop taskbar and Start-menu styling.
-- Gradients, rounded corners, pill buttons, glossy bevels, glass effects, blur, translucent cards, and decorative shadows.
-- Large bright selection backgrounds, glowing focus rings, animated highlight effects, or hover fills that obscure the underlying layout.
-- Oversized spacing, oversized headings, decorative dashboard cards, or unnecessary visual ornament.
-
-### Implementation and review checklist
-
-1. Inspect the affected markup and neighboring styles before changing a component.
-2. Reuse the shared flat firmware palette and square control treatment.
-3. Review normal, selected, hovered, focused, disabled, error, and notification states; remove visual highlights that are stronger than the surrounding firmware UI.
-4. Preserve keyboard access and a subtle visible focus indicator.
-5. Verify mobile layout, window dragging, resizing, and non-modal behavior when relevant.
-
-**Acceptance rule:** the result should read as a refined firmware setup utility—not a modern desktop OS—and must use flat colors with square corners throughout.
+**Acceptance rule:** the result should read as a polished, modern firmware setup utility—not a desktop OS—and retain its white-and-blue identity.
 
 ## Operating-system ISO boot menu
 

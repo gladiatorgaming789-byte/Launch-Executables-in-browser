@@ -34,7 +34,7 @@ assert.equal(vga.width,640);assert.equal(vga.height,480);
 assert.equal(vga.setBank(1),true);
 memory.write(0xa0000,new Uint8Array([0x77]));
 assert.equal(vga.framebuffer[65536],0x77,"Banked aperture writes target the selected 64 KiB window.");
-assert.equal(vga.setBank(5),false);
+assert.equal(vga.setBank(256),false,"Bank selection must remain inside the 16 MiB framebuffer.");
 assert.equal(vga.setVbeMode(0x999),false);
 // The linear framebuffer is a mapped physical device outside installed RAM.
 assert.equal(vga.setVbeMode(0x110,true),true);

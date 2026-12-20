@@ -3709,7 +3709,7 @@ case 0x06:this._push(this.registers.ES);break;
     }
     constructor(memory){
       if(!(memory instanceof VirtualMemory))throw new TypeError("VGA requires virtual memory.");
-      this.memory=memory;this.mode=3;this.width=640;this.height=400;this.bpp=8;this.pitch=640;this.bytesPerPixel=1;this.palette=new Uint8Array(768);this.seq=new Uint8Array(8);this.gc=new Uint8Array(16);this.attr=new Uint8Array(32);this.crtc=new Uint8Array(32);this.seqIndex=this.gcIndex=this.crtcIndex=this.attrIndex=0;this.attrPhase=false;this.planes=Array.from({length:4},()=>new Uint8Array(65536));this.latches=new Uint8Array(4);this.framebuffer=new Uint8Array(64000);this.fontData=new Uint8Array(8192);this.fontHeight=16;this.bank=0;this.linearFramebufferEnabled=false;this.dacIndex=this.dacReadIndex=this.dacComponent=this.dacReadComponent=0;this.dacBits=6;this.pixelMask=255;this.videoEnabled=true;this.attrColorSelect=0;this.dirty=true;this.dirtyRect=null;this.frameNumber=0;this.displayStartX=0;this.displayStartY=0;this.virtualWidth=0;this.virtualHeight=0;this.imageData=null;
+      this.memory=memory;this.mode=3;this.width=640;this.height=400;this.bpp=8;this.pitch=640;this.bytesPerPixel=1;this.palette=new Uint8Array(768);this.seq=new Uint8Array(8);this.gc=new Uint8Array(16);this.attr=new Uint8Array(32);this.crtc=new Uint8Array(32);this.seqIndex=this.gcIndex=this.crtcIndex=this.attrIndex=0;this.attrPhase=false;this.planes=Array.from({length:4},()=>new Uint8Array(65536));this.latches=new Uint8Array(4);this.framebuffer=new Uint8Array(64000);this.fontData=new Uint8Array(8192);this.fontHeight=16;this.bank=0;this.linearFramebufferEnabled=false;this.dacIndex=this.dacReadIndex=this.dacComponent=this.dacReadComponent=0;this.dacState=0;this.dacBits=6;this.pixelMask=255;this.videoEnabled=true;this.attrColorSelect=0;this.dirty=true;this.dirtyRect=null;this.frameNumber=0;this.displayStartX=0;this.displayStartY=0;this.virtualWidth=0;this.virtualHeight=0;this.imageData=null;
       for(let i=0;i<256;i++){const c=i<16?VirtualVGA.EGA[i]:[i,i,i];this.palette.set(c.map(v=>Math.round(v*63/255)),i*3);}
       this.aperture=memory.registerDevice(0xa0000,65536,{name:"VGA banked aperture",read:(o,b)=>this.apertureRead(o,b),write:(o,b)=>this.apertureWrite(o,b)});
       this.linearAperture=memory.registerDevice(VirtualVGA.LFB_BASE,VirtualVGA.LFB_SIZE,{name:"VBE linear framebuffer",read:(o,b)=>this.linearRead(o,b),write:(o,b)=>this.linearWrite(o,b)});
@@ -3742,7 +3742,7 @@ case 0x06:this._push(this.registers.ES);break;
         const attrIndex=index&15,palette=this.attr[attrIndex]&63;
         const colorSelect=this.attr[0x14]&15;
         const high=(this.attr[0x10]&0x80)?(colorSelect<<4):(colorSelect&12)<<4;
-        return (palette&15)|high;
+        return (palette&((this.attr[0x10]&0x80)?15:63))|high;
       }
       if(this.mode===19||VirtualVGA.VBE_MODES[this.mode]?.bpp===8){
         if(this.attr[0x10]&0x40)return index;
@@ -3789,7 +3789,7 @@ case 0x06:this._push(this.registers.ES);break;
       case 0x3cf:return this.gc[this.gcIndex];
       case 0x3d5:return this.crtc[this.crtcIndex];
       case 0x3c6:return this.pixelMask;
-      case 0x3c7:return 3;
+      case 0x3c7:return this.dacState;
       case 0x3c8:return this.dacIndex;
       case 0x3c9:{const v=this.palette[this.dacReadIndex*3+this.dacReadComponent]||0;if(++this.dacReadComponent===3){this.dacReadComponent=0;this.dacReadIndex=(this.dacReadIndex+1)&255;}return v;}
       case 0x3da:this.attrPhase=false;return 8;
@@ -3812,8 +3812,8 @@ case 0x06:this._push(this.registers.ES);break;
           else this.crtc[this.crtcIndex]=v;
           break;
         case 0x3c6:this.pixelMask=v;break;
-        case 0x3c7:this.dacReadIndex=v;this.dacReadComponent=0;break;
-        case 0x3c8:this.dacIndex=v;this.dacComponent=0;break;
+        case 0x3c7:this.dacReadIndex=v;this.dacReadComponent=0;this.dacState=0;break;
+        case 0x3c8:this.dacIndex=v;this.dacComponent=0;this.dacState=3;break;
         case 0x3c9:this.palette[this.dacIndex*3+this.dacComponent]=v&(this.dacBits===8?255:63);if(++this.dacComponent===3){this.dacComponent=0;this.dacIndex=(this.dacIndex+1)&255;}break;
       }
       this.dirty=true;this.dirtyRect={x:0,y:0,w:this.width,h:this.height};

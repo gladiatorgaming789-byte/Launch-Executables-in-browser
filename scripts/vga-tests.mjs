@@ -120,6 +120,11 @@ vga.gc[5]=3;vga.gc[0]=5;vga.gc[8]=0xff;vga.planes.forEach(p=>p[4]=0x33);memory.r
 assert.deepEqual(vga.planes.map(p=>p[4]),[0xf3,0x33,0xf3,0x33],"Write mode 3 combines set/reset with rotated CPU bit mask.");
 vga.attr[0]=5;vga.attr[0x14]=0;vga.gc[5]=0;
 assert.equal(vga.mapAttributeColor(0),5,"Planar pixels pass through the attribute palette.");
+vga.attr[0]=0x2d;vga.attr[0x14]=0x0c;vga.attr[0x10]=0;
+assert.equal(vga.mapAttributeColor(0),0xed,"EGA palette high bits combine with color-select bits.");
+vga.attr[0x10]=0x80;
+assert.equal(vga.mapAttributeColor(0),0xcd,"P54S routes all color-select bits into the DAC index.");
+vga.attr[0x10]=0;
 vga.writePort(0x3c0,0x20);assert.equal(vga.videoEnabled,true);
 vga.writePort(0x3c0,0x00);vga.writePort(0x3c0,0x00);vga.writePort(0x3c0,0x01);assert.equal(vga.attr[0],1,"Attribute controller index/data flip-flop works.");
 vga.crtc[0x11]=0x80;vga.crtc[0]=0x12;vga.writePort(0x3d4,0);vga.writePort(0x3d5,0x55);assert.equal(vga.crtc[0],0x12,"CRTC protection blocks writes to protected timing registers.");
@@ -132,8 +137,8 @@ vga.setMode(19);assert.equal(vga.mapAttributeColor(0xab),0xab,"Mode 13h enables 
 vga.setVbeMode(0x101);assert.equal(vga.mapAttributeColor(0xab),0xab,"8-bit VBE modes enable direct indexed-color output.");
 
 // DAC register component sequencing and programmable font storage.
-vga.writePort(0x3c8,7);[63,32,16].forEach(x=>vga.writePort(0x3c9,x));
-vga.writePort(0x3c7,7);assert.deepEqual([vga.readPort(0x3c9),vga.readPort(0x3c9),vga.readPort(0x3c9)],[63,32,16]);
+vga.writePort(0x3c8,7);assert.equal(vga.readPort(0x3c7),3,"DAC reports write state.");[63,32,16].forEach(x=>vga.writePort(0x3c9,x));
+vga.writePort(0x3c7,7);assert.equal(vga.readPort(0x3c7),0,"DAC reports read state.");assert.deepEqual([vga.readPort(0x3c9),vga.readPort(0x3c9),vga.readPort(0x3c9)],[63,32,16]);
 vga.loadFont(new Uint8Array([0x80,0x40,0x20,0x10]),4,65,1);
 assert.equal(vga.fontData[65*32],0x80);
 assert.equal(vga.fontData[68*32],0x10);

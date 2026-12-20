@@ -41,9 +41,9 @@ function extractClass(declaration){
 const Memory=new Function(extractClass("class VirtualMemory")+";return VirtualMemory;")();
 const RealModeCPU=new Function("VirtualMemory","VirtualCompatibilityPolicy",extractClass("class VirtualRealModeCPU")+";return VirtualRealModeCPU;")(Memory,Policy);
 const BIOS=new Function("VirtualRealModeCPU",extractClass("class VirtualBIOS")+";return VirtualBIOS;")();
-function makeCpu(bytes,enabled=true){
+function makeCpu(bytes,enabled=true,ax=0){
   const memory=new Memory(1);
-  const cpu=new RealModeCPU(0,memory);memory.write(0,Uint8Array.from(bytes));cpu.state="ready";cpu.compatibilityPolicy.enabled=enabled;return cpu;
+  const cpu=new RealModeCPU(0,memory);memory.write(0,Uint8Array.from(bytes));cpu.state="ready";cpu.registers.AX=ax;cpu.compatibilityPolicy.enabled=enabled;return cpu;
 }
 function installSystemServices(cpu){
   const bios=new BIOS({memory:cpu.memory,realModeCpus:[cpu]});
@@ -51,15 +51,15 @@ function installSystemServices(cpu){
 }
 
 // The INT 15h A20 services are real implementations, not skipped operations.
-const queryCpu=makeCpu([0xb8,0x02,0x24,0xcd,0x15,0xf4],true);
+const queryCpu=makeCpu([0xcd,0x15,0xf4],true,0x2402);
 queryCpu.a20Enabled=true;installSystemServices(queryCpu);
-const queryResult=await queryCpu.runAsync({maxInstructions:3});
+const queryResult=await queryCpu.runAsync({maxInstructions:2});
 assert.equal(queryResult.state,"halted");
 assert.equal(queryCpu.registers.AX,1,"AX=2402h must return the current A20 state in AL.");
 assert.equal(queryCpu.registers.FLAGS&1,0,"Successful A20 query must clear carry.");
 assert.equal(queryCpu.compatibilityPolicy.snapshot().runRecoveryCount,0,"Implemented BIOS services must not count as recoveries.");
 
-const enableCpu=makeCpu([0xb8,0x01,0x24,0xcd,0x15,0xf4],true);
+const enableCpu=makeCpu([0xcd,0x15,0xf4],true,0x2401);
 installSystemServices(enableCpu);
 await enableCpu.runAsync({maxInstructions:3});
 assert.equal(enableCpu.a20Enabled,true,"AX=2401h must enable A20.");
@@ -67,7 +67,7 @@ assert.equal(enableCpu.registers.FLAGS&1,0);
 
 // Adaptive mode converts only an unsupported optional BIOS call into the
 // documented AH=86h / CF=1 result, then returns to the caller.
-const adaptiveCpu=makeCpu([0xb8,0x99,0x24,0xcd,0x15,0xf4],true);
+const adaptiveCpu=makeCpu([0xcd,0x15,0xf4],true,0x2499);
 const adaptiveBios=installSystemServices(adaptiveCpu);
 const adaptiveResult=await adaptiveCpu.runAsync({maxInstructions:3});
 assert.equal(adaptiveResult.state,"halted");
@@ -79,7 +79,7 @@ assert.ok(adaptiveBios.log.some(line=>line.includes("ADAPTIVE COMPATIBILITY")));
 
 // Strict mode preserves the unhandled interrupt's IVT transfer and leaves
 // the interrupt frame for the guest's own handler.
-const strictCpu=makeCpu([0xb8,0x99,0x24,0xcd,0x15,0xf4],false);
+const strictCpu=makeCpu([0xcd,0x15,0xf4],false,0x2499);
 strictCpu.memory.write(0x15*4,Uint8Array.of(0x10,0x00,0x00,0x00));
 const strictBios=installSystemServices(strictCpu);
 const strictResult=await strictCpu.runAsync({maxInstructions:3});

@@ -32,7 +32,7 @@ vga.writePort(0x3d4,1);vga.writePort(0x3d5,99);
 assert.equal(vga.textColumns(),100);assert.equal(vga.width,800,"CRTC horizontal display end updates text geometry.");
 vga.writePort(0x3d4,9);vga.writePort(0x3d5,7);
 assert.equal(vga.characterHeight(),8);
-vga.writePort(0x3d4,0x12);vga.writePort(0x3d5,0x7f);
+vga.writePort(0x3d4,7);vga.writePort(0x3d5,vga.crtc[7]&~2);vga.writePort(0x3d4,0x12);vga.writePort(0x3d5,0x7f);
 assert.equal(vga.verticalDisplayEnd(),127);assert.equal(vga.height,128,"CRTC vertical display end updates text geometry.");
 assert.throws(()=>vga.advanceTiming(-1),/timing ticks/i,"Negative timing advances are rejected.");
 assert.throws(()=>vga.advanceTiming(10000001),/timing ticks/i,"Unbounded timing advances are rejected.");

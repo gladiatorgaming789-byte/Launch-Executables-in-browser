@@ -31,7 +31,7 @@ function extractClass(declaration){
     if(q){if(escape)escape=false;else if(ch==="\\\\")escape=true;else if(ch===q)q="";continue;}
     if(ch==="/"&&next==="/"){inLine=true;i++;continue;}
     if(ch==="/"&&next==="*"){inBlock=true;i++;continue;}
-    if(ch==="'"||ch==='"'||ch==="`"){q=ch;continue;}
+    if(ch==="'"||ch==='"'||ch==="\`"){q=ch;continue;}
     if(ch==="{")nesting++;
     else if(ch==="}"&&--nesting===0){finish=i+1;break;}
   }
@@ -40,31 +40,53 @@ function extractClass(declaration){
 }
 const Memory=new Function(extractClass("class VirtualMemory")+";return VirtualMemory;")();
 const RealModeCPU=new Function("VirtualMemory","VirtualCompatibilityPolicy",extractClass("class VirtualRealModeCPU")+";return VirtualRealModeCPU;")(Memory,Policy);
-function makeCpu(bytes,enabled=true,fpuAvailable=false){
+const BIOS=new Function("VirtualRealModeCPU",extractClass("class VirtualBIOS")+";return VirtualBIOS;")();
+function makeCpu(bytes,enabled=true){
   const memory=new Memory(1);memory.write(0,Uint8Array.from(bytes));
-  const cpu=new RealModeCPU(0,memory);cpu.state="ready";cpu.compatibilityPolicy.enabled=enabled;cpu.fpuAvailable=fpuAvailable;return cpu;
+  const cpu=new RealModeCPU(0,memory);cpu.state="ready";cpu.compatibilityPolicy.enabled=enabled;return cpu;
 }
-// FWAIT is the first built-in fallback: with no x87 device configured, the
-// instruction has no device work to wait for and can safely retire as a no-op.
-const fwaitCpu=makeCpu([0x66,0x9b,0xf4],true,false);
-const fwaitResult=await fwaitCpu.runAsync({maxInstructions:2});
-assert.equal(fwaitResult.state,"halted","Compatible FWAIT should allow the following HLT to execute.");
-assert.equal(fwaitResult.totalInstructions,2,"Recovered FWAIT and HLT should both retire.");
-assert.equal(fwaitCpu.compatibilityPolicy.snapshot().runRecoveryCount,1);
-assert.equal(fwaitResult.recentInstructions[0].compatibilityRecovery!==undefined,true,"Recovery must be visible in the instruction trace.");
-assert.equal(fwaitCpu.registers.IP,3,"Prefixed FWAIT must resume after the actual opcode.");
+function installSystemServices(cpu){
+  const bios=new BIOS({memory:cpu.memory,realModeCpus:[cpu]});
+  bios.installSystemServices();return bios;
+}
 
-const strictFwait=makeCpu([0x9b],false,false);
-assert.throws(()=>strictFwait.step(),/Unsupported real-mode opcode 0x9b/,"Strict mode must retain the unsupported-opcode fault.");
-assert.equal(strictFwait.state,"faulted");
+// The INT 15h A20 services are real implementations, not skipped operations.
+const queryCpu=makeCpu([0xb8,0x02,0x24,0xcd,0x15,0xf4],true);
+queryCpu.a20Enabled=true;installSystemServices(queryCpu);
+const queryResult=await queryCpu.runAsync({maxInstructions:3});
+assert.equal(queryResult.state,"halted");
+assert.equal(queryCpu.registers.AX,1,"AX=2402h must return the current A20 state in AL.");
+assert.equal(queryCpu.registers.FLAGS&1,0,"Successful A20 query must clear carry.");
+assert.equal(queryCpu.compatibilityPolicy.snapshot().runRecoveryCount,0,"Implemented BIOS services must not count as recoveries.");
 
-const fpuPresent=makeCpu([0x9b],true,true);
-assert.throws(()=>fpuPresent.step(),/Unsupported real-mode opcode 0x9b/,"The no-FPU fallback must not run when an FPU is present.");
-assert.equal(fpuPresent.state,"faulted");
+const enableCpu=makeCpu([0xb8,0x01,0x24,0xcd,0x15,0xf4],true);
+installSystemServices(enableCpu);
+await enableCpu.runAsync({maxInstructions:3});
+assert.equal(enableCpu.a20Enabled,true,"AX=2401h must enable A20.");
+assert.equal(enableCpu.registers.FLAGS&1,0);
 
-const protectedFwait=makeCpu([0x9b],true,false);
-protectedFwait.protectedMode=true;
-assert.throws(()=>protectedFwait.step(),/Unsupported real-mode opcode 0x9b/,"The real-mode-only fallback must not suppress protected-mode exceptions.");
-assert.equal(protectedFwait.state,"faulted");
+// Adaptive mode converts only an unsupported optional BIOS call into the
+// documented AH=86h / CF=1 result, then returns to the caller.
+const adaptiveCpu=makeCpu([0xb8,0x99,0x24,0xcd,0x15,0xf4],true);
+const adaptiveBios=installSystemServices(adaptiveCpu);
+const adaptiveResult=await adaptiveCpu.runAsync({maxInstructions:3});
+assert.equal(adaptiveResult.state,"halted");
+assert.equal(adaptiveCpu.registers.AX,0x8699,"Unsupported INT 15h service must return AH=86h.");
+assert.equal(adaptiveCpu.registers.FLAGS&1,1,"Unsupported INT 15h service must set carry.");
+assert.equal(adaptiveCpu.compatibilityPolicy.snapshot().runRecoveryCount,1);
+assert.equal(adaptiveCpu.compatibilityPolicy.snapshot().recentRecoveries[0].category,"bios-unsupported-int15");
+assert.ok(adaptiveBios.log.some(line=>line.includes("ADAPTIVE COMPATIBILITY")));
 
-console.log("Compatibility tests passed: built-in no-FPU FWAIT fallback, strict default, allowlisted recovery, unsafe fallback rejection, handler isolation, and recovery limits.");
+// Strict mode preserves the unhandled interrupt's IVT transfer and leaves
+// the interrupt frame for the guest's own handler.
+const strictCpu=makeCpu([0xb8,0x99,0x24,0xcd,0x15,0xf4],false);
+strictCpu.memory.write(0x15*4,Uint8Array.of(0x10,0x00,0x00,0x00));
+const strictBios=installSystemServices(strictCpu);
+const strictResult=await strictCpu.runAsync({maxInstructions:3});
+assert.equal(strictResult.state,"halted");
+assert.equal(strictCpu.registers.IP,0x11,"Strict mode must execute the IVT target.");
+assert.equal(strictCpu.registers.AX,0x2499,"Strict mode must not rewrite the caller's AX.");
+assert.equal(strictCpu.compatibilityPolicy.snapshot().runRecoveryCount,0);
+assert.ok(strictBios.log.some(line=>line.includes("strict mode transferred control")));
+
+console.log("Compatibility tests passed: policy safety, BIOS INT 15h A20 services, adaptive unsupported-service response, and strict IVT behavior.");

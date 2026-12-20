@@ -201,6 +201,8 @@ vga.crtc[0x0e]=0;vga.crtc[0x0f]=0;vga.crtc[0x0a]=0;vga.crtc[0x0b]=0;
 vga.dirty=true;vga.dirtyRect={x:0,y:0,w:vga.width,h:vga.height};
 assert.equal(vga.renderToCanvas(canvas),true);
 assert.deepEqual(Array.from(lastImage.data.slice(0,3)),[0,0,170],"Enabled text cursor inverts the cursor scanline.");
+vga.advanceTiming(16000);assert.equal(vga.renderToCanvas(canvas),true,"Cursor blink phase invalidates the text display.");
+assert.deepEqual(Array.from(lastImage.data.slice(0,3)),[255,255,255],"Cursor blink hides the cursor during its off phase.");
 vga.crtc[0x0a]=0x20;vga.dirty=true;vga.dirtyRect={x:0,y:0,w:vga.width,h:vga.height};
 vga.renderToCanvas(canvas);
 assert.deepEqual(Array.from(lastImage.data.slice(0,3)),[255,255,255],"Cursor disable bit hides the hardware cursor.");

@@ -3812,7 +3812,7 @@ case 0x06:this._push(this.registers.ES);break;
     }
     readStatus(){
       const phase=this.timingTicks%this.frameTicks;
-      const active=phase<this.retraceStart;
+      const active=phase<this.retraceStart||phase>=this.retraceEnd;
       const retrace=phase>=this.retraceStart&&phase<this.retraceEnd;
       return (active?1:0)|(retrace?8:0);
     }

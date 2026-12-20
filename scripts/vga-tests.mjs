@@ -16,7 +16,7 @@ function extractClass(startMarker,endMarker){
 }
 const VirtualMemory=new Function("return ("+extractClass("class VirtualMemory {","\n  class VirtualCPU")+ ")")();
 const VirtualVGA=new Function("VirtualMemory","return ("+extractClass("class VirtualVGA{","\n  // Firmware bootstrap")+ ")")(VirtualMemory);
-const memory=new VirtualMemory(4);
+const memory=new VirtualMemory(4);memory.map(0,memory.sizeBytes,"rwx");
 const vga=new VirtualVGA(memory);
 assert.equal(memory.devices.length,1,"VGA aperture is registered with physical memory.");
 vga.setMode(19);

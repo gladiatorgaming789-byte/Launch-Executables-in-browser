@@ -65,6 +65,12 @@ await enableCpu.runAsync({maxInstructions:3});
 assert.equal(enableCpu.a20Enabled,true,"AX=2401h must enable A20.");
 assert.equal(enableCpu.registers.FLAGS&1,0);
 
+const disableCpu=makeCpu([0xcd,0x15,0xf4],true,0x2404);
+disableCpu.a20Enabled=true;installSystemServices(disableCpu);
+await disableCpu.runAsync({maxInstructions:2});
+assert.equal(disableCpu.a20Enabled,false,"AX=2404h must disable A20.");
+assert.equal(disableCpu.registers.FLAGS&1,0);
+
 // Adaptive mode converts only an unsupported optional BIOS call into the
 // documented AH=86h / CF=1 result, then returns to the caller.
 const adaptiveCpu=makeCpu([0xcd,0x15,0xf4],true,0x2499);

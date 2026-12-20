@@ -102,6 +102,35 @@ vga.writePort(0x3c4,2);vga.writePort(0x3c5,1);memory.write(0xa0001,new Uint8Arra
 assert.equal(vga.planes[0][1],0x40);assert.equal(vga.planes[1][1],0);
 assert.equal(vga.planes[2][1],0);assert.equal(vga.planes[3][1],0);
 
+// VGA planar read/write modes, attribute mapping, and CRTC registers.
+vga.setMode(18);
+vga.planes[0][0]=0xaa;vga.planes[1][0]=0x55;vga.planes[2][0]=0xf0;vga.planes[3][0]=0x0f;
+vga.gc[5]=0x08;vga.gc[7]=0x01;vga.gc[2]=0;
+assert.equal(memory.read(0xa0000,1)[0],0x55,"Read mode 1 compares cared planes bit-by-bit.");
+vga.gc[2]=1;
+assert.equal(memory.read(0xa0000,1)[0],0xaa,"Read mode 1 honors color-compare bits.");
+vga.gc[5]=0;vga.gc[3]=0;vga.gc[8]=0xff;vga.gc[1]=0;vga.seq[2]=15;
+vga.planes.forEach(p=>p[1]=0x0f);memory.read(0xa0001,1);vga.writePlanar(1,0xf0);
+assert.deepEqual(vga.planes.map(p=>p[1]),[0xf0,0xf0,0xf0,0xf0],"Write mode 0 writes rotated CPU data.");
+vga.planes.forEach(p=>p[2]=0x3c);memory.read(0xa0002,1);vga.gc[5]=1;vga.writePlanar(2,0xff);
+assert.deepEqual(vga.planes.map(p=>p[2]),[0x3c,0x3c,0x3c,0x3c],"Write mode 1 copies loaded latches.");
+vga.gc[5]=2;vga.planes.forEach(p=>p[3]=0);memory.read(0xa0003,1);vga.writePlanar(3,5);
+assert.deepEqual(vga.planes.map(p=>p[3]),[0xff,0,0xff,0],"Write mode 2 expands CPU color bits per plane.");
+vga.gc[5]=3;vga.gc[0]=5;vga.gc[8]=0xff;vga.planes.forEach(p=>p[4]=0x33);memory.read(0xa0004,1);vga.writePlanar(4,0xc0);
+assert.deepEqual(vga.planes.map(p=>p[4]),[0xf3,0x33,0xf3,0x33],"Write mode 3 combines set/reset with rotated CPU bit mask.");
+vga.attr[0]=5;vga.attr[0x14]=0;vga.gc[5]=0;
+assert.equal(vga.mapAttributeColor(0),5,"Planar pixels pass through the attribute palette.");
+vga.writePort(0x3c0,0x20);assert.equal(vga.videoEnabled,true);
+vga.writePort(0x3c0,0x00);vga.writePort(0x3c0,0x01);assert.equal(vga.attr[0],1,"Attribute controller index/data flip-flop works.");
+vga.crtc[0x11]=0x80;vga.crtc[0]=0x12;vga.writePort(0x3d4,0);vga.writePort(0x3d5,0x55);assert.equal(vga.crtc[0],0x12,"CRTC protection blocks writes to protected timing registers.");
+vga.writePort(0x3d4,7);vga.writePort(0x3d5,0x10);assert.equal(vga.crtc[7]&0x10,0x10,"CRTC protection permits the overflow-register bit.");
+vga.writePort(0x3d4,0x0c);vga.writePort(0x3d5,0x12);vga.writePort(0x3d4,0x0d);vga.writePort(0x3d5,0x34);
+vga.writePort(0x3d4,0x13);vga.writePort(0x3d5,40);
+assert.equal(vga.planarStartAddress(),0x1234);assert.equal(vga.planarLinePitch(),80,"CRTC start and offset registers control planar scanout.");
+vga.setMode(3);assert.equal(vga.mapAttributeColor(7),7,"Text-mode colors bypass the graphics attribute palette.");
+vga.setMode(19);assert.equal(vga.mapAttributeColor(0xab),0xab,"Mode 13h enables 256-color attribute output.");
+vga.setVbeMode(0x101);assert.equal(vga.mapAttributeColor(0xab),0xab,"8-bit VBE modes enable direct indexed-color output.");
+
 // DAC register component sequencing and programmable font storage.
 vga.writePort(0x3c8,7);[63,32,16].forEach(x=>vga.writePort(0x3c9,x));
 vga.writePort(0x3c7,7);assert.deepEqual([vga.readPort(0x3c9),vga.readPort(0x3c9),vga.readPort(0x3c9)],[63,32,16]);

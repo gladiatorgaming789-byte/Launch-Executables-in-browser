@@ -2755,13 +2755,15 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       this.checkBus(address,length);if(!["r","w","x"].includes(mode))throw new TypeError("Invalid memory access mode.");
       let cursor=address,end=address+length;
       while(cursor<end){
-        if(cursor>=this.sizeBytes){const d=this.devices.find(x=>cursor>=x.start&&cursor<x.end);if(!d||!d.permissions.includes(mode))throw new Error("Physical device access violation ("+mode+").");cursor=Math.min(end,d.end);continue;}
+        const d=this.devices.find(x=>cursor>=x.start&&cursor<x.end);
+        if(d){if(!d.permissions.includes(mode))throw new Error("Physical device access violation ("+mode+").");cursor=Math.min(end,d.end);continue;}
+        if(cursor>=this.sizeBytes)throw new RangeError("Physical bus hole at 0x"+cursor.toString(16)+".");
         const region=this.regions.find(r=>cursor>=r.start&&cursor<r.end);if(!region||!region.permissions.includes(mode))throw new Error("Virtual memory access violation ("+mode+").");cursor=Math.min(end,region.end,this.sizeBytes);
       }
     }
     registerDevice(start,length,handlers){
       start=Number(start);length=Number(length);
-      if(!Number.isSafeInteger(start)||!Number.isSafeInteger(length)||start<0||length<=0||start+length>0x100000000||start<this.sizeBytes)throw new RangeError("Memory devices must occupy a valid, non-RAM physical address range.");
+      if(!Number.isSafeInteger(start)||!Number.isSafeInteger(length)||start<0||length<=0||start+length>0x100000000)throw new RangeError("Memory devices must occupy a valid, non-RAM physical address range.");
       if(!handlers||typeof handlers.read!=="function"||typeof handlers.write!=="function")throw new TypeError("Invalid memory device.");
       const end=start+length;if(this.devices.some(d=>start<d.end&&end>d.start))throw new Error("Memory devices overlap.");
       const d={start,end,read:handlers.read,write:handlers.write,permissions:handlers.permissions||"rwx",name:handlers.name||"memory device"};this.devices.push(d);this.devices.sort((a,b)=>a.start-b.start);return d;

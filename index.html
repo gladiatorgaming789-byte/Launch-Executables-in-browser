@@ -4931,7 +4931,14 @@ self.onmessage=async function(ev){try{
     const query=String(bootSearch?.value||"").trim().toLocaleLowerCase();
     const visible=records.filter(record=>!query||[osEntryName(record),record.name,record.folder,record.relativePath,record.source].some(value=>String(value||"").toLocaleLowerCase().includes(query)));
     osList.querySelectorAll(".boot-entry").forEach(node=>node.remove());
-    if(osEmpty){osEmpty.hidden=records.length>0;if(records.length&&visible.length===0){osEmpty.hidden=false;osEmpty.innerHTML='<strong>No matching images.</strong><span>Try a shorter search, or clear the filter to see every boot image.</span>';}}
+    if(osEmpty){
+      osEmpty.hidden=records.length>0&&visible.length>0;
+      if(records.length&&visible.length===0){
+        osEmpty.innerHTML='<strong>No matching images.</strong><span>Try a shorter search, or clear the filter to see every boot image.</span>';
+      }else if(!records.length){
+        osEmpty.innerHTML='<strong>No operating systems have been added.</strong><span>Add an ISO image or select your OperatingSystems folder to populate this list.</span>';
+      }
+    }
     if(bootSearchCount)bootSearchCount.textContent=query?visible.length+" of "+records.length+" shown":records.length?records.length+" available":"";
     if(clearBootSearch)clearBootSearch.disabled=!query;
     visible.forEach((record)=>{

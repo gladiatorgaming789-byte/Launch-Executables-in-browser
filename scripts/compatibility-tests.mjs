@@ -42,8 +42,8 @@ const Memory=new Function(extractClass("class VirtualMemory")+";return VirtualMe
 const RealModeCPU=new Function("VirtualMemory","VirtualCompatibilityPolicy",extractClass("class VirtualRealModeCPU")+";return VirtualRealModeCPU;")(Memory,Policy);
 const BIOS=new Function("VirtualRealModeCPU",extractClass("class VirtualBIOS")+";return VirtualBIOS;")();
 function makeCpu(bytes,enabled=true){
-  const memory=new Memory(1);memory.write(0,Uint8Array.from(bytes));
-  const cpu=new RealModeCPU(0,memory);cpu.state="ready";cpu.compatibilityPolicy.enabled=enabled;return cpu;
+  const memory=new Memory(1);
+  const cpu=new RealModeCPU(0,memory);memory.write(0,Uint8Array.from(bytes));cpu.state="ready";cpu.compatibilityPolicy.enabled=enabled;return cpu;
 }
 function installSystemServices(cpu){
   const bios=new BIOS({memory:cpu.memory,realModeCpus:[cpu]});

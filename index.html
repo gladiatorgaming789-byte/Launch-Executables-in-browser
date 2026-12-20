@@ -2960,7 +2960,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
         if(this.recentInterrupts.length>32)this.recentInterrupts.shift();
         return {vector,targetOffset,selector,is32,oldCpl,newCpl};
       }catch(error){
-        for(const key of Object.keys(this.registers))if(key!=="IP")this.registers[key]=oldRegisters[key];
+        for(const key of Object.keys(oldRegisters))this.registers[key]=oldRegisters[key];
         this.segmentCache=oldCaches;this.cpl=oldCplSnapshot;
         throw error;
       }
@@ -2993,30 +2993,36 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       }
     }
     _iretProtected32(){
-      const sp=this._stackPointer(),read32=off=>this._read32("SS",off>>>0),read16=off=>this._read16("SS",off>>>0);
-      const targetEip=read32(sp),selector=read16((sp+4)>>>0),flags=read32((sp+8)>>>0),targetRpl=selector&3,oldCpl=this.cpl;
-      if(targetRpl<oldCpl)throw new Error("IRET cannot return to a more privileged ring (#GP).");
-      const targetDescriptor=this._readProtectedDescriptor(selector);
-      if(targetDescriptor.system||!(targetDescriptor.type&8))throw new Error("IRET target is not a code segment (#GP).");
-      if(!targetDescriptor.present)throw new Error("IRET target code segment is not present (#NP).");
-      const conforming=!!(targetDescriptor.type&4),newCpl=conforming?oldCpl:targetRpl;
-      if((!conforming&&targetDescriptor.dpl!==targetRpl)||(conforming&&targetDescriptor.dpl>oldCpl))throw new Error("IRET code-segment privilege check failed (#GP).");
-      if(targetEip>targetDescriptor.limit)throw new Error("IRET target EIP exceeds code-segment limit (#GP).");
-      const outer=newCpl>oldCpl;
-      let outerEsp=0,outerSs=0;
-      if(outer){outerEsp=read32((sp+12)>>>0);outerSs=read16((sp+16)>>>0);}
-      this.cpl=newCpl;
-      try{this._loadSegment((selector&0xfffc)|newCpl,"CS");}
-      catch(error){this.cpl=oldCpl;throw error;}
-      if(outer){
-        this._loadSegment((outerSs&0xfffc)|newCpl,"SS");
-        this._setStackPointer(outerEsp);
-      }else this._setStackPointer((sp+12)>>>0);
-      let restored=(flags|2)>>>0;
-      if(oldCpl!==0)restored=(restored&~0x3000)|(this.registers.FLAGS&0x3000);
-      if(oldCpl>((this.registers.FLAGS>>>12)&3))restored=(restored&~VirtualRealModeCPU.FLAGS.IF)|(this.registers.FLAGS&VirtualRealModeCPU.FLAGS.IF);
-      this.registers.FLAGS=restored&0xffff;
-      this.registers.EIP=targetEip>>>0;
+      const originalRegisters={...this.registers},originalCaches=Object.fromEntries(Object.entries(this.segmentCache).map(([name,cache])=>[name,{...cache}])),originalCpl=this.cpl;
+      try{
+        const sp=this._stackPointer(),read32=off=>this._read32("SS",off>>>0),read16=off=>this._read16("SS",off>>>0);
+        const targetEip=read32(sp),selector=read16((sp+4)>>>0),flags=read32((sp+8)>>>0),targetRpl=selector&3,oldCpl=this.cpl;
+        if(targetRpl<oldCpl)throw new Error("IRET cannot return to a more privileged ring (#GP).");
+        const targetDescriptor=this._readProtectedDescriptor(selector);
+        if(targetDescriptor.system||!(targetDescriptor.type&8))throw new Error("IRET target is not a code segment (#GP).");
+        if(!targetDescriptor.present)throw new Error("IRET target code segment is not present (#NP).");
+        const conforming=!!(targetDescriptor.type&4),newCpl=conforming?oldCpl:targetRpl;
+        if((!conforming&&targetDescriptor.dpl!==targetRpl)||(conforming&&targetDescriptor.dpl>oldCpl))throw new Error("IRET code-segment privilege check failed (#GP).");
+        if(targetEip>targetDescriptor.limit)throw new Error("IRET target EIP exceeds code-segment limit (#GP).");
+        const outer=newCpl>oldCpl;
+        let outerEsp=0,outerSs=0;
+        if(outer){outerEsp=read32((sp+12)>>>0);outerSs=read16((sp+16)>>>0);}
+        this.cpl=newCpl;
+        this._loadSegment((selector&0xfffc)|newCpl,"CS");
+        if(outer){
+          this._loadSegment((outerSs&0xfffc)|newCpl,"SS");
+          this._setStackPointer(outerEsp);
+        }else this._setStackPointer((sp+12)>>>0);
+        let restored=(flags|2)>>>0;
+        if(oldCpl!==0)restored=(restored&~0x3000)|(this.registers.FLAGS&0x3000);
+        if(oldCpl>((this.registers.FLAGS>>>12)&3))restored=(restored&~VirtualRealModeCPU.FLAGS.IF)|(this.registers.FLAGS&VirtualRealModeCPU.FLAGS.IF);
+        this.registers.FLAGS=restored&0xffff;
+        this.registers.EIP=targetEip>>>0;
+      }catch(error){
+        for(const key of Object.keys(originalRegisters))this.registers[key]=originalRegisters[key];
+        this.segmentCache=originalCaches;this.cpl=originalCpl;
+        throw error;
+      }
     }
     _pagingEnabled(){return !!((this.controlRegisters.CR0&0x80000000)&&(this.controlRegisters.CR0&1));}
     _physicalBusAddress(address){const value=address>>>0;return this.a20Enabled?value:(value&~0x100000)>>>0;}

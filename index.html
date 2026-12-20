@@ -2252,9 +2252,9 @@ function testPECodeProgress(){
  if(guest.codeProgressCount!==0||guest.codeProgress.highestOffset!==-1)throw Error("Progress should begin at zero.");
  guest.cpu.fetch8();
  if(guest.codeProgressCount!==1||guest.codeProgress.highestOffset!==0x200)throw Error("The first guest fetch should map to file offset 0x200.");
- guest.cpu.eip=guest.mapped.base+guest.mapped.sections[0].rva;
+ guest.cpu.eip=guest.mapped.base+guest.mapped.sections[0].rva+0x100;
  guest.cpu.fetch8();
- const expectedOffset=guest.mapped.sections[0].rawOffset;
+ const expectedOffset=guest.mapped.sections[0].rawOffset+0x100;
  if(guest.codeProgressCount!==2||guest.codeProgress.highestOffset!==expectedOffset)throw Error("Progress must track the furthest reached file offset, including gaps; expected "+expectedOffset+", got "+guest.codeProgress.highestOffset+".");
  guest.cpu.eip=guest.mapped.base+0x1000;
  guest.cpu.fetch8();

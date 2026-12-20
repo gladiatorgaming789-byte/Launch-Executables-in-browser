@@ -3744,12 +3744,12 @@ case 0x06:this._push(this.registers.ES);break;
         const high=(this.attr[0x10]&0x80)?(colorSelect<<4):(colorSelect&12)<<4;
         return (palette&15)|high;
       }
-      if(this.mode===19){
+      if(this.mode===19||VirtualVGA.VBE_MODES[this.mode]?.bpp===8){
         if(this.attr[0x10]&0x40)return index;
         const low=this.attr[index&15]&63;
         return low|((this.attr[0x14]&15)<<4);
       }
-      return index&this.pixelMask;
+      return index&255;
     }
     planarStartAddress(){return ((this.crtc[0x0c]<<8)|this.crtc[0x0d])&0xffff;}
     planarLinePitch(){const configured=(this.crtc[0x13]&255)*2;return configured>0?configured:80;}
@@ -3758,8 +3758,8 @@ case 0x06:this._push(this.registers.ES);break;
       const spec=VirtualVGA.VBE_MODES[m];if(![0,3,7,18,19].includes(m)&&!spec)throw new RangeError("Unsupported VGA mode.");
       this.mode=m;this.bank=0;this.linearFramebufferEnabled=false;this.displayStartX=0;this.displayStartY=0;this.dirty=true;this.dirtyRect=null;this.imageData=null;
       if(m===18){this.width=640;this.height=480;this.bpp=4;this.pitch=80;this.bytesPerPixel=0;for(const p of this.planes)p.fill(0);this.seq[2]=15;this.gc[4]=0;this.gc[8]=255;this.framebuffer=new Uint8Array(64000);}
-      else if(m===19){this.width=320;this.height=200;this.bpp=8;this.pitch=320;this.bytesPerPixel=1;this.framebuffer=new Uint8Array(64000);}
-      else if(spec){const layout=VirtualVGA.modeLayout(spec);if(layout.size>VirtualVGA.LFB_SIZE)throw new RangeError("VBE framebuffer exceeds the mapped linear aperture.");this.width=spec.width;this.height=spec.height;this.bpp=spec.bpp;this.pitch=layout.pitch;this.bytesPerPixel=layout.bytesPerPixel;this.framebuffer=new Uint8Array(VirtualVGA.LFB_SIZE);this.virtualWidth=spec.width;this.virtualHeight=Math.floor(VirtualVGA.LFB_SIZE/layout.pitch);}
+      else if(m===19){this.width=320;this.height=200;this.bpp=8;this.pitch=320;this.bytesPerPixel=1;this.attr[0x10]|=0x40;this.framebuffer=new Uint8Array(64000);}
+      else if(spec){const layout=VirtualVGA.modeLayout(spec);if(layout.size>VirtualVGA.LFB_SIZE)throw new RangeError("VBE framebuffer exceeds the mapped linear aperture.");this.width=spec.width;this.height=spec.height;this.bpp=spec.bpp;this.pitch=layout.pitch;this.bytesPerPixel=layout.bytesPerPixel;if(spec.bpp===8)this.attr[0x10]|=0x40;else this.attr[0x10]&=~0x40;this.framebuffer=new Uint8Array(VirtualVGA.LFB_SIZE);this.virtualWidth=spec.width;this.virtualHeight=Math.floor(VirtualVGA.LFB_SIZE/layout.pitch);}
       else{this.width=640;this.height=400;this.bpp=8;this.pitch=640;this.bytesPerPixel=1;this.framebuffer=new Uint8Array(64000);this.memory.write(m===7?0xb0000:0xb8000,new Uint8Array(4000));}
     }
     setVbeMode(m,linear=false){if(!VirtualVGA.VBE_MODES[m])return false;this.setMode(m);this.linearFramebufferEnabled=!!linear;return true;}

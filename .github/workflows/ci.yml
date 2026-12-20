@@ -33,3 +33,6 @@ jobs:
 
       - name: Validate HTML and inline JavaScript
         run: node scripts/validate.mjs
+
+      - name: Run CPU paging regression tests
+        run: node scripts/paging-tests.mjs

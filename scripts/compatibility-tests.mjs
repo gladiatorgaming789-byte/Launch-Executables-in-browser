@@ -80,7 +80,7 @@ assert.ok(adaptiveBios.log.some(line=>line.includes("ADAPTIVE COMPATIBILITY")));
 // Strict mode preserves the unhandled interrupt's IVT transfer and leaves
 // the interrupt frame for the guest's own handler.
 const strictCpu=makeCpu([0xcd,0x15,0xf4],false,0x2499);
-strictCpu.memory.write(0x15*4,Uint8Array.of(0x10,0x00,0x00,0x00));
+strictCpu.memory.write(0x15*4,Uint8Array.of(0x10,0x00,0x00,0x00));strictCpu.memory.write(0x10,Uint8Array.of(0xf4));
 const strictBios=installSystemServices(strictCpu);
 const strictResult=await strictCpu.runAsync({maxInstructions:3});
 assert.equal(strictResult.state,"halted");

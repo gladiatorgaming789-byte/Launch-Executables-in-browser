@@ -3795,6 +3795,11 @@ case 0x06:this._push(this.registers.ES);break;
       return index&255;
     }
     textColumns(){return Math.max(1,Math.min(132,(this.crtc[1]&255)+1));}
+    updateTextGeometry(){
+      if(![0,3,7].includes(this.mode))return;
+      const width=this.textColumns()*8,height=Math.max(1,Math.min(1024,this.verticalDisplayEnd()+1));
+      if(width!==this.width||height!==this.height){this.width=width;this.height=height;this.dirty=true;this.dirtyRect={x:0,y:0,w:width,h:height};this.imageData=null;}
+    }
     characterHeight(){return Math.max(1,Math.min(32,(this.crtc[9]&31)+1));}
     verticalDisplayEnd(){return (this.crtc[0x12]&255)|((this.crtc[7]&2)<<7);}
     advanceTiming(ticks=1){
@@ -3870,7 +3875,7 @@ case 0x06:this._push(this.registers.ES);break;
         case 0x3d5:
           if((this.crtc[0x11]&0x80)&&this.crtcIndex<=7){if(this.crtcIndex===7)this.crtc[7]=(this.crtc[7]&~0x10)|(v&0x10);}
           else this.crtc[this.crtcIndex]=v;
-          if(this.crtcIndex===0x0a||this.crtcIndex===0x0b||this.crtcIndex===0x0e||this.crtcIndex===0x0f){this.dirty=true;this.dirtyRect={x:0,y:0,w:this.width,h:this.height};}
+          if([1,7,9,0x0a,0x0b,0x0c,0x0d,0x0e,0x0f,0x12].includes(this.crtcIndex)){this.updateTextGeometry();this.dirty=true;this.dirtyRect={x:0,y:0,w:this.width,h:this.height};}
           break;
         case 0x3c6:this.pixelMask=v;break;
         case 0x3c7:this.dacReadIndex=v;this.dacReadComponent=0;this.dacState=0;break;
@@ -3885,7 +3890,7 @@ case 0x06:this._push(this.registers.ES);break;
       if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;this.imageData=null;this.dirty=true;this.dirtyRect={x:0,y:0,w,h};}
       canvas.style.imageRendering="pixelated";canvas.style.aspectRatio=w+"/"+h;if(!this.dirty)return false;
       if(!this.imageData||this.imageData.width!==w||this.imageData.height!==h)this.imageData=ctx.createImageData(w,h);
-      const img=this.imageData,d=img.data,textBytes=(this.mode===0||this.mode===3||this.mode===7)?this.memory.read(this.mode===7?0xb0000:0xb8000,4000):null,fallback=[],q=this.dirtyRect||{x:0,y:0,w,h},x0=Math.max(0,q.x),y0=Math.max(0,q.y),x1=Math.min(w,q.x+q.w),y1=Math.min(h,q.y+q.h);
+      const img=this.imageData,d=img.data,textBytes=(this.mode===0||this.mode===3||this.mode===7)?this.memory.read(this.mode===7?0xb0000:0xb8000,Math.min(0x20000,this.textColumns()*Math.ceil(this.height/this.characterHeight())*2)):null,fallback=[],q=this.dirtyRect||{x:0,y:0,w,h},x0=Math.max(0,q.x),y0=Math.max(0,q.y),x1=Math.min(w,q.x+q.w),y1=Math.min(h,q.y+q.h);
       for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const sx=x+this.displayStartX,sy=y+this.displayStartY,o=(y*w+x)*4;let rgb;
         if(this.mode===18){const addr=this.planarStartAddress()+sy*this.planarLinePitch()+(sx>>>3),z=addr&0xffff,bit=1<<(7-(sx&7));let c=0;for(let p=0;p<4;p++)if(this.planes[p][z]&bit)c|=1<<p;rgb=this.videoEnabled?this.color(c):[0,0,0];}
         else if(this.bpp>8)rgb=this._packedToRgb(sy*this.pitch+sx*this.bytesPerPixel);

@@ -3709,7 +3709,7 @@ case 0x06:this._push(this.registers.ES);break;
     }
     constructor(memory){
       if(!(memory instanceof VirtualMemory))throw new TypeError("VGA requires virtual memory.");
-      this.memory=memory;this.mode=3;this.textMemory=new Uint8Array(0x20000);this.mode=3;this.width=640;this.height=400;this.bpp=8;this.pitch=640;this.bytesPerPixel=1;this.palette=new Uint8Array(768);this.seq=new Uint8Array(8);this.gc=new Uint8Array(16);this.attr=new Uint8Array(32);this.crtc=new Uint8Array(32);this.seqIndex=this.gcIndex=this.crtcIndex=this.attrIndex=0;this.attrPhase=false;this.planes=Array.from({length:4},()=>new Uint8Array(65536));this.latches=new Uint8Array(4);this.framebuffer=new Uint8Array(64000);this.fontData=new Uint8Array(8192);this.fontHeight=16;this.bank=0;this.linearFramebufferEnabled=false;this.dacIndex=this.dacReadIndex=this.dacComponent=this.dacReadComponent=0;this.dacState=0;this.dacBits=6;this.pixelMask=255;this.videoEnabled=true;this.attrColorSelect=0;this.dirty=true;this.dirtyRect=null;this.frameNumber=0;this.displayStartX=0;this.displayStartY=0;this.virtualWidth=0;this.virtualHeight=0;this.imageData=null;
+      this.memory=memory;this.mode=3;this.textMemory=new Uint8Array(0x20000);this.mode=3;this.width=640;this.height=400;this.bpp=8;this.pitch=640;this.bytesPerPixel=1;this.palette=new Uint8Array(768);this.seq=new Uint8Array(8);this.gc=new Uint8Array(16);this.attr=new Uint8Array(32);this.crtc=new Uint8Array(32);this.seqIndex=this.gcIndex=this.crtcIndex=this.attrIndex=0;this.attrPhase=false;this.planes=Array.from({length:4},()=>new Uint8Array(65536));this.latches=new Uint8Array(4);this.framebuffer=new Uint8Array(64000);this.fontData=new Uint8Array(8192);this.fontHeight=16;this.bank=0;this.linearFramebufferEnabled=false;this.dacIndex=this.dacReadIndex=this.dacComponent=this.dacReadComponent=0;this.dacState=0;this.dacBits=6;this.pixelMask=255;this.videoEnabled=true;this.attrColorSelect=0;this.dirty=true;this.dirtyRect=null;this.frameNumber=0;this.timingTicks=0;this.retraceStart=800;this.retraceEnd=900;this.frameTicks=1000;this.displayStartX=0;this.displayStartY=0;this.virtualWidth=0;this.virtualHeight=0;this.imageData=null;
       for(let i=0;i<256;i++){const c=i<16?VirtualVGA.EGA[i]:[i,i,i];this.palette.set(c.map(v=>Math.round(v*63/255)),i*3);}
       this.aperture=memory.registerDevice(0xa0000,0x20000,{name:"VGA graphics/text aperture",read:(o,b)=>this.apertureRead(o,b),write:(o,b)=>this.apertureWrite(o,b)});
       this.linearAperture=memory.registerDevice(VirtualVGA.LFB_BASE,VirtualVGA.LFB_SIZE,{name:"VBE linear framebuffer",read:(o,b)=>this.linearRead(o,b),write:(o,b)=>this.linearWrite(o,b)});
@@ -3794,6 +3794,23 @@ case 0x06:this._push(this.registers.ES);break;
       }
       return index&255;
     }
+    textColumns(){return Math.max(1,Math.min(132,(this.crtc[1]&255)+1));}
+    characterHeight(){return Math.max(1,Math.min(32,(this.crtc[9]&31)+1));}
+    verticalDisplayEnd(){return (this.crtc[0x12]&255)|((this.crtc[7]&2)<<7);}
+    advanceTiming(ticks=1){
+      if(!Number.isSafeInteger(ticks)||ticks<0||ticks>10000000)throw new RangeError("VGA timing ticks must be an integer from 0 to 10000000.");
+      const before=Math.floor(this.timingTicks/this.frameTicks/16);
+      this.timingTicks=(this.timingTicks+ticks)%Number.MAX_SAFE_INTEGER;
+      const after=Math.floor(this.timingTicks/this.frameTicks/16);
+      if(before!==after&&(this.mode===0||this.mode===3||this.mode===7)){this.dirty=true;this.dirtyRect={x:0,y:0,w:this.width,h:this.height};}
+      return this.readStatus();
+    }
+    readStatus(){
+      const phase=this.timingTicks%this.frameTicks;
+      const active=phase<this.retraceStart;
+      const retrace=phase>=this.retraceStart&&phase<this.retraceEnd;
+      return (active?1:0)|(retrace?8:0);
+    }
     planarStartAddress(){return ((this.crtc[0x0c]<<8)|this.crtc[0x0d])&0xffff;}
     planarLinePitch(){const configured=(this.crtc[0x13]&255)*2;return configured>0?configured:80;}
 
@@ -3803,7 +3820,7 @@ case 0x06:this._push(this.registers.ES);break;
       if(m===18){this.width=640;this.height=480;this.bpp=4;this.pitch=80;this.bytesPerPixel=0;for(const p of this.planes)p.fill(0);this.seq[0]=3;this.seq[2]=15;this.seq[4]=6;this.gc[4]=0;this.gc[5]=0;this.gc[6]=5;this.gc[8]=255;this.framebuffer=new Uint8Array(64000);}
       else if(m===19){this.width=320;this.height=200;this.bpp=8;this.pitch=320;this.bytesPerPixel=1;this.seq[0]=3;this.seq[4]=0x0e;this.gc[6]=5;this.attr[0x10]|=0x40;this.framebuffer=new Uint8Array(64000);}
       else if(spec){const layout=VirtualVGA.modeLayout(spec);if(layout.size>VirtualVGA.LFB_SIZE)throw new RangeError("VBE framebuffer exceeds the mapped linear aperture.");this.width=spec.width;this.height=spec.height;this.bpp=spec.bpp;this.pitch=layout.pitch;this.bytesPerPixel=layout.bytesPerPixel;if(spec.bpp===8)this.attr[0x10]|=0x40;else this.attr[0x10]&=~0x40;this.framebuffer=new Uint8Array(VirtualVGA.LFB_SIZE);this.virtualWidth=spec.width;this.virtualHeight=Math.floor(VirtualVGA.LFB_SIZE/layout.pitch);}
-      else{this.width=640;this.height=400;this.bpp=8;this.pitch=640;this.bytesPerPixel=1;this.seq[0]=3;this.gc[6]=0x0e;this.framebuffer=new Uint8Array(64000);this.memory.write(m===7?0xb0000:0xb8000,new Uint8Array(4000));}
+      else{this.width=640;this.height=400;this.bpp=8;this.pitch=640;this.bytesPerPixel=1;this.seq[0]=3;this.gc[6]=0x0e;this.framebuffer=new Uint8Array(64000);this.crtc[1]=79;this.crtc[7]=(this.crtc[7]&~2)|2;this.crtc[9]=15;this.crtc[0x12]=0x8f;this.memory.write(m===7?0xb0000:0xb8000,new Uint8Array(4000));}
     }
     setVbeMode(m,linear=false){if(!VirtualVGA.VBE_MODES[m])return false;this.setMode(m);this.linearFramebufferEnabled=!!linear;return true;}
     markDirtyRect(x,y,w,h){if(w<=0||h<=0)return;const l=Math.max(0,x),t=Math.max(0,y),r=Math.min(this.width,x+w),b=Math.min(this.height,y+h);if(r<=l||b<=t)return;const q=this.dirtyRect;if(!q)this.dirtyRect={x:l,y:t,w:r-l,h:b-t};else{const x0=Math.min(q.x,l),y0=Math.min(q.y,t),x1=Math.max(q.x+q.w,r),y1=Math.max(q.y+q.h,b);this.dirtyRect={x:x0,y:y0,w:x1-x0,h:y1-y0};}this.dirty=true;}
@@ -3835,7 +3852,7 @@ case 0x06:this._push(this.registers.ES);break;
       case 0x3c7:return this.dacState;
       case 0x3c8:return this.dacIndex;
       case 0x3c9:{const v=this.palette[this.dacReadIndex*3+this.dacReadComponent]||0;if(++this.dacReadComponent===3){this.dacReadComponent=0;this.dacReadIndex=(this.dacReadIndex+1)&255;}return v;}
-      case 0x3da:this.attrPhase=false;return 8;
+      case 0x3da:this.attrPhase=false;return this.readStatus();
       default:return 255;
     }}
     writePort(p,v){
@@ -3873,12 +3890,12 @@ case 0x06:this._push(this.registers.ES);break;
         if(this.mode===18){const addr=this.planarStartAddress()+sy*this.planarLinePitch()+(sx>>>3),z=addr&0xffff,bit=1<<(7-(sx&7));let c=0;for(let p=0;p<4;p++)if(this.planes[p][z]&bit)c|=1<<p;rgb=this.videoEnabled?this.color(c):[0,0,0];}
         else if(this.bpp>8)rgb=this._packedToRgb(sy*this.pitch+sx*this.bytesPerPixel);
         else if(this.mode===19||VirtualVGA.VBE_MODES[this.mode])rgb=this.videoEnabled?this.color(this.framebuffer[sy*this.pitch+sx]):[0,0,0];
-        else{const cell=Math.floor(sy/16)*80+Math.floor(sx/8),ch=textBytes[cell*2],at=textBytes[cell*2+1];let fg=this.color(at&15),bg=this.color((at>>>4)&7);const cursorAddress=((this.crtc[0x0e]<<8)|this.crtc[0x0f])&0xffff,cursorStart=this.crtc[0x0a]&31,cursorEnd=this.crtc[0x0b]&31,cursorVisible=!(this.crtc[0x0a]&0x20)&&cell===cursorAddress&&(sy&15)>=cursorStart&&(sy&15)<=cursorEnd;if(cursorVisible)[fg,bg]=[bg,fg];const g=this.fontData[ch*32+(sy&15)];rgb=this.videoEnabled?((g&(128>>>(sx&7)))?fg:bg):[0,0,0];if(this.videoEnabled&&ch>=33&&!g&&(sx&7)===0&&(sy&15)===0)fallback.push({ch,x:sx,y:sy,fg});}
+        else{const columns=this.textColumns(),charHeight=this.characterHeight(),column=Math.floor(sx/8),row=Math.floor(sy/charHeight),scanline=sy%charHeight,cell=row*columns+column,ch=textBytes?.[cell*2]??32,at=textBytes?.[cell*2+1]??7,displayEnd=this.verticalDisplayEnd();let fg=this.color(at&15),bg=this.color((at>>>4)&7);const cursorAddress=((this.crtc[0x0e]<<8)|this.crtc[0x0f])&0xffff,cursorStart=this.crtc[0x0a]&31,cursorEnd=this.crtc[0x0b]&31,cursorBlink=!!(this.timingTicks%(this.frameTicks*32)<this.frameTicks*16),cursorVisible=!(this.crtc[0x0a]&0x20)&&cursorBlink&&cell===cursorAddress&&scanline>=cursorStart&&scanline<=cursorEnd&&sy<=displayEnd;if(cursorVisible)[fg,bg]=[bg,fg];const glyphRow=Math.min(31,scanline),g=this.fontData[ch*32+glyphRow];rgb=this.videoEnabled&&sy<=displayEnd?((g&(128>>>(sx&7)))?fg:bg):[0,0,0];if(this.videoEnabled&&sy<=displayEnd&&ch>=33&&!g&&(sx&7)===0&&scanline===0)fallback.push({ch,x:sx,y:sy,fg});}
         d[o]=rgb[0];d[o+1]=rgb[1];d[o+2]=rgb[2];d[o+3]=255;
       }
       ctx.putImageData(img,0,0,x0,y0,x1-x0,y1-y0);if(fallback.length){ctx.font="16px monospace";ctx.textBaseline="top";for(const q of fallback){ctx.fillStyle="rgb("+q.fg.join(",")+")";ctx.fillText(String.fromCharCode(q.ch),q.x-this.displayStartX,q.y-this.displayStartY);}}this.dirty=false;this.dirtyRect=null;this.frameNumber++;return true;
     }
-    snapshot(){return {mode:this.mode,width:this.width,height:this.height,bpp:this.bpp,pitch:this.pitch,virtualWidth:this.virtualWidth,virtualHeight:this.virtualHeight,displayStartX:this.displayStartX,displayStartY:this.displayStartY,bank:this.bank,linearFramebufferEnabled:this.linearFramebufferEnabled,linearFramebufferBase:VirtualVGA.LFB_BASE,frameNumber:this.frameNumber,dirty:this.dirty,dirtyRect:this.dirtyRect?{...this.dirtyRect}:null,planar:this.mode===18,videoEnabled:this.videoEnabled,sequencerRunning:(this.seq[0]&3)===3,chain4:!!(this.seq[4]&8),oddEven:!(this.seq[4]&8)&&!(this.seq[4]&4)&&!!(this.gc[5]&0x10),memoryMapSelect:(this.gc[6]>>>2)&3,cursorAddress:((this.crtc[0x0e]<<8)|this.crtc[0x0f])&0xffff,cursorEnabled:!(this.crtc[0x0a]&0x20),attributeMode:this.attr[0x10],crtcStartAddress:this.planarStartAddress(),crtcLinePitch:this.planarLinePitch(),vbe:!!VirtualVGA.VBE_MODES[this.mode]};}
+    snapshot(){return {mode:this.mode,width:this.width,height:this.height,bpp:this.bpp,pitch:this.pitch,virtualWidth:this.virtualWidth,virtualHeight:this.virtualHeight,displayStartX:this.displayStartX,displayStartY:this.displayStartY,bank:this.bank,linearFramebufferEnabled:this.linearFramebufferEnabled,linearFramebufferBase:VirtualVGA.LFB_BASE,frameNumber:this.frameNumber,timingTicks:this.timingTicks,retrace:this.readStatus()&8?true:false,textColumns:this.textColumns(),characterHeight:this.characterHeight(),verticalDisplayEnd:this.verticalDisplayEnd(),dirty:this.dirty,dirtyRect:this.dirtyRect?{...this.dirtyRect}:null,planar:this.mode===18,videoEnabled:this.videoEnabled,sequencerRunning:(this.seq[0]&3)===3,chain4:!!(this.seq[4]&8),oddEven:!(this.seq[4]&8)&&!(this.seq[4]&4)&&!!(this.gc[5]&0x10),memoryMapSelect:(this.gc[6]>>>2)&3,cursorAddress:((this.crtc[0x0e]<<8)|this.crtc[0x0f])&0xffff,cursorEnabled:!(this.crtc[0x0a]&0x20),attributeMode:this.attr[0x10],crtcStartAddress:this.planarStartAddress(),crtcLinePitch:this.planarLinePitch(),vbe:!!VirtualVGA.VBE_MODES[this.mode]};}
   }
   // Firmware bootstrap and BIOS services for El Torito no-emulation images.
   class VirtualBIOS{

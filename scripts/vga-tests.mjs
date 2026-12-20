@@ -175,6 +175,7 @@ assert.equal(vga.renderToCanvas(canvas),true);assert.equal(canvas.width,640);ass
 vga.setMode(3);memory.write(0xb8000,new Uint8Array([65,7]));
 assert.equal(vga.renderToCanvas(canvas),true);assert.equal(canvas.width,640);assert.equal(canvas.height,400);
 vga.setMode(3);
+vga.attrPhase=false;vga.writePort(0x3c0,0x20);
 memory.write(0xb8000,new Uint8Array([65,0x1f]));
 vga.fontData[65*32]=0x80;
 vga.crtc[0x0e]=0;vga.crtc[0x0f]=0;vga.crtc[0x0a]=0;vga.crtc[0x0b]=0;

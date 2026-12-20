@@ -3829,7 +3829,7 @@ case 0x06:this._push(this.registers.ES);break;
         if(this.mode===18){const addr=this.planarStartAddress()+sy*this.planarLinePitch()+(sx>>>3),z=addr&0xffff,bit=1<<(7-(sx&7));let c=0;for(let p=0;p<4;p++)if(this.planes[p][z]&bit)c|=1<<p;rgb=this.videoEnabled?this.color(c):[0,0,0];}
         else if(this.bpp>8)rgb=this._packedToRgb(sy*this.pitch+sx*this.bytesPerPixel);
         else if(this.mode===19||VirtualVGA.VBE_MODES[this.mode])rgb=this.videoEnabled?this.color(this.framebuffer[sy*this.pitch+sx]):[0,0,0];
-        else{const cell=Math.floor(sy/16)*80+Math.floor(sx/8),ch=textBytes[cell*2],at=textBytes[cell*2+1],fg=this.color(at&15),bg=this.color((at>>>4)&7),g=this.fontData[ch*32+(sy&15)];rgb=(g&(128>>>(sx&7)))?fg:bg;if(ch>=33&&!g&&(sx&7)===0&&(sy&15)===0)fallback.push({ch,x:sx,y:sy,fg});}
+        else{const cell=Math.floor(sy/16)*80+Math.floor(sx/8),ch=textBytes[cell*2],at=textBytes[cell*2+1],fg=this.color(at&15),bg=this.color((at>>>4)&7),g=this.fontData[ch*32+(sy&15)];rgb=this.videoEnabled?((g&(128>>>(sx&7)))?fg:bg):[0,0,0];if(this.videoEnabled&&ch>=33&&!g&&(sx&7)===0&&(sy&15)===0)fallback.push({ch,x:sx,y:sy,fg});}
         d[o]=rgb[0];d[o+1]=rgb[1];d[o+2]=rgb[2];d[o+3]=255;
       }
       ctx.putImageData(img,0,0,x0,y0,x1-x0,y1-y0);if(fallback.length){ctx.font="16px monospace";ctx.textBaseline="top";for(const q of fallback){ctx.fillStyle="rgb("+q.fg.join(",")+")";ctx.fillText(String.fromCharCode(q.ch),q.x-this.displayStartX,q.y-this.displayStartY);}}this.dirty=false;this.dirtyRect=null;this.frameNumber++;return true;

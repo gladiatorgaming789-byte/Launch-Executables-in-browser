@@ -28,7 +28,10 @@ The startup screen is now an ISO-focused firmware-style boot manager. The old ap
 - ISO images are saved in the browser's local IndexedDB storage, so they remain in the boot list after reopening the page in the same browser profile.
 - Removing an entry removes only LaunchBox's stored copy; it does not delete the original ISO from the computer.
 - The browser cannot silently scan a fixed local folder when an HTML file is opened with `file://`. The user must explicitly select the folder or ISO files through the browser's file picker.
-- The boot-menu UI and ISO library are in place, but the virtual-machine engine is not connected yet. Selecting an ISO currently selects it; it does not boot the operating system yet.
+- Selecting **Power on selected image** starts the experimental virtual BIOS path: firmware scans the ISO, loads an El Torito no-emulation boot image into guest RAM, and transfers control to the real-mode CPU. This is an early VM milestone, not full operating-system compatibility.
+- BIOS services currently include CD-ROM INT 13h EDD reads for drive E0h, a limited INT 16h keyboard interface with no browser-backed key queue yet, and INT 15h A20 enable/query/disable.
+- **Adaptive Compatibility Mode** is optional and disabled by default. It currently handles only an allowlisted case: unsupported optional INT 15h services return a BIOS failure status (AH=86h, CF=1) instead of falling through an unhandled IVT entry. Strict mode preserves the normal IVT transfer. It does not skip arbitrary CPU instructions, memory faults, or exceptions.
+- Unsupported CPU instructions and incomplete hardware services can still stop booting. Successful firmware handoff does not mean the selected OS will boot successfully.
 
 The repository intentionally excludes large local OS images under `OperatingSystems/Windows` and `OperatingSystems/ReactOS`. Keep those files locally and use **Import OperatingSystems folder** in LaunchBox.
 

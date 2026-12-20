@@ -158,16 +158,7 @@ assert.equal(memory.read(0xa0000,1)[0],255,"Unselected graphics apertures are no
 vga.gc[6]=0x09;
 memory.write(0xb0000,new Uint8Array([0x6c]));
 assert.deepEqual(vga.planes.map(p=>p[0]),[0x6c,0x6c,0x6c,0x6c],"GC memory-map select 2 maps B0000-B7FFF to VGA planes.");
-vga.setMode(3);
-memory.write(0xb8000,new Uint8Array([65,0x1f]));
-vga.fontData[65*32]=0x80;
-vga.crtc[0x0e]=0;vga.crtc[0x0f]=0;vga.crtc[0x0a]=0;vga.crtc[0x0b]=0;
-vga.dirty=true;vga.dirtyRect={x:0,y:0,w:vga.width,h:vga.height};
-assert.equal(vga.renderToCanvas(canvas),true);
-assert.deepEqual(Array.from(lastImage.data.slice(0,3)),[0,0,170],"Enabled text cursor inverts the cursor scanline.");
-vga.crtc[0x0a]=0x20;vga.dirty=true;vga.dirtyRect={x:0,y:0,w:vga.width,h:vga.height};
-vga.renderToCanvas(canvas);
-assert.deepEqual(Array.from(lastImage.data.slice(0,3)),[255,255,255],"Cursor disable bit hides the hardware cursor.");
+
 
 // DAC register component sequencing and programmable font storage.
 vga.writePort(0x3c8,7);assert.equal(vga.readPort(0x3c7),3,"DAC reports write state.");[63,32,16].forEach(x=>vga.writePort(0x3c9,x));
@@ -183,6 +174,16 @@ const canvas={width:0,height:0,style:{},getContext(){return {createImageData(w,h
 assert.equal(vga.renderToCanvas(canvas),true);assert.equal(canvas.width,640);assert.equal(canvas.height,480);
 vga.setMode(3);memory.write(0xb8000,new Uint8Array([65,7]));
 assert.equal(vga.renderToCanvas(canvas),true);assert.equal(canvas.width,640);assert.equal(canvas.height,400);
+vga.setMode(3);
+memory.write(0xb8000,new Uint8Array([65,0x1f]));
+vga.fontData[65*32]=0x80;
+vga.crtc[0x0e]=0;vga.crtc[0x0f]=0;vga.crtc[0x0a]=0;vga.crtc[0x0b]=0;
+vga.dirty=true;vga.dirtyRect={x:0,y:0,w:vga.width,h:vga.height};
+assert.equal(vga.renderToCanvas(canvas),true);
+assert.deepEqual(Array.from(lastImage.data.slice(0,3)),[0,0,170],"Enabled text cursor inverts the cursor scanline.");
+vga.crtc[0x0a]=0x20;vga.dirty=true;vga.dirtyRect={x:0,y:0,w:vga.width,h:vga.height};
+vga.renderToCanvas(canvas);
+assert.deepEqual(Array.from(lastImage.data.slice(0,3)),[255,255,255],"Cursor disable bit hides the hardware cursor.");
 
 // Exercise CPU port helper methods, including protected-mode IOPL enforcement.
 const method=sig=>{const start=source.indexOf(sig);assert.ok(start>=0,"Missing "+sig);const end=source.indexOf("\n    ",start);assert.ok(end>start,"Could not isolate "+sig);return source.slice(start,end).trim();};

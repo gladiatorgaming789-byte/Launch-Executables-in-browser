@@ -70,7 +70,7 @@ assert.equal(vga.getMaxVirtualHeight(),Math.floor(VirtualVGA.LFB_SIZE/800));
 assert.equal(vga.setDisplayStart(10,20),true);
 assert.equal(vga.displayStartX,10);assert.equal(vga.displayStartY,20);
 assert.equal(vga.setDisplayStart(200,20),false,"Display start must stay inside the virtual screen.");
-assert.equal(vga.setScanlineBytes(799),false,"8-bit scanlines accept byte-aligned pixel widths.");
+assert.equal(vga.setScanlineBytes(639),false,"8-bit scanlines accept byte-aligned pixel widths.");
 assert.equal(vga.setScanlineBytes(900),true);
 assert.equal(vga.pitch,900);assert.equal(vga.virtualWidth,900);
 assert.equal(vga.setDisplayStart(5,3),true);

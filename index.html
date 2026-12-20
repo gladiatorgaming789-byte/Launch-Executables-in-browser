@@ -3804,10 +3804,10 @@ case 0x06:this._push(this.registers.ES);break;
     verticalDisplayEnd(){return (this.crtc[0x12]&255)|((this.crtc[7]&2)<<7);}
     advanceTiming(ticks=1){
       if(!Number.isSafeInteger(ticks)||ticks<0||ticks>10000000)throw new RangeError("VGA timing ticks must be an integer from 0 to 10000000.");
-      const before=Math.floor(this.timingTicks/this.frameTicks/16);
-      this.timingTicks=(this.timingTicks+ticks)%Number.MAX_SAFE_INTEGER;
-      const after=Math.floor(this.timingTicks/this.frameTicks/16);
-      if(before!==after&&(this.mode===0||this.mode===3||this.mode===7)){this.dirty=true;this.dirtyRect={x:0,y:0,w:this.width,h:this.height};}
+      const blinkPeriod=this.frameTicks*32,beforeBlink=(this.timingTicks%blinkPeriod)<this.frameTicks*16;
+      this.timingTicks=(this.timingTicks+ticks)%blinkPeriod;
+      const afterBlink=(this.timingTicks%blinkPeriod)<this.frameTicks*16;
+      if(beforeBlink!==afterBlink&&(this.mode===0||this.mode===3||this.mode===7)){this.dirty=true;this.dirtyRect={x:0,y:0,w:this.width,h:this.height};}
       return this.readStatus();
     }
     readStatus(){

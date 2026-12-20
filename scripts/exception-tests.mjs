@@ -52,7 +52,7 @@ result = h._deliverCpuException(6, null, 0x4567);
 assert.equal(result.vector, 13, "A benign exception followed by #GP must deliver #GP, not #DF.");
 assert.deepEqual(h.calls.map(x => x.vector), [6, 13]);
 
-h = new Harness({8:new Error("Double-fault handler unavailable (#GP).")});
+h = new Harness({13:new Error("Page fault (#PF): original handler unavailable."),8:new Error("Double-fault handler unavailable (#GP).")});
 result = h._deliverCpuException(13, 0, 0x5678);
 assert.equal(result, null);
 assert.equal(h.state, "faulted");

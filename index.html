@@ -2775,6 +2775,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
         pdeAddress=directoryBase+((address>>>21)&0x1ff)*8;
         try{pde=this._readPhysical64(pdeAddress);}catch(error){this._pageFault(address,access,false,"PAE page directory is unavailable");}
         if(!(pde&1n))this._pageFault(address,access,false,"PAE page-directory entry is not present");
+        try{this._writePhysical64(pdeAddress,pde|0x20n);}catch(error){this._pageFault(address,access,false,"PAE PDE accessed bit could not be updated");}
         if((pde>>32n)!==0n)this._pageFault(address,access,true,"reserved physical-address bits set in PAE page-directory entry",true);
         large=!!(pde&0x80n);
         if(large){
@@ -2799,6 +2800,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
         const cr3=this.controlRegisters.CR3>>>0;pdeAddress=(cr3&0xfffff000)+((address>>>22)&0x3ff)*4;
         try{pde=this._readPhysical32(pdeAddress);}catch(error){this._pageFault(address,access,false,"page directory is unavailable");}
         if(!(pde&1))this._pageFault(address,access,false,"page-directory entry is not present");
+        try{this._writePhysical32(pdeAddress,pde|0x20);}catch(error){this._pageFault(address,access,false,"PDE accessed bit could not be updated");}
         large=!!(pde&0x80);
         if(large){if(!(this.controlRegisters.CR4&0x10))this._pageFault(address,access,true,"4 MiB page used while CR4.PSE is disabled",true);if(pde&0x003fe000)this._pageFault(address,access,true,"reserved address bits set in 4 MiB page-directory entry",true);frame=pde&0xffc00000;offsetMask=0x003fffff;key=largeKey;writable=!!(pde&2);userPage=!!(pde&4);dirtyAddress=pdeAddress;}
         else{pteAddress=(pde&0xfffff000)+((address>>>12)&0x3ff)*4;let pte32;try{pte32=this._readPhysical32(pteAddress);}catch(error){this._pageFault(address,access,false,"page table is unavailable");}if(!(pte32&1))this._pageFault(address,access,false,"page-table entry is not present");frame=pte32&0xfffff000;offsetMask=0xfff;key=smallKey;writable=!!((pde&2)&&(pte32&2));userPage=!!((pde&4)&&(pte32&4));dirtyAddress=pteAddress;pte=BigInt(pte32);}

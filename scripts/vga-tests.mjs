@@ -63,6 +63,11 @@ assert.equal(rendered.data[(199*320+319)*4+3],255);
 // Mode switching restores the text aperture and renderer.
 vga.setMode(3);
 assert.equal(vga.mode,3);
+vga.writeTextBuffer("HELLO\\nWORLD");
+assert.equal(memory.read(0xb8000,2)[0],"H".charCodeAt(0));
+assert.equal(memory.read(0xb8000+80*2,2)[0],"W".charCodeAt(0));
+vga.setDac(12,63,0,32);
+assert.deepEqual(Array.from(vga.palette.slice(36,39)),[63,0,32]);
 assert.equal(vga.renderToCanvas(canvas),true);
 assert.equal(canvas.width,640);assert.equal(canvas.height,400);
 

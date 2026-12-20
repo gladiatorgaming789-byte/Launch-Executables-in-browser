@@ -3730,7 +3730,7 @@ case 0x06:this._push(this.registers.ES);break;
         if(this.mode===18){
           const mapped=this._graphicsApertureOffset(physical);
           if(mapped>=0){
-            const chain4=!!(this.seq[4]&4),oddEven=!chain4&&!(this.seq[4]&2)&&!!(this.gc[5]&0x10);
+            const chain4=!!(this.seq[4]&8),oddEven=!chain4&&!(this.seq[4]&4)&&!!(this.gc[5]&0x10);
             const address=chain4?mapped>>>2:oddEven?mapped>>>1:mapped;
             this._loadPlanarLatches(address);
             b[i]=(this.gc[5]&8)?this.readMode1():this.latches[chain4?(mapped&3):oddEven?(((this.gc[4]&2)<<1)|(mapped&1)):(this.gc[4]&3)];
@@ -3748,7 +3748,7 @@ case 0x06:this._push(this.registers.ES);break;
         if(this.mode===18){
           const mapped=this._graphicsApertureOffset(physical);
           if(mapped>=0){
-            const chain4=!!(this.seq[4]&4),oddEven=!chain4&&!(this.seq[4]&2)&&!!(this.gc[5]&0x10);
+            const chain4=!!(this.seq[4]&8),oddEven=!chain4&&!(this.seq[4]&4)&&!!(this.gc[5]&0x10);
             const address=chain4?mapped>>>2:oddEven?mapped>>>1:mapped;
             const planeMask=chain4?(1<<(mapped&3)):oddEven?((1<<(mapped&1))|(1<<((mapped&1)+2))):15;
             this.writePlanar(address,value,planeMask);planarChanged=true;
@@ -3878,7 +3878,7 @@ case 0x06:this._push(this.registers.ES);break;
       }
       ctx.putImageData(img,0,0,x0,y0,x1-x0,y1-y0);if(fallback.length){ctx.font="16px monospace";ctx.textBaseline="top";for(const q of fallback){ctx.fillStyle="rgb("+q.fg.join(",")+")";ctx.fillText(String.fromCharCode(q.ch),q.x-this.displayStartX,q.y-this.displayStartY);}}this.dirty=false;this.dirtyRect=null;this.frameNumber++;return true;
     }
-    snapshot(){return {mode:this.mode,width:this.width,height:this.height,bpp:this.bpp,pitch:this.pitch,virtualWidth:this.virtualWidth,virtualHeight:this.virtualHeight,displayStartX:this.displayStartX,displayStartY:this.displayStartY,bank:this.bank,linearFramebufferEnabled:this.linearFramebufferEnabled,linearFramebufferBase:VirtualVGA.LFB_BASE,frameNumber:this.frameNumber,dirty:this.dirty,dirtyRect:this.dirtyRect?{...this.dirtyRect}:null,planar:this.mode===18,videoEnabled:this.videoEnabled,sequencerRunning:(this.seq[0]&3)===3,chain4:!!(this.seq[4]&4),oddEven:!(this.seq[4]&4)&&!(this.seq[4]&2)&&!!(this.gc[5]&0x10),memoryMapSelect:(this.gc[6]>>>2)&3,cursorAddress:((this.crtc[0x0e]<<8)|this.crtc[0x0f])&0xffff,cursorEnabled:!(this.crtc[0x0a]&0x20),attributeMode:this.attr[0x10],crtcStartAddress:this.planarStartAddress(),crtcLinePitch:this.planarLinePitch(),vbe:!!VirtualVGA.VBE_MODES[this.mode]};}
+    snapshot(){return {mode:this.mode,width:this.width,height:this.height,bpp:this.bpp,pitch:this.pitch,virtualWidth:this.virtualWidth,virtualHeight:this.virtualHeight,displayStartX:this.displayStartX,displayStartY:this.displayStartY,bank:this.bank,linearFramebufferEnabled:this.linearFramebufferEnabled,linearFramebufferBase:VirtualVGA.LFB_BASE,frameNumber:this.frameNumber,dirty:this.dirty,dirtyRect:this.dirtyRect?{...this.dirtyRect}:null,planar:this.mode===18,videoEnabled:this.videoEnabled,sequencerRunning:(this.seq[0]&3)===3,chain4:!!(this.seq[4]&8),oddEven:!(this.seq[4]&8)&&!(this.seq[4]&4)&&!!(this.gc[5]&0x10),memoryMapSelect:(this.gc[6]>>>2)&3,cursorAddress:((this.crtc[0x0e]<<8)|this.crtc[0x0f])&0xffff,cursorEnabled:!(this.crtc[0x0a]&0x20),attributeMode:this.attr[0x10],crtcStartAddress:this.planarStartAddress(),crtcLinePitch:this.planarLinePitch(),vbe:!!VirtualVGA.VBE_MODES[this.mode]};}
   }
   // Firmware bootstrap and BIOS services for El Torito no-emulation images.
   class VirtualBIOS{

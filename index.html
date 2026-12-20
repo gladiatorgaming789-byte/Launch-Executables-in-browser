@@ -3250,6 +3250,8 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     _signed8(){const n=this._fetch8();return n&128?n-256:n;}
     _push(v){const mask=this._stack32()?0xffffffff:0xffff,sp=(this._stackPointer()-2)&mask;this._setStackPointer(sp);this._write8("SS",sp,v);this._write8("SS",(sp+1)&mask,v>>>8);}
     _pop(){const mask=this._stack32()?0xffffffff:0xffff,sp=this._stackPointer(),v=this._read8("SS",sp)|(this._read8("SS",(sp+1)&mask)<<8);this._setStackPointer((sp+2)&mask);return v;}
+    _push32(value){const mask=this._stack32()?0xffffffff:0xffff,sp=(this._stackPointer()-4)&mask,n=value>>>0;this._setStackPointer(sp);this._write8("SS",sp,n);this._write8("SS",(sp+1)&mask,n>>>8);this._write8("SS",(sp+2)&mask,n>>>16);this._write8("SS",(sp+3)&mask,n>>>24);}
+    _pop32(){const mask=this._stack32()?0xffffffff:0xffff,sp=this._stackPointer(),v=(this._read8("SS",sp)|(this._read8("SS",(sp+1)&mask)<<8)|(this._read8("SS",(sp+2)&mask)<<16)|(this._read8("SS",(sp+3)&mask)<<24))>>>0;this._setStackPointer((sp+4)&mask);return v;}
     _flagsWidth(result,carry=null,overflow=null,width=16){const mask=width===32?0xffffffff:width===8?0xff:0xffff,sign=width===32?0x80000000:width===8?0x80:0x8000,r=result&mask;let f=this.registers.FLAGS&~(1|4|64|128|2048);if(carry!==null&&carry)f|=1;if(r===0)f|=64;if(r&sign)f|=128;let x=r&255;x^=x>>>4;x&=15;if(((0x6996>>>x)&1)===0)f|=4;if(overflow)f|=2048;this.registers.FLAGS=(f|2)&0xffff;}
     _flags(result,carry=null,overflow=null){const r=result&0xffff;let f=this.registers.FLAGS&~(1|4|64|128|2048);if(carry!==null&&carry)f|=1;if(r===0)f|=64;if(r&0x8000)f|=128;let x=r&255;x^=x>>>4;x&=15;if(((0x6996>>>x)&1)===0)f|=4;if(overflow)f|=2048;this.registers.FLAGS=(f|2)&0xffff;}
     _shiftGroup(value,width,group,count){

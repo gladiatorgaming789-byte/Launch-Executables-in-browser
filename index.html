@@ -3741,10 +3741,10 @@ case 0x06:this._push(this.registers.ES);break;
     writePixel(x,y,c,xor=false){
       if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||y<0||x>=this.width||y>=this.height)return false;
       if(this.mode===18){const a=y*80+(x>>>3),bit=1<<(7-(x&7));for(let p=0;p<4;p++){const old=!!(this.planes[p][a]&bit),v=!!(c&(1<<p)),set=xor?old!==v:v;if(set)this.planes[p][a]|=bit;else this.planes[p][a]&=~bit;}}
-      else{const a=(y+this.displayStartY)*this.pitch+(x+this.displayStartX)*this.bytesPerPixel;if(this.bpp===8)this.framebuffer[a]=xor?this.framebuffer[a]^(c&255):c&255;else{const packed=this._rgbToPacked(c>>>0),old=this.framebuffer[a]|(this.framebuffer[a+1]<<8),value=xor?old^packed:packed;this.framebuffer[a]=value&255;this.framebuffer[a+1]=(value>>>8)&255;if(this.bpp>=24){this.framebuffer[a+2]=(packed>>>16)&255;if(this.bpp===32)this.framebuffer[a+3]=255;}}}
+      else{const a=y*this.pitch+x*this.bytesPerPixel;if(this.bpp===8)this.framebuffer[a]=xor?this.framebuffer[a]^(c&255):c&255;else{const packed=this._rgbToPacked(c>>>0),old=this.framebuffer[a]|(this.framebuffer[a+1]<<8),value=xor?old^packed:packed;this.framebuffer[a]=value&255;this.framebuffer[a+1]=(value>>>8)&255;if(this.bpp>=24){this.framebuffer[a+2]=(packed>>>16)&255;if(this.bpp===32)this.framebuffer[a+3]=255;}}}
       this.markDirtyRect(x,y,1,1);return true;
     }
-    readPixel(x,y){if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||y<0||x>=this.width||y>=this.height)return 0;if(this.mode===18){const a=y*80+(x>>>3),bit=1<<(7-(x&7));let c=0;for(let p=0;p<4;p++)if(this.planes[p][a]&bit)c|=1<<p;return c;}const a=(y+this.displayStartY)*this.pitch+(x+this.displayStartX)*this.bytesPerPixel;if(this.bpp===8)return this.framebuffer[a];const rgb=this._packedToRgb(a);return ((Math.round(rgb[0])&255)<<16)|((Math.round(rgb[1])&255)<<8)|(Math.round(rgb[2])&255);}
+    readPixel(x,y){if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||y<0||x>=this.width||y>=this.height)return 0;if(this.mode===18){const a=y*80+(x>>>3),bit=1<<(7-(x&7));let c=0;for(let p=0;p<4;p++)if(this.planes[p][a]&bit)c|=1<<p;return c;}const a=y*this.pitch+x*this.bytesPerPixel;if(this.bpp===8)return this.framebuffer[a];const rgb=this._packedToRgb(a);return ((Math.round(rgb[0])&255)<<16)|((Math.round(rgb[1])&255)<<8)|(Math.round(rgb[2])&255);}
     setDac(i,r,g,b){const a=(i&255)*3,max=this.dacBits===8?255:63;this.palette[a]=Math.min(max,r);this.palette[a+1]=Math.min(max,g);this.palette[a+2]=Math.min(max,b);this.dirty=true;this.dirtyRect={x:0,y:0,w:this.width,h:this.height};}
     loadFont(bytes,count,first,per){if(!(bytes instanceof Uint8Array)||!Number.isInteger(count)||count<1||count>256||first<0||first+count>256||per<1||per>32||bytes.length<count*per)throw new RangeError("Invalid font data.");for(let n=0;n<count;n++){const a=(first+n)*32;this.fontData.fill(0,a,a+32);this.fontData.set(bytes.subarray(n*per,(n+1)*per),a);}this.fontHeight=per;this.dirty=true;}
     install(cpu){for(const p of [0x3c0,0x3c1,0x3c2,0x3c4,0x3c5,0x3c6,0x3c7,0x3c8,0x3c9,0x3cc,0x3ce,0x3cf,0x3d4,0x3d5,0x3da])cpu.registerIoPort(p,{read:()=>this.readPort(p),write:v=>this.writePort(p,v)});}
@@ -3928,6 +3928,20 @@ case 0x06:this._push(this.registers.ES);break;
             else if(fn===2){const mode=c.registers.BX&0x3fff,linear=!!(c.registers.BX&0x4000);if(!this.vga.setVbeMode(mode,linear))throw Error("Unsupported VBE mode");this.videoMode=mode;this.videoColumns=Math.floor(this.vga.width/8);this.videoRows=Math.floor(this.vga.height/16);this.videoPage=0;this.output="";ok();}
             else if(fn===3){c.registers.BX=this.videoMode;ok();}
             else if(fn===5){if((c.registers.BX&255)!==0)throw Error("Only window A is supported");if((c.registers.BX>>>8)===0){if(!this.vga.setBank(c.registers.DX&65535))throw Error("Invalid bank");ok();}else if((c.registers.BX>>>8)===1){c.registers.DX=this.vga.bank;ok();}else throw Error("Unsupported bank operation");}
+            else if(fn===6){
+              const op=c.registers.BX&255;let bytes;
+              if(op===0){if(!this.vga.setScanlinePixels(c.registers.CX&65535))throw Error("Requested scanline width is invalid");}
+              else if(op===2){if(!this.vga.setScanlineBytes(c.registers.CX&65535))throw Error("Requested scanline byte width is invalid");}
+              else if(op!==1&&op!==3)throw Error("Unsupported scanline operation");
+              bytes=this.vga.pitch;c.registers.BX=(c.registers.BX&0xff00)|(bytes&255);c.registers.CX=Math.floor(bytes/this.vga.bytesPerPixel);c.registers.DX=op===3?this.vga.getMaxVirtualHeight():this.vga.virtualHeight;ok();
+            }
+            else if(fn===7){
+              const op=c.registers.BX&255;
+              if(op===0){if(!this.vga.setDisplayStart(c.registers.CX&65535,c.registers.DX&65535))throw Error("Display start is outside the virtual screen");}
+              else if(op===1){c.registers.CX=this.vga.displayStartX;c.registers.DX=this.vga.displayStartY;}
+              else throw Error("Unsupported display-start operation");
+              ok();
+            }
             else bad();
           }catch(error){this.note("VBE "+fn.toString(16)+"h failed: "+(error?.message||error));if(c.registers.AX!==0x014f)bad();}
         }else if(ah===0x00){

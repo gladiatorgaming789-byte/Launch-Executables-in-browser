@@ -642,6 +642,136 @@ button:disabled{filter:none!important}
  .vm-app-window,.vm-menu-window{box-shadow:none!important}
 }
 
+
+/* Refined white-and-blue firmware workspace and boot-list quality-of-life tools. */
+.firmware-screen.bios-shell{
+  background:#f5f7fb!important;color:#172b49!important;
+  border:1px solid #aab9cd!important;outline:0!important;
+  box-shadow:0 12px 34px #00132d30!important;
+}
+.bios-titlebar,.vm-menu-window header,.vm-app-title{
+  background:#173b70!important;color:#fff!important;
+  border-bottom:1px solid #0e2b55!important;
+}
+.bios-tabs{
+  display:flex;align-items:stretch;gap:3px;
+  height:39px!important;padding:0 16px!important;
+  background:#e6edf7!important;border-bottom:1px solid #bdcadd!important;
+}
+.bios-tabs span{
+  display:flex;align-items:center;padding:0 15px!important;
+  color:#4c607d!important;border:0!important;border-bottom:2px solid transparent!important;
+  background:transparent!important;font:600 11px Tahoma,Arial,sans-serif!important;
+}
+.bios-tabs span.active{
+  color:#173b70!important;background:#f5f7fb!important;
+  border-bottom:2px solid #3269ad!important;font-weight:bold!important;
+}
+.bios-workspace{background:#f5f7fb!important}
+.bios-main{background:#f5f7fb!important;color:#172b49!important}
+.bios-help{background:#eaf0f8!important;color:#304866!important;border-left:1px solid #c5d1e0!important}
+.bios-section-title{
+  color:#173b70!important;border-bottom:1px solid #c5d1e0!important;
+  padding-bottom:9px!important;font-size:13px!important;
+}
+.bios-list-tools{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  margin:10px 0 8px;padding:8px 9px;
+  background:#eaf0f8;border:1px solid #c5d1e0;
+  color:#304866;font:11px Tahoma,Arial,sans-serif;
+}
+.bios-list-tools label{font-weight:bold;white-space:nowrap}
+.bios-list-tools input{
+  flex:1 1 180px;min-width:100px;height:31px;padding:5px 9px;
+  color:#172b49;background:#fff;border:1px solid #a9b9ce;
+  border-radius:0;font:12px Tahoma,Arial,sans-serif;
+}
+.bios-list-tools input:focus{outline:1px solid #3269ad!important;outline-offset:1px}
+.bios-list-tools button{
+  min-height:31px!important;padding:4px 10px!important;
+  color:#244a7d!important;background:#f8faff!important;
+  border:1px solid #a9b9ce!important;font:600 11px Tahoma,Arial,sans-serif!important;
+}
+.bios-list-tools button:disabled{opacity:.5}
+.bios-list-tools span{margin-left:auto;color:#60738e;font:10px "Lucida Console",Consolas,monospace}
+.boot-list{
+  background:#fff!important;border:1px solid #c4cfdd!important;
+  min-height:115px!important;
+}
+.boot-entry,.boot-entry:hover:not(:disabled),.boot-entry:focus-visible,.boot-entry.selected{
+  display:flex!important;align-items:center;gap:11px;
+  min-height:53px!important;margin:0!important;padding:8px 11px!important;
+  color:#1b3455!important;background:#fff!important;
+  border:0!important;border-bottom:1px solid #e0e6ee!important;
+  outline:0!important;box-shadow:none!important;border-radius:0!important;
+}
+.boot-entry:hover:not(:disabled){background:#f3f7fc!important}
+.boot-entry.selected{
+  background:#eaf2fc!important;
+  box-shadow:inset 3px 0 #3269ad!important;
+  font-weight:bold!important;
+}
+.boot-entry.selected .boot-entry-index,
+.boot-entry.selected .boot-entry-copy small,
+.boot-entry.selected .boot-entry-state{color:#536b8b!important}
+.boot-entry-copy strong{font-size:12px!important;color:#1b3455!important}
+.boot-entry-copy small{color:#64758d!important}
+.boot-entry-state{color:#536b8b!important}
+.bios-entry-index{color:#68809f!important}
+.bios-actions,.bios-entry-actions{gap:8px!important}
+.bios-actions label,.bios-entry-actions button,.bios-entry-action-button,
+.virtual-hardware-actions button{
+  min-height:32px!important;padding:6px 11px!important;
+  color:#244a7d!important;background:#edf3fa!important;
+  border:1px solid #a9b9ce!important;border-radius:0!important;
+  box-shadow:none!important;font:600 11px Tahoma,Arial,sans-serif!important;
+}
+.bios-actions .bios-add-button,.bios-entry-actions #powerOnVm{
+  background:#24558f!important;color:#fff!important;border-color:#173d6d!important;
+}
+.bios-actions label:hover,.bios-entry-actions button:hover:not(:disabled),
+.bios-entry-action-button:hover:not(:disabled){
+  background:#e2ebf7!important;border-color:#7894b8!important;
+}
+.bios-actions .bios-add-button:hover,.bios-entry-actions #powerOnVm:hover:not(:disabled){
+  background:#24558f!important;
+}
+.virtual-hardware-panel{
+  background:#edf2f8!important;color:#233b5b!important;
+  border:1px solid #c2cede!important;border-radius:0!important;
+}
+.virtual-hardware-heading{color:#1e4778!important;border-bottom:1px solid #c6d2e0!important}
+.virtual-hardware-controls select{
+  background:#fff!important;color:#1b3455!important;border:1px solid #a9b9ce!important;
+}
+.bios-device-note{border-color:#c2cede!important;color:#29496f!important}
+.bios-footer{background:#e6edf7!important;color:#435a78!important;border-top:1px solid #bdcadd!important}
+.bios-footer kbd{background:#fff!important;color:#244a7d!important;border:1px solid #a9b9ce!important}
+.bios-runtime-note{color:#536b87!important}
+#toast.toast{background:#f5f7fb!important;color:#173b70!important;border:1px solid #91a8c4!important;box-shadow:0 4px 14px #00132d24!important}
+.vm-menu-window,.vm-app-window{
+  background:#f5f7fb!important;color:#172b49!important;
+  border:1px solid #9fb0c6!important;box-shadow:0 8px 24px #00132d35!important;
+}
+.vm-menu-window header,.vm-app-title{background:#173b70!important;color:#fff!important}
+.vm-menu-window nav,.vm-app-toolbar{background:#e6edf7!important;border-bottom:1px solid #bdcadd!important}
+.vm-menu-content aside,.vm-menu-content section,.vm-app-files,.vm-app-work{background:#f5f7fb!important;color:#172b49!important}
+.vm-menu-content pre,.vm-menu-content textarea,.vm-app-work textarea,.vm-app-work .vm-app-placeholder{
+  background:#fff!important;color:#172b49!important;border:1px solid #c4cfdd!important;
+}
+.vm-menu-window footer,.vm-app-footer{background:#e6edf7!important;color:#435a78!important}
+.vm-desktop-tools .vm-desktop-icon b{
+  background:#edf2f8!important;color:#24558f!important;
+  border:1px solid #a9b9ce!important;box-shadow:none!important;
+}
+@media(max-width:760px){
+ .bios-tabs{height:36px!important;padding:0 4px!important}
+ .bios-tabs span{padding:0 10px!important}
+ .bios-list-tools{gap:6px}
+ .bios-list-tools span{flex-basis:100%;margin-left:0}
+ .boot-entry{min-height:56px!important}
+}
+
 </style>
 </head>
 <body>
@@ -660,6 +790,7 @@ button:disabled{filter:none!important}
     <div class="bios-workspace">
       <section class="bios-main" aria-labelledby="bootHeading">
         <div class="bios-section-title"><span id="bootHeading">Bootable Operating Systems</span><span class="bios-page" id="osCount">0 boot images</span></div>
+        <div class="bios-list-tools" role="search" aria-label="Filter boot images"><label for="bootSearch">Find image</label><input id="bootSearch" type="search" placeholder="Search by name or file…" autocomplete="off" spellcheck="false"><button type="button" id="clearBootSearch" aria-label="Clear boot image search" disabled>Clear</button><span id="bootSearchCount" aria-live="polite"></span></div>
         <div class="boot-list" id="bootList" role="listbox" aria-label="Operating system images">
           <div class="bios-empty" id="osEmpty"><strong>No operating systems have been added.</strong><span>Add an ISO image or select your OperatingSystems folder to populate this list.</span></div>
         </div>
@@ -4790,13 +4921,21 @@ self.onmessage=async function(ev){try{
     // Fallback for local file contexts without Web Crypto; deterministic, non-cryptographic identity only.
     let hash=2166136261;for(const byte of combined){hash^=byte;hash=Math.imul(hash,16777619);}return "fnv1a-"+(hash>>>0).toString(16).padStart(8,"0");
   }
+  const bootSearch=document.getElementById("bootSearch");
+  const clearBootSearch=document.getElementById("clearBootSearch");
+  const bootSearchCount=document.getElementById("bootSearchCount");
   function renderOperatingSystems(){
     if(!osList)return;
     const records=[...state.operatingSystems].filter(record=>record&&typeof record.id==="string"&&typeof record.name==="string")
       .sort((a,b)=>(Number.isFinite(a.bootOrder)?a.bootOrder:Number.MAX_SAFE_INTEGER)-(Number.isFinite(b.bootOrder)?b.bootOrder:Number.MAX_SAFE_INTEGER)||String(osEntryName(a)).localeCompare(String(osEntryName(b)))||String(a.name).localeCompare(String(b.name)));
+    const query=String(bootSearch?.value||"").trim().toLocaleLowerCase();
+    const visible=records.filter(record=>!query||[osEntryName(record),record.name,record.folder,record.relativePath,record.source].some(value=>String(value||"").toLocaleLowerCase().includes(query)));
     osList.querySelectorAll(".boot-entry").forEach(node=>node.remove());
-    if(osEmpty)osEmpty.hidden=records.length>0;
-    records.forEach((record,index)=>{
+    if(osEmpty){osEmpty.hidden=records.length>0;if(records.length&&visible.length===0){osEmpty.hidden=false;osEmpty.innerHTML='<strong>No matching images.</strong><span>Try a shorter search, or clear the filter to see every boot image.</span>';}}
+    if(bootSearchCount)bootSearchCount.textContent=query?visible.length+" of "+records.length+" shown":records.length?records.length+" available":"";
+    if(clearBootSearch)clearBootSearch.disabled=!query;
+    visible.forEach((record)=>{
+      const index=records.indexOf(record);
       const entry=document.createElement("button");
       entry.type="button";entry.className="boot-entry";entry.setAttribute("role","option");entry.setAttribute("aria-selected",String(record.id===selectedOsId));if(record.id===selectedOsId)entry.classList.add("selected");entry.dataset.isoId=record.id;
       entry.innerHTML='<span class="bios-entry-index">'+String(index+1).padStart(2,"0")+'</span><span class="boot-entry-copy"><strong></strong><small></small></span><span class="boot-entry-state">'+esc((record.imageFormat||"iso").toUpperCase())+' · '+esc(fmtSize(record.size||0))+'</span>';
@@ -5018,6 +5157,17 @@ self.onmessage=async function(ev){try{
     bindPicker(osPicker);
     bindPicker(osFolderPicker);
   }
+  bootSearch?.addEventListener("input",renderOperatingSystems);
+  clearBootSearch?.addEventListener("click",()=>{if(!bootSearch)return;bootSearch.value="";renderOperatingSystems();bootSearch.focus();});
+  document.addEventListener("keydown",event=>{
+    const target=event.target;
+    const editing=target instanceof HTMLElement&&(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+    if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="f"&&!editing){
+      event.preventDefault();bootSearch?.focus();bootSearch?.select();
+    }else if(event.key==="Escape"&&target===bootSearch&&bootSearch.value){
+      event.preventDefault();bootSearch.value="";renderOperatingSystems();
+    }
+  });
   osList.addEventListener("pointermove",event=>{const entry=event.target.closest(".boot-entry");if(entry)selectOsEntry(entry,false);});
   osList.addEventListener("click",event=>{const entry=event.target.closest(".boot-entry");if(!entry)return;selectOsEntry(entry,false);});
   osList.addEventListener("keydown",event=>{

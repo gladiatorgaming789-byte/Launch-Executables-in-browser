@@ -2875,8 +2875,9 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     _readProtectedDescriptor(selector){
       selector&=0xffff;const index=selector&0xfff8;
       if(!index)throw new Error("Null selector cannot identify a descriptor (#GP).");
-      if(selector&4)throw new Error("LDT selectors are not supported (#GP).");
-      if(index+7>this.gdtr.limit)throw new Error("Selector exceeds GDT limit (#GP).");
+      const selectorErrorCode=(selector&0xfffc)|(this.externalEvent?1:0);
+      if(selector&4){const error=new Error("LDT selectors are not supported (#GP).");error.selectorErrorCode=selectorErrorCode;throw error;}
+      if(index+7>this.gdtr.limit){const error=new Error("Selector exceeds GDT limit (#GP).");error.selectorErrorCode=selectorErrorCode;throw error;}
       const address=this.gdtr.base+index;
       if(!Number.isSafeInteger(address)||address<0||address+8>0x100000000)throw new Error("Descriptor lies outside guest memory (#GP).");
       const d=this._readLinearBytes(address,8,"read"),limit=(d[0]|(d[1]<<8)|((d[6]&15)<<16))>>>0;
@@ -2966,6 +2967,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       }
     }
     _exceptionVectorForError(error){
+      if(Number.isInteger(error?.exceptionVector)&&error.exceptionVector>=0&&error.exceptionVector<=31)return error.exceptionVector;
       const message=error?.message||String(error);
       if(message.includes("#TS"))return 10;
       if(message.includes("#NP"))return 11;
@@ -2976,20 +2978,47 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
       if(/Unsupported|Invalid .*?(?:opcode|encoding)|#UD/.test(message))return 6;
       return null;
     }
-    _deliverCpuException(vector,errorCode,returnEip){
+    _isContributoryException(vector){return vector===0||vector===10||vector===11||vector===12||vector===13;}
+    _isDoubleFaultPair(firstVector,secondVector){
+      const first=this._isContributoryException(firstVector)||firstVector===14;
+      const second=this._isContributoryException(secondVector)||secondVector===14;
+      return first&&second;
+    }
+    _exceptionErrorCode(error,vector){
+      if(vector===14&&Number.isInteger(error?.pageFault?.errorCode))return error.pageFault.errorCode>>>0;
+      if(Number.isInteger(error?.selectorErrorCode))return error.selectorErrorCode&0xffff;
+      return [8,10,11,12,13].includes(vector)?0:null;
+    }
+    _deliverCpuException(vector,errorCode,returnEip,depth=0){
       this.registers.EIP=returnEip>>>0;
       try{
         this._deliverProtectedInterrupt(vector,false,errorCode);
-        this.state="ready";this.lastError=null;return {vector,doubleFault:false};
-      }catch(firstError){
-        if(vector===8){this.state="faulted";this.tripleFault=true;this.lastError={message:"Triple fault: double-fault handler could not be delivered.",cause:firstError.message};return null;}
-        this.registers.EIP=returnEip>>>0;
-        try{
-          this._deliverProtectedInterrupt(8,false,0);
-          this.state="ready";this.lastError=null;return {vector:8,doubleFault:true,originalVector:vector};
-        }catch(doubleFaultError){
-          this.state="faulted";this.tripleFault=true;this.lastError={message:"Triple fault: both the original exception and double-fault handler failed.",original:firstError.message,doubleFault:doubleFaultError.message};return null;
+        this.state="ready";this.lastError=null;return {vector,doubleFault:vector===8,originalVector:vector===8?null:undefined};
+      }catch(deliveryError){
+        if(vector===8||depth>=3){
+          this.state="faulted";this.tripleFault=true;
+          this.lastError={message:"Triple fault: exception delivery could not complete.",vector,deliveryError:deliveryError?.message||String(deliveryError)};
+          return null;
         }
+        const nextVector=this._exceptionVectorForError(deliveryError);
+        if(nextVector===null){
+          this.state="faulted";this.tripleFault=true;
+          this.lastError={message:"Triple fault: exception delivery failed with an unclassified CPU fault.",vector,deliveryError:deliveryError?.message||String(deliveryError)};
+          return null;
+        }
+        if(this._isDoubleFaultPair(vector,nextVector)){
+          this.registers.EIP=returnEip>>>0;
+          try{
+            this._deliverProtectedInterrupt(8,false,0);
+            this.state="ready";this.lastError=null;
+            return {vector:8,doubleFault:true,originalVector:vector,deliveryVector:nextVector};
+          }catch(doubleFaultError){
+            this.state="faulted";this.tripleFault=true;
+            this.lastError={message:"Triple fault: double-fault handler could not be delivered.",originalVector:vector,deliveryVector:nextVector,doubleFaultError:doubleFaultError?.message||String(doubleFaultError)};
+            return null;
+          }
+        }
+        return this._deliverCpuException(nextVector,this._exceptionErrorCode(deliveryError,nextVector),returnEip,depth+1);
       }
     }
     _iretProtected32(){
@@ -3469,7 +3498,7 @@ case 0x06:this._push(this.registers.ES);break;
         this.segmentOverride=null;this.addressSizeOverride=false;
         const exceptionVector=this.protectedMode?this._exceptionVectorForError(error):null;
         if(exceptionVector!==null){
-          const exceptionCode=error.pageFault?.errorCode??([8,10,11,12,13].includes(exceptionVector)?0:null);if(error.pageFault)this.controlRegisters.CR2=error.pageFault.linear>>>0;const delivered=this._deliverCpuException(exceptionVector,exceptionCode,startIP);
+          const exceptionCode=this._exceptionErrorCode(error,exceptionVector);if(error.pageFault)this.controlRegisters.CR2=error.pageFault.linear>>>0;const delivered=this._deliverCpuException(exceptionVector,exceptionCode,startIP);
           if(delivered){const trace={cs:startCS,ip:startIP,eip:this.registers.EIP>>>0,opcode:faultOpcode,nextCS:this.registers.CS,nextIP:this.registers.IP,nextEIP:this.registers.EIP>>>0,exception:delivered.vector,doubleFault:!!delivered.doubleFault,halted:false};this.recentInstructions.push(trace);if(this.recentInstructions.length>24)this.recentInstructions.shift();return trace;}
           throw new Error("Virtual CPU "+this.index+" triple fault: "+(this.lastError?.message||error?.message||String(error)));
         }

@@ -3164,6 +3164,37 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     }
     _segmentLinear(name,offset,access="read"){const physical=this._translateLinear(this._linearSegmentAddress(name,offset,access),access);return this.a20Enabled?physical:(physical&~0x100000)>>>0;}
     physical(segment,offset){const linear=this._linearSegmentAddress(segment,offset,"read");return this.a20Enabled?linear:(linear&~0x100000)>>>0;}
+    // x86 general-purpose register accessors. ModR/M register indices use
+    // the architectural encoding order, not object-property order.
+    _get8(index){
+      if(!Number.isInteger(index)||index<0||index>7)throw new RangeError("Invalid 8-bit register index.");
+      const pair=VirtualRealModeCPU.REG16[index&3],value=this.registers[pair]&0xffff;
+      return (index&4)?(value>>>8)&0xff:value&0xff;
+    }
+    _set8(index,value){
+      if(!Number.isInteger(index)||index<0||index>7)throw new RangeError("Invalid 8-bit register index.");
+      const pair=VirtualRealModeCPU.REG16[index&3],old=this.registers[pair]&0xffff,v=value&0xff;
+      this.registers[pair]=(index&4)?((old&0x00ff)|(v<<8)):((old&0xff00)|v);
+    }
+    _get16(index){
+      if(!Number.isInteger(index)||index<0||index>7)throw new RangeError("Invalid 16-bit register index.");
+      return this.registers[VirtualRealModeCPU.REG16[index]]&0xffff;
+    }
+    _set16(index,value){
+      if(!Number.isInteger(index)||index<0||index>7)throw new RangeError("Invalid 16-bit register index.");
+      const name=VirtualRealModeCPU.REG16[index];
+      this.registers[name]=value&0xffff;
+    }
+    _get32(index){
+      if(!Number.isInteger(index)||index<0||index>7)throw new RangeError("Invalid 32-bit register index.");
+      return this.registers[["EAX","ECX","EDX","EBX","ESP","EBP","ESI","EDI"][index]]>>>0;
+    }
+    _set32(index,value){
+      if(!Number.isInteger(index)||index<0||index>7)throw new RangeError("Invalid 32-bit register index.");
+      const name=["EAX","ECX","EDX","EBX","ESP","EBP","ESI","EDI"][index],v=value>>>0;
+      this.registers[name]=v;
+      this.registers[VirtualRealModeCPU.REG16[index]]=v&0xffff;
+    }
     _read8(seg,off){return this.memory.read(this._segmentLinear(seg,off,"read"),1)[0];}
     _write8(seg,off,v){this.memory.write(this._segmentLinear(seg,off,"write"),new Uint8Array([v&255]));}
     _read16(seg,off){return this._read8(seg,off)|(this._read8(seg,this.addressSizeOverride?(off+1)>>>0:(off+1)&0xffff)<<8);}

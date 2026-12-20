@@ -3174,7 +3174,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     _set8(index,value){
       if(!Number.isInteger(index)||index<0||index>7)throw new RangeError("Invalid 8-bit register index.");
       const pair=VirtualRealModeCPU.REG16[index&3],old=this.registers[pair]&0xffff,v=value&0xff;
-      this.registers[pair]=(index&4)?((old&0x00ff)|(v<<8)):((old&0xff00)|v);
+      const next=(index&4)?((old&0x00ff)|(v<<8)):((old&0xff00)|v);this.registers[pair]=next;const wide=["EAX","ECX","EDX","EBX"][index&3];this.registers[wide]=((this.registers[wide]&0xffff0000)|next)>>>0;
     }
     _get16(index){
       if(!Number.isInteger(index)||index<0||index>7)throw new RangeError("Invalid 16-bit register index.");
@@ -3183,7 +3183,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     _set16(index,value){
       if(!Number.isInteger(index)||index<0||index>7)throw new RangeError("Invalid 16-bit register index.");
       const name=VirtualRealModeCPU.REG16[index];
-      this.registers[name]=value&0xffff;
+      const next=value&0xffff;this.registers[name]=next;const wide=["EAX","ECX","EDX","EBX","ESP","EBP","ESI","EDI"][index];this.registers[wide]=((this.registers[wide]&0xffff0000)|next)>>>0;
     }
     _get32(index){
       if(!Number.isInteger(index)||index<0||index>7)throw new RangeError("Invalid 32-bit register index.");

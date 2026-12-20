@@ -2747,7 +2747,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     }
     _pagingEnabled(){return !!((this.controlRegisters.CR0&0x80000000)&&(this.controlRegisters.CR0&1));}
     _physicalBusAddress(address){const value=address>>>0;return this.a20Enabled?value:(value&~0x100000)>>>0;}
-    _pageFault(linear,access,present,reason,reserved=false){const user=this.cpl===3,write=access==="write",code=(present?1:0)|(write?2:0)|(user?4:0)|(reserved?8:0);const error=new Error("Page fault (#PF): "+reason+" at linear address 0x"+(linear>>>0).toString(16)+".");error.pageFault={linear:linear>>>0,errorCode:code,access,reason};throw error;}
+    _pageFault(linear,access,present,reason,reserved=false){const address=linear>>>0,user=this.cpl===3,write=access==="write",instruction=access==="execute",code=(present?1:0)|(write?2:0)|(user?4:0)|(reserved?8:0)|(instruction?16:0);this.controlRegisters.CR2=address;const error=new Error("Page fault (#PF): "+reason+" at linear address 0x"+address.toString(16)+".");error.pageFault={linear:address,errorCode:code,access,reason,present:!!present,reserved:!!reserved,user,instruction};throw error;}
     _readPhysical32(address){try{const b=this.memory.read(this._physicalBusAddress(address),4);return (b[0]|(b[1]<<8)|(b[2]<<16)|(b[3]<<24))>>>0;}catch(error){throw new Error("Page-table physical read failed: "+error.message);}}
     _writePhysical32(address,value){const n=value>>>0;this.memory.write(this._physicalBusAddress(address),new Uint8Array([n&255,(n>>>8)&255,(n>>>16)&255,(n>>>24)&255]));}
     _flushTlb(){if(this.tlb)this.tlb.clear();}
@@ -2778,7 +2778,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
         if((pde>>32n)!==0n)this._pageFault(address,access,true,"reserved physical-address bits set in PAE page-directory entry",true);
         large=!!(pde&0x80n);
         if(large){
-          if(!(this.controlRegisters.CR4&0x10))this._pageFault(address,access,true,"2 MiB page used while CR4.PSE is disabled",true);
+          
           if(pde&0x001fe000n)this._pageFault(address,access,true,"reserved address bits set in 2 MiB page-directory entry",true);
           frame=Number(pde&0x0000000fffe00000n);offsetMask=0x001fffff;key=largeKey;writable=!!(pde&2n);userPage=!!(pde&4n);dirtyAddress=pdeAddress;
         }else{
@@ -2793,8 +2793,8 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
         const entryPdeWritable=!!(pde&2n),entryPdeUser=!!(pde&4n);
         if(!large){writable=entryPdeWritable&&!!(pte&2n);userPage=entryPdeUser&&!!(pte&4n);}
         entry={key,frame:frame>>>0,offsetMask,writable,user:userPage,dirty:false,dirtyAddress,pdeAddress,pteAddress,large,pae:true};
-        this._checkTlbPermissions(entry,address,access);
         try{this._writePhysical64(pdeAddress,pde|0x20n);if(!large)this._writePhysical64(pteAddress,pte|0x20n);}catch(error){this._pageFault(address,access,false,"PAE page-table accessed bit could not be updated");}
+        this._checkTlbPermissions(entry,address,access);
       }else{
         const cr3=this.controlRegisters.CR3>>>0;pdeAddress=(cr3&0xfffff000)+((address>>>22)&0x3ff)*4;
         try{pde=this._readPhysical32(pdeAddress);}catch(error){this._pageFault(address,access,false,"page directory is unavailable");}
@@ -2803,8 +2803,8 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
         if(large){if(!(this.controlRegisters.CR4&0x10))this._pageFault(address,access,true,"4 MiB page used while CR4.PSE is disabled",true);if(pde&0x003fe000)this._pageFault(address,access,true,"reserved address bits set in 4 MiB page-directory entry",true);frame=pde&0xffc00000;offsetMask=0x003fffff;key=largeKey;writable=!!(pde&2);userPage=!!(pde&4);dirtyAddress=pdeAddress;}
         else{pteAddress=(pde&0xfffff000)+((address>>>12)&0x3ff)*4;let pte32;try{pte32=this._readPhysical32(pteAddress);}catch(error){this._pageFault(address,access,false,"page table is unavailable");}if(!(pte32&1))this._pageFault(address,access,false,"page-table entry is not present");frame=pte32&0xfffff000;offsetMask=0xfff;key=smallKey;writable=!!((pde&2)&&(pte32&2));userPage=!!((pde&4)&&(pte32&4));dirtyAddress=pteAddress;pte=BigInt(pte32);}
         entry={key,frame:frame>>>0,offsetMask,writable,user:userPage,dirty:false,dirtyAddress,pdeAddress,pteAddress,large,pae:false};
-        this._checkTlbPermissions(entry,address,access);
         try{this._writePhysical32(pdeAddress,pde|0x20);if(!large)this._writePhysical32(pteAddress,Number(pte)|0x20);}catch(error){this._pageFault(address,access,false,"page-table accessed bit could not be updated");}
+        this._checkTlbPermissions(entry,address,access);
       }
       this._cacheTlbEntry(key,entry);this._markTlbDirty(entry,address,access);
       const physical=this._physicalBusAddress((entry.frame|(address&entry.offsetMask))>>>0);try{this.memory.check(physical,1);}catch(error){this._pageFault(address,access,false,"translated physical address is outside RAM");}return physical;

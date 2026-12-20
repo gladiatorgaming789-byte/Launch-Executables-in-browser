@@ -500,6 +500,148 @@ body,.desktop,#desktop{background:#020b24!important;background-image:none!import
 .vm-menu-overlay{pointer-events:none!important;background:transparent!important}.vm-menu-overlay>.vm-menu-window{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:auto;min-width:320px;min-height:220px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:hidden}
 .vm-app-overlay{pointer-events:none!important;background:transparent!important}.vm-app-overlay>.vm-app-window{pointer-events:auto}
 .window-resize-handle{position:absolute;z-index:30;touch-action:none;background:transparent}.window-resize-handle.resize-n,.window-resize-handle.resize-s{left:8px;right:8px;height:8px;cursor:ns-resize}.window-resize-handle.resize-e,.window-resize-handle.resize-w{top:8px;bottom:8px;width:8px;cursor:ew-resize}.window-resize-handle.resize-n{top:-3px}.window-resize-handle.resize-s{bottom:-3px}.window-resize-handle.resize-e{right:-3px}.window-resize-handle.resize-w{left:-3px}.window-resize-handle.resize-ne,.window-resize-handle.resize-nw,.window-resize-handle.resize-se,.window-resize-handle.resize-sw{width:14px;height:14px}.window-resize-handle.resize-ne{right:-3px;top:-3px;cursor:nesw-resize}.window-resize-handle.resize-nw{left:-3px;top:-3px;cursor:nwse-resize}.window-resize-handle.resize-se{right:-3px;bottom:-3px;cursor:nwse-resize}.window-resize-handle.resize-sw{left:-3px;bottom:-3px;cursor:nesw-resize}.vm-menu-window header,.vm-app-title{cursor:move;touch-action:none;user-select:none}.vm-menu-window header button,.vm-app-title button{cursor:pointer}
+
+/* ===== Refined firmware UI: flat, square, information-dense ===== */
+:root{
+  color-scheme:light;
+  --bg:#071326;
+  --panel:#d8dbe1;
+  --panel2:#cbd0d8;
+  --line:#8792a3;
+  --text:#17243a;
+  --muted:#536176;
+  --blue:#294b79;
+  --cyan:#416b91;
+  --shadow:none;
+}
+html,body{background:#071326!important;color:#17243a}
+body{font-family:Tahoma,Arial,sans-serif!important}
+.desktop,body,.desktop:before{background-image:none!important}
+.desktop{background:#071326!important}
+.desktop:before{display:none!important}
+button,input,select,textarea{font-family:Tahoma,Arial,sans-serif}
+button{
+  border:1px solid #78869a!important;
+  border-radius:0!important;
+  background:#d5d9df!important;
+  color:#17243a!important;
+  box-shadow:none!important;
+  text-shadow:none!important;
+  font-weight:600;
+}
+button:hover:not(:disabled),button:active:not(:disabled){
+  background:#d5d9df!important;
+  border-color:#536b8a!important;
+  filter:none!important;
+}
+button:active:not(:disabled){transform:none!important}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{
+  outline:1px dotted #17243a!important;
+  outline-offset:2px!important;
+}
+button:disabled{filter:none!important}
+.primary,.bios-actions button.primary,.virtual-hardware-actions button.primary{
+  background:#29466e!important;color:#fff!important;border-color:#1c3557!important;
+}
+.primary:hover:not(:disabled),.bios-actions button.primary:hover:not(:disabled),
+.virtual-hardware-actions button.primary:hover:not(:disabled){background:#29466e!important}
+.firmware-screen.bios-shell{
+  background:#d8dbe1!important;color:#17243a!important;
+  border:1px solid #758196!important;outline:0!important;
+  box-shadow:none!important;border-radius:0!important;
+}
+.bios-titlebar,.vm-menu-window header,.vm-app-title{
+  background:#1d3456!important;color:#f3f5f8!important;
+  border:0!important;box-shadow:none!important;
+}
+.bios-tabs{background:#c5cbd4!important;border-bottom:1px solid #7d899a!important}
+.bios-tabs button,.bios-tabs span{
+  background:transparent!important;color:#263a58!important;
+  border:0!important;border-radius:0!important;box-shadow:none!important;
+}
+.bios-tabs .active,.bios-tabs [aria-selected="true"]{
+  background:transparent!important;color:#17243a!important;
+  border:0!important;border-bottom:2px solid #294b79!important;
+  font-weight:bold;
+}
+.bios-workspace,.bios-main,.bios-help,.boot-panel,.system-panel,
+.virtual-hardware-panel,.card,.file-row,.vm-menu-content aside,
+.vm-menu-content section,.vm-app-files,.vm-app-work,.vm-app-status,
+.vm-app-toolbar,.vm-menu-window nav{
+  background:#d8dbe1!important;color:#17243a!important;
+  border-color:#8993a2!important;border-radius:0!important;
+  box-shadow:none!important;
+}
+.bios-section-title,.panel-heading,.virtual-hardware-heading,.section-title{
+  color:#263f62!important;text-shadow:none!important;
+}
+.boot-entry,.boot-entry:hover:not(:disabled),.boot-entry:focus-visible,
+.boot-entry.selected{
+  background:transparent!important;color:#17243a!important;
+  border:1px solid transparent!important;outline:0!important;
+  box-shadow:none!important;
+}
+.boot-entry.selected{border-color:#7e8999!important;font-weight:bold}
+.boot-entry:hover:not(:disabled){border-color:#a0a8b4!important}
+.boot-entry.selected .boot-entry-index,
+.boot-entry.selected .boot-entry-copy small,
+.boot-entry.selected .boot-entry-state{color:#536176!important}
+.boot-icon{background:#c5cbd4!important;color:#29466e!important;border:1px solid #8993a2!important}
+.bios-actions label,.bios-entry-action-button,.bios-entry-actions button,
+.virtual-hardware-actions button,.vm-menu-window button,.vm-app-window button{
+  border-radius:0!important;box-shadow:none!important;text-shadow:none!important;
+}
+.bios-entry-action-button:hover:not(:disabled),.bios-entry-actions button:hover:not(:disabled),
+.vm-menu-window button:hover:not(:disabled),.vm-app-window button:hover:not(:disabled){
+  background:#d5d9df!important;border-color:#536b8a!important;
+}
+.virtual-hardware-panel{background:#d8dbe1!important;border:1px solid #8993a2!important}
+.virtual-hardware-badge,.pill{border-radius:0!important;box-shadow:none!important}
+.virtual-hardware-controls select,.vm-app-work textarea,.vm-menu-content textarea,
+.vm-menu-content pre,.terminal,.terminal pre{
+  border-radius:0!important;box-shadow:none!important;
+}
+.vm-menu-window,.vm-app-window{
+  background:#d8dbe1!important;color:#17243a!important;
+  border:1px solid #69778b!important;border-radius:0!important;
+  box-shadow:0 2px 8px #0005!important;
+}
+.vm-menu-window p,.vm-app-status{background:#cbd0d8!important;color:#26364d!important}
+.vm-menu-content,.vm-app-body{background:#8993a2!important}
+.vm-menu-content pre,.vm-menu-content textarea,.vm-app-work textarea,
+.vm-app-work .vm-app-placeholder{background:#f0f1f3!important;color:#17243a!important}
+.vm-menu-window footer,.vm-app-footer{background:#263f62!important;color:#f3f5f8!important}
+.vm-desktop-tools .vm-desktop-icon{
+  background:transparent!important;color:#e1e7ef!important;
+  border:1px solid transparent!important;box-shadow:none!important;
+}
+.vm-desktop-tools .vm-desktop-icon:hover,
+.vm-desktop-tools .vm-desktop-icon:focus-visible{
+  background:transparent!important;border-color:#8394ad!important;outline:0!important;
+}
+.vm-desktop-tools .vm-desktop-icon b{
+  background:#cbd0d8!important;color:#203958!important;
+  border:1px solid #8993a2!important;box-shadow:none!important;
+}
+.window:not(.maximized),.firmware-screen.bios-shell{
+  border-radius:0!important;box-shadow:0 2px 8px #0005!important;
+}
+.window .titlebar{background:#1d3456!important;color:#f3f5f8!important}
+.window .win-body{background:#d8dbe1!important;color:#17243a!important}
+.window .window-footer{background:#c5cbd4!important;color:#536176!important}
+#toast.toast{background:#d8dbe1!important;color:#17243a!important;border:1px solid #69778b!important;outline:0!important;border-radius:0!important;box-shadow:0 2px 8px #0005!important}
+.runtime-warning{background:#e3e0d5!important;color:#51462c!important;border:1px solid #a99d7e!important;border-radius:0!important}
+.dropzone,.empty{background:#cbd0d8!important;color:#536176!important;border:1px dashed #8993a2!important;border-radius:0!important}
+.pill{background:#cbd0d8!important;color:#263a58!important;border:1px solid #8993a2!important}
+.terminal{background:#101a2a!important;color:#dce4ef!important;border:1px solid #536176!important}
+.terminal-head{background:#1d3456!important;color:#e3e9f1!important}
+.terminal pre{background:#101a2a!important;color:#dce4ef!important}
+.log-heading{color:#a9c8ed!important}.log-label{color:#c4b7dc!important}
+@media(max-width:700px){
+ .firmware-screen.bios-shell{border:0!important;box-shadow:none!important}
+ .vm-app-window,.vm-menu-window{box-shadow:none!important}
+}
+
 </style>
 </head>
 <body>

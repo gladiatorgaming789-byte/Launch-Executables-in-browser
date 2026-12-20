@@ -1,0 +1,21 @@
+import { readFile } from "node:fs/promises";
+import assert from "node:assert/strict";
+const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
+const tag=html.indexOf("<script"),open=html.indexOf(">",tag),close=html.indexOf("</script>",open);
+assert.ok(tag>=0&&open>tag&&close>open,"Application script was not found.");
+const source=html.slice(open+1,close),start=source.indexOf("  class VirtualCompatibilityPolicy{");
+assert.notEqual(start,-1,"Compatibility policy class is missing.");
+const brace=source.indexOf("{",start);let depth=0,quote="",escaped=false,line=false,block=false,end=-1;
+for(let i=brace;i<source.length;i++){const c=source[i],n=source[i+1];if(line){if(c==="\n")line=false;continue;}if(block){if(c==="*"&&n==="/"){block=false;i++;}continue;}if(quote){if(escaped)escaped=false;else if(c==="\\")escaped=true;else if(c===quote)quote="";continue;}if(c==="/"&&n==="/"){line=true;i++;continue;}if(c==="/"&&n==="*"){block=true;i++;continue;}if(c==="'"||c==='"'||c==="`"){quote=c;continue;}if(c==="{")depth++;else if(c==="}"&&--depth===0){end=i+1;break;}}
+assert.ok(end>brace,"Policy class is not closed.");
+const Policy=new Function(source.slice(start,end)+";return VirtualCompatibilityPolicy;")();
+const policy=new Policy(),cpu={},error=Object.assign(new Error("optional feature unavailable"),{compatibilityCategory:"optional-device-feature"}),context={cs:0x1234,ip:0x5678,eip:0x5678,opcode:0x90};
+policy.register("optional-device-feature",()=>({safe:true,resumeAt:0x5679,reason:"Documented optional no-op."}));
+assert.equal(policy.tryRecover(cpu,error,context),null,"Strict mode must never recover.");
+policy.enabled=true;const recovered=policy.tryRecover(cpu,error,context);assert.equal(recovered.resumeAt,0x5679);assert.equal(recovered.cs,0x1234);assert.equal(policy.snapshot().runRecoveryCount,1);
+assert.equal(policy.tryRecover(cpu,new Error("unclassified"),context),null);
+policy.register("unsafe-handler",()=>({safe:false,resumeAt:0x6000}));assert.equal(policy.tryRecover(cpu,Object.assign(new Error("unsafe"),{compatibilityCategory:"unsafe-handler"}),context),null);
+policy.register("throwing-handler",()=>{throw new Error("handler crash");});assert.equal(policy.tryRecover(cpu,Object.assign(new Error("handler"),{compatibilityCategory:"throwing-handler"}),context),null);
+policy.maxRecoveriesPerRun=1;policy.beginRun();assert.ok(policy.tryRecover(cpu,error,context));assert.equal(policy.tryRecover(cpu,error,context),null);
+assert.throws(()=>policy.register("bad category",()=>({})),/Invalid compatibility category/);assert.throws(()=>policy.register("missing-handler",null),/must be a function/);
+console.log("Compatibility tests passed: strict default, allowlisted recovery, unsafe fallback rejection, handler isolation, and recovery limits.");

@@ -49,3 +49,6 @@ jobs:
 
       - name: Run real-mode dword stack regression tests
         run: node scripts/real-mode-stack-tests.mjs
+
+      - name: Run VGA graphics regression tests
+        run: node scripts/vga-tests.mjs

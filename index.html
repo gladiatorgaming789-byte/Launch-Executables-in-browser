@@ -410,6 +410,39 @@ body{background:#000!important;color:#101a30!important;font-family:Tahoma,"MS Sa
 .virtual-hardware-note{margin:9px 0 0;padding-top:7px;border-top:1px solid #a0a4ae;font:10px/1.45 Tahoma,Arial,sans-serif;color:#4a5062}
 @media(max-width:760px){.virtual-hardware-controls{grid-template-columns:1fr}.virtual-hardware-panel{margin-top:12px;padding:10px}}
 
+/* VM diagnostics and guest text display: wrap long lines and keep scrolling
+   inside their own panes so the firmware window never grows off-screen. */
+.vm-boot-log{
+  display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box;
+  white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;
+  max-height:220px;min-height:76px;overflow-y:auto;overflow-x:hidden;
+  scrollbar-gutter:stable;margin:8px 0 0;padding:7px;
+  border:1px solid #9299a8;background:#eef0f3;color:#18213b;
+  font:10px/1.45 "Lucida Console",Consolas,monospace;
+}
+#runtimeVideoOutput{
+  display:block;flex:0 1 320px;min-height:140px;max-height:42vh;
+  width:100%;min-width:0;box-sizing:border-box;margin:7px 0;padding:9px;
+  overflow-y:auto;overflow-x:hidden;white-space:pre-wrap;
+  overflow-wrap:anywhere;word-break:break-word;scrollbar-gutter:stable;
+  border:1px solid #68738a;background:#101827;color:#dce8f5;
+  font:12px/1.4 "Lucida Console",Consolas,monospace;
+}
+#runtimeLog{
+  display:block;flex:0 1 180px;min-height:70px;max-height:24vh;
+  width:100%;min-width:0;box-sizing:border-box;margin:7px 0;padding:7px;
+  overflow-y:auto;overflow-x:hidden;white-space:pre-wrap;
+  overflow-wrap:anywhere;word-break:break-word;scrollbar-gutter:stable;
+  border:1px solid #9299a8;background:#eef0f3;color:#18213b;
+  font:10px/1.4 "Lucida Console",Consolas,monospace;
+}
+.vm-menu-window{min-width:0;min-height:0;overflow:hidden}
+.vm-menu-window>*{min-width:0}
+@media(max-width:650px){
+  #runtimeVideoOutput{max-height:35vh;min-height:110px}
+  #runtimeLog{max-height:22vh}
+  .vm-boot-log{max-height:180px}
+}
 /* ===== BIOS storage action and firmware notification styling ===== */
 /* These controls live on the firmware screen and must not inherit the old
    desktop/Windows theme's generic button appearance. */
@@ -795,7 +828,7 @@ button:disabled{filter:none!important}
         <div class="boot-list" id="bootList" role="listbox" aria-label="Operating system images">
           <div class="bios-empty" id="osEmpty"><strong>No operating systems have been added.</strong><span>Add an ISO image or select your OperatingSystems folder to populate this list.</span></div>
         </div>
-        <div class="bios-actions"><label class="bios-add-button" for="osIsoPicker" role="button" tabindex="0">＋ Add operating system</label><label class="bios-folder-button" for="osFolderPicker" role="button" tabindex="0">▰ Import OperatingSystems folder</label></div><div class="bios-entry-actions" aria-label="Boot entry actions"><button type="button" id="renameOsEntry" disabled>Rename</button><button type="button" id="moveOsEntryUp" disabled>Move up</button><button type="button" id="moveOsEntryDown" disabled>Move down</button></div><div class="bios-entry-actions" aria-label="Virtual machine controls"><button type="button" id="powerOnVm" disabled>Power on selected image</button><button type="button" id="openVmMenu" disabled>VM menu</button><button type="button" id="runVmCpu" disabled>Run guest CPU</button><label class="vm-compatibility-toggle" title="Only explicitly registered safe recovery handlers can resume execution."><input type="checkbox" id="adaptiveCompatibilityMode"> Adaptive Compatibility Mode</label><button type="button" id="resetVm" disabled>Reset VM</button></div><section class="virtual-hardware-panel" id="vmBootPanel" aria-label="Virtual machine boot status"><div class="virtual-hardware-heading"><span>Virtual Machine / BIOS POST</span><span class="virtual-hardware-badge" id="vmBootState">POWERED OFF</span></div><div class="tiny" id="vmBootStatus" aria-live="polite">Select an operating system image and power on the virtual machine.</div><div id="isoReadProgress" style="height:8px;margin-top:7px;border:1px solid #66758a;background:#d5d9df;overflow:hidden" role="progressbar" aria-label="ISO data read" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="isoReadProgressFill" style="height:100%;width:0%;background:#244f88"></div></div><div id="isoReadProgressText" class="tiny" aria-live="off">ISO data read: 0 B / 0 B</div><pre id="vmBootLog" class="tiny" style="white-space:pre-wrap;max-height:130px;overflow:auto;margin:8px 0 0"></pre></section><p id="projectAccessStatus" class="tiny muted" aria-live="polite">Checking project read/write access…</p>
+        <div class="bios-actions"><label class="bios-add-button" for="osIsoPicker" role="button" tabindex="0">＋ Add operating system</label><label class="bios-folder-button" for="osFolderPicker" role="button" tabindex="0">▰ Import OperatingSystems folder</label></div><div class="bios-entry-actions" aria-label="Boot entry actions"><button type="button" id="renameOsEntry" disabled>Rename</button><button type="button" id="moveOsEntryUp" disabled>Move up</button><button type="button" id="moveOsEntryDown" disabled>Move down</button></div><div class="bios-entry-actions" aria-label="Virtual machine controls"><button type="button" id="powerOnVm" disabled>Power on selected image</button><button type="button" id="openVmMenu" disabled>VM menu</button><button type="button" id="runVmCpu" disabled>Run guest CPU</button><label class="vm-compatibility-toggle" title="Only explicitly registered safe recovery handlers can resume execution."><input type="checkbox" id="adaptiveCompatibilityMode"> Adaptive Compatibility Mode</label><button type="button" id="resetVm" disabled>Reset VM</button></div><section class="virtual-hardware-panel" id="vmBootPanel" aria-label="Virtual machine boot status"><div class="virtual-hardware-heading"><span>Virtual Machine / BIOS POST</span><span class="virtual-hardware-badge" id="vmBootState">POWERED OFF</span></div><div class="tiny" id="vmBootStatus" aria-live="polite">Select an operating system image and power on the virtual machine.</div><div id="isoReadProgress" style="height:8px;margin-top:7px;border:1px solid #66758a;background:#d5d9df;overflow:hidden" role="progressbar" aria-label="ISO data read" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="isoReadProgressFill" style="height:100%;width:0%;background:#244f88"></div></div><div id="isoReadProgressText" class="tiny" aria-live="off">ISO data read: 0 B / 0 B</div><pre id="vmBootLog" class="tiny vm-boot-log" aria-label="Virtual machine boot log"></pre></section><p id="projectAccessStatus" class="tiny muted" aria-live="polite">Checking project read/write access…</p>
         <div class="bios-device-note"><span class="bios-device-icon">▣</span><span><b>Boot source</b><small>Locally selected operating system image</small></span><span class="bios-device-value">LOCAL</span></div>
         <section class="virtual-hardware-panel" id="virtualHardwarePanel" aria-labelledby="virtualHardwareHeading">
           <div class="virtual-hardware-heading"><span id="virtualHardwareHeading">Virtual Hardware</span><span class="virtual-hardware-badge" id="hardwareReadyBadge">CONFIGURED</span></div>
@@ -822,7 +855,7 @@ button:disabled{filter:none!important}
     <footer class="bios-footer"><div class="bios-key-help"><span><kbd>↑ ↓</kbd> Select Item</span><span><kbd>ENTER</kbd> Select</span><span><kbd>DEL</kbd> Remove Entry</span><span><kbd>CLICK</kbd> Select</span></div><span class="bios-clock" id="clock"></span></footer>
   </main>
   <div class="vm-desktop-tools" aria-label="Desktop applications"><button class="vm-desktop-icon" id="vmTextIcon" type="button"><b aria-hidden="true">▤</b><span>Text editor</span></button><button class="vm-desktop-icon" id="vmMediaIcon" type="button"><b aria-hidden="true">♫</b><span>Media player</span></button><button class="vm-desktop-icon" id="vmInspectIcon" type="button"><b aria-hidden="true">▦</b><span>ISO inspector</span></button></div>
-  <section id="vmRuntimeOverlay" class="vm-menu-overlay" hidden><div class="vm-menu-window"><header><b>LaunchBox Virtual Machine</b><button id="closeVmRuntime" type="button">Close</button></header><p id="runtimeState">VM BOOTED</p><pre id="runtimeLog"></pre><nav><button id="runtimeRun" type="button">Run CPU</button><button id="runtimeReset" type="button">Reset VM</button><button id="runtimeInspect" type="button">Inspect ISO</button></nav><footer>Virtual machine status and guest execution controls.</footer></div></section><section id="vmMenuOverlay" class="vm-menu-overlay" hidden><div class="vm-menu-window"><header><b>ISO Inspector</b><button id="closeVmMenu" type="button">Close</button></header><nav><button id="vmUp" type="button">Up</button><button id="vmExport" type="button" disabled>Export selected file</button><span hidden><button id="vmAdd"></button><button id="vmNew"></button><button id="vmEdit"></button><button id="vmDelete"></button><button id="vmPlay"></button><textarea id="vmText"></textarea><button id="vmSave"></button><button id="vmCancel"></button><div id="vmEditor"></div><div id="vmPlayer"></div></span></nav><p id="vmMenuStatus">ISO not loaded.</p><div class="vm-menu-content"><aside id="vmFiles"></aside><section><h3 id="vmPath">Select a file</h3><pre id="vmPreview">Choose a file.</pre></section></div><footer>Read-only ISO filesystem inspection. Select a file to preview it, or export it to your device.</footer><input id="vmPicker" type="file" multiple hidden></div></section>
+  <section id="vmRuntimeOverlay" class="vm-menu-overlay" hidden><div class="vm-menu-window"><header><b>LaunchBox Virtual Machine</b><button id="closeVmRuntime" type="button">Close</button></header><p id="runtimeState">VM BOOTED</p><pre id="runtimeVideoOutput" aria-label="Guest text display"></pre><pre id="runtimeLog"></pre><nav><button id="runtimeRun" type="button">Run CPU</button><button id="runtimeReset" type="button">Reset VM</button><button id="runtimeInspect" type="button">Inspect ISO</button></nav><footer>Virtual machine status and guest execution controls.</footer></div></section><section id="vmMenuOverlay" class="vm-menu-overlay" hidden><div class="vm-menu-window"><header><b>ISO Inspector</b><button id="closeVmMenu" type="button">Close</button></header><nav><button id="vmUp" type="button">Up</button><button id="vmExport" type="button" disabled>Export selected file</button><span hidden><button id="vmAdd"></button><button id="vmNew"></button><button id="vmEdit"></button><button id="vmDelete"></button><button id="vmPlay"></button><textarea id="vmText"></textarea><button id="vmSave"></button><button id="vmCancel"></button><div id="vmEditor"></div><div id="vmPlayer"></div></span></nav><p id="vmMenuStatus">ISO not loaded.</p><div class="vm-menu-content"><aside id="vmFiles"></aside><section><h3 id="vmPath">Select a file</h3><pre id="vmPreview">Choose a file.</pre></section></div><footer>Read-only ISO filesystem inspection. Select a file to preview it, or export it to your device.</footer><input id="vmPicker" type="file" multiple hidden></div></section>
   <section id="vmTextApp" class="vm-app-overlay" hidden><div class="vm-app-window" role="dialog" aria-modal="true" aria-label="Text editor"><header class="vm-app-title"><span>Text Editor</span><button type="button" data-close-app="vmTextApp">Close</button></header><nav class="vm-app-toolbar"><button type="button" id="textNew">New</button><button type="button" id="textOpen">Open</button><button type="button" id="textSave" disabled>Save</button><button type="button" id="textSaveAs">Save As</button><input id="textOpenPicker" type="file" accept=".txt,.md,.log,.ini,.cfg,.json,.xml,.html,.css,.js,.csv,.yaml,.yml,.toml" hidden></nav><div class="vm-app-status" id="textStatus">Create a document, then Save As to write a real file to your device.</div><div class="vm-app-body"><section class="vm-app-work"><strong id="textFilename">Untitled</strong><textarea id="textContent" spellcheck="false" placeholder="Start writing a new text file..." disabled></textarea></section></div><footer class="vm-app-footer">Save writes to a file you choose on your device. If direct file saving is unavailable, the browser downloads the text file.</footer></div></section><section id="vmMediaApp" class="vm-app-overlay" hidden><div class="vm-app-window" role="dialog" aria-modal="true" aria-label="Media player"><header class="vm-app-title"><span>Media Player</span><button type="button" data-close-app="vmMediaApp">Close</button></header><div class="vm-app-toolbar"><button type="button" id="mediaImport">Import media</button><button type="button" id="mediaStop">Stop</button><input id="mediaFilePicker" type="file" accept="audio/*,video/*" multiple hidden></div><div class="vm-app-status" id="mediaStatus">Import audio or video files from your device to play them here.</div><div class="vm-app-body"><aside class="vm-app-files" id="mediaFiles"></aside><section class="vm-app-work"><strong id="mediaFilename">No media selected</strong><div class="vm-app-placeholder" id="mediaPlaceholder">Use Import media to choose files from your device.</div><div id="mediaOutput"></div></section></div><footer class="vm-app-footer">Imported files are played locally in this browser. Supported formats depend on browser codecs.</footer></div></section>
   <button class="legacy-start" id="startButton" aria-hidden="true" tabindex="-1"></button>
   <nav class="legacy-task-apps" aria-hidden="true"><button class="task-app" data-open="library"></button><button class="task-app" data-open="compat"></button><button class="task-app" data-open="wasm"></button><button class="task-app" data-open="about"></button><button class="task-app" data-open="console"></button></nav>
@@ -3651,6 +3684,97 @@ case 0x06:this._push(this.registers.ES);break;
       });
       this.note("BIOS: INT 16h keyboard status/read services installed (empty keyboard buffer; browser key input not connected yet).");
     }
+    installVideoServices(){
+      const cpu=this.cpu;
+      this.videoMode=3;this.videoColumns=80;this.videoRows=25;this.videoPage=0;this.videoRow=0;this.videoColumn=0;
+      const finish=(c,carry=false)=>{
+        const ip=c._pop(),cs=c._pop(),flags=c._pop();
+        c.registers.IP=ip;c.registers.CS=cs;c.registers.FLAGS=((flags&~1)|(carry?1:0)|2)&0xffff;
+      };
+      const setAH=(c,value)=>{c.registers.AX=((c.registers.AX&0xff)|((value&0xff)<<8))&0xffff;};
+      const setCursor=(row,column)=>{
+        this.videoRow=Math.max(0,Math.min(this.videoRows-1,row|0));
+        this.videoColumn=Math.max(0,Math.min(this.videoColumns-1,column|0));
+      };
+      const scroll=()=>{
+        const lines=this.output.split("\\n");
+        while(lines.length>this.videoRows)lines.shift();
+        this.output=lines.join("\\n");
+      };
+      const emit=(char)=>{
+        if(char==="\\r"){this.videoColumn=0;return;}
+        if(char==="\\n"){this.videoRow++;this.videoColumn=0;}
+        else if(char==="\\b"){if(this.videoColumn>0)this.videoColumn--;return;}
+        else if(char==="\\t"){this.videoColumn=Math.min(this.videoColumns-1,(this.videoColumn+8)&~7);return;}
+        else{
+          const lines=this.output.split("\\n");
+          while(lines.length<=this.videoRow)lines.push("");
+          let line=lines[this.videoRow];
+          if(line.length<this.videoColumn)line=line.padEnd(this.videoColumn," ");
+          line=line.slice(0,this.videoColumn)+char+line.slice(this.videoColumn+1);
+          lines[this.videoRow]=line;
+          this.output=lines.join("\\n");
+          this.videoColumn++;
+          if(this.videoColumn>=this.videoColumns){this.videoColumn=0;this.videoRow++;}
+        }
+        if(this.videoRow>=this.videoRows){scroll();this.videoRow=this.videoRows-1;}
+        if(this.output.length>6000)this.output=this.output.slice(-6000);
+      };
+      cpu.registerInterrupt(0x10,c=>{
+        const ah=(c.registers.AX>>>8)&255,al=c.registers.AX&255;
+        let handled=true;
+        if(ah===0x00){
+          if(al!==0x00&&al!==0x03&&al!==0x07){handled=false;}
+          else{
+            this.videoMode=al===0x07?7:3;this.videoPage=0;setCursor(0,0);this.output="";
+            // Clear the emulated 80x25 text buffer for color or monochrome text mode.
+            const base=this.videoMode===7?0xb0000:0xb8000;
+            if(base+4000<=this.hw.memory.sizeBytes)this.hw.memory.write(base,new Uint8Array(4000).fill(0));
+          }
+        }else if(ah===0x0f){
+          c.registers.AX=(80<<8)|(this.videoMode&0xff);c.registers.BX&=0xff00;
+        }else if(ah===0x0e){
+          const ch=String.fromCharCode(al);
+          emit(ch);
+          const base=this.videoMode===7?0xb0000:0xb8000,cell=this.videoRow*this.videoColumns+this.videoColumn-1;
+          if(al>=32&&al<=126&&cell>=0&&cell<2000){
+            const address=base+cell*2;
+            if(address+1<this.hw.memory.sizeBytes)this.hw.memory.write(address,new Uint8Array([al,0x07]));
+          }
+        }else if(ah===0x02){
+          if((c.registers.BX&0xff)!==this.videoPage)handled=false;
+          else setCursor((c.registers.DX>>>8)&255,c.registers.DX&255);
+        }else if(ah===0x03){
+          c.registers.DX=((this.videoRow&255)<<8)|(this.videoColumn&255);
+          c.registers.CX=0x0607;
+        }else if(ah===0x06||ah===0x07){
+          // Scroll the requested text window. A zero line count means clear it.
+          const top=(c.registers.CX>>>8)&255,left=c.registers.CX&255,bottom=(c.registers.DX>>>8)&255,right=c.registers.DX&255;
+          if(top>bottom||left>right||bottom>=this.videoRows||right>=this.videoColumns)handled=false;
+          else{
+            const lines=this.output.split("\\n");while(lines.length<this.videoRows)lines.push("");
+            const height=bottom-top+1,count=al||height;
+            for(let n=0;n<height;n++){
+              const source=ah===0x06?n+count:n-count;
+              const target=top+n;
+              if(source>=0&&source<height)lines[target]=lines[top+source]||"";
+              else lines[target]="";
+            }
+            this.output=lines.slice(0,this.videoRows).join("\\n");setCursor(top,left);
+          }
+        }else handled=false;
+        finish(c,!handled);
+        if(handled&&ah!==0x0e)this.note("BIOS INT 10h: AH="+ah.toString(16).padStart(2,"0")+"h handled.");
+        else if(!handled)this.note("BIOS INT 10h: unsupported AH="+ah.toString(16).padStart(2,"0")+"h; transferred through IVT.");
+        if(!handled){
+          // Undo the synthetic IRET and let the guest's own video handler run.
+          c._push(c.registers.FLAGS);c._push(c.registers.CS);c._push(c.registers.IP);
+          const vector=0x10*4,ip=this.hw.memory.read(vector,2),cs=this.hw.memory.read(vector+2,2);
+          c.registers.IP=ip[0]|(ip[1]<<8);c.registers.CS=cs[0]|(cs[1]<<8);
+        }
+      });
+      this.note("BIOS: INT 10h text-video services installed (80x25 text mode, mode query, teletype, cursor and scrolling).");
+    }
     installSystemServices(){
       const cpu=this.cpu;
       const finish=(c,carry,status=0)=>{
@@ -3703,7 +3827,7 @@ case 0x06:this._push(this.registers.ES);break;
     }
     async powerOn(record){
       if(this.state==="booting")throw Error("VM is already booting.");this.hw.bus.unregister("boot-cdrom");this.blockDevice=null;this.disk=null;this.diskStatus=0;this.state="booting";this.log=[];this.output="";this.bootInfo=null;this.isoProgress={phase:"Opening ISO image…",bytesRead:0,totalBytes:0};
-      try{if(!record||record.imageFormat!=="iso")throw Error("Select an ISO image first.");this.note("POST: initializing virtual CPU, RAM and devices.");this.hw.reset();this.cpu=this.hw.realModeCpus[0];const file=await this.getFile(record);this.isoProgress={phase:"Scanning ISO volume descriptors…",bytesRead:0,totalBytes:file.size};this.reportProgress(this.isoProgress.phase,0,file.size);this.note("BIOS: scanning ISO volume descriptors.");const boot=await this.findBootImage(file);const physical=this.cpu.physical(boot.segment,boot.offset);this.hw.memory.write(physical,boot.image);this.cpu.reset();Object.assign(this.cpu.registers,{CS:boot.segment,IP:boot.offset,DS:0,ES:0,SS:0,SP:0x7c00,DX:0x00e0,FLAGS:2});this.cpu.state="ready";this.disk=file;this.blockDevice=new VirtualIsoBlockDevice(file,(phase,bytes)=>this.reportProgress(phase,bytes,file.size));this.hw.bus.register({id:"boot-cdrom",type:"block-storage",model:"El Torito ISO CD-ROM",capacityBytes:file.size,blockSize:2048,blockCount:this.blockDevice.blockCount,status:"ready",device:this.blockDevice});this.installDiskServices();this.installKeyboardServices();this.installSystemServices();this.bootInfo={name:osEntryName(record),fileSize:file.size,catalogLba:boot.catalogLba,imageLba:boot.imageLba,sectorCount:boot.sectorCount,byteLength:boot.byteLength,segment:boot.segment,offset:0,physical};this.state="booted";this.note("POST: complete. Loaded "+boot.byteLength+" bytes at "+boot.segment.toString(16)+":0000.");this.note("Boot image first 32 bytes: "+Array.from(boot.image.slice(0,32),b=>b.toString(16).padStart(2,"0")).join(" ")+".");this.note("BIOS: transferring control to guest boot code (initial DL="+(this.cpu.registers.DX&255).toString(16).padStart(2,"0")+"h, CD-ROM drive E0h).");return this.snapshot();}catch(e){this.state="failed";this.note("BOOT FAILURE: "+(e.message||e));throw e;}
+      try{if(!record||record.imageFormat!=="iso")throw Error("Select an ISO image first.");this.note("POST: initializing virtual CPU, RAM and devices.");this.hw.reset();this.cpu=this.hw.realModeCpus[0];const file=await this.getFile(record);this.isoProgress={phase:"Scanning ISO volume descriptors…",bytesRead:0,totalBytes:file.size};this.reportProgress(this.isoProgress.phase,0,file.size);this.note("BIOS: scanning ISO volume descriptors.");const boot=await this.findBootImage(file);const physical=this.cpu.physical(boot.segment,boot.offset);this.hw.memory.write(physical,boot.image);this.cpu.reset();Object.assign(this.cpu.registers,{CS:boot.segment,IP:boot.offset,DS:0,ES:0,SS:0,SP:0x7c00,DX:0x00e0,FLAGS:2});this.cpu.state="ready";this.disk=file;this.blockDevice=new VirtualIsoBlockDevice(file,(phase,bytes)=>this.reportProgress(phase,bytes,file.size));this.hw.bus.register({id:"boot-cdrom",type:"block-storage",model:"El Torito ISO CD-ROM",capacityBytes:file.size,blockSize:2048,blockCount:this.blockDevice.blockCount,status:"ready",device:this.blockDevice});this.installDiskServices();this.installKeyboardServices();this.installSystemServices();this.installVideoServices();this.bootInfo={name:osEntryName(record),fileSize:file.size,catalogLba:boot.catalogLba,imageLba:boot.imageLba,sectorCount:boot.sectorCount,byteLength:boot.byteLength,segment:boot.segment,offset:0,physical};this.state="booted";this.note("POST: complete. Loaded "+boot.byteLength+" bytes at "+boot.segment.toString(16)+":0000.");this.note("Boot image first 32 bytes: "+Array.from(boot.image.slice(0,32),b=>b.toString(16).padStart(2,"0")).join(" ")+".");this.note("BIOS: transferring control to guest boot code (initial DL="+(this.cpu.registers.DX&255).toString(16).padStart(2,"0")+"h, CD-ROM drive E0h).");return this.snapshot();}catch(e){this.state="failed";this.note("BOOT FAILURE: "+(e.message||e));throw e;}
     }
     async run(budget=50000){if(!["booted","paused"].includes(this.state))throw Error("Power on a boot image first.");if(this.state==="running")throw Error("The virtual CPU is already running.");this.state="running";try{this.cpu.compatibilityPolicy.enabled=!!document.getElementById("adaptiveCompatibilityMode")?.checked;const r=await this.cpu.runAsync({maxInstructions:budget});this.state=r.state==="halted"?"halted":"paused";this.note("CPU "+this.state+" after "+r.executed+" instruction(s), CS:IP "+r.cs.toString(16).padStart(4,"0")+":"+r.ip.toString(16).padStart(4,"0")+". Total retired: "+r.totalInstructions+".");const compatibility=this.cpu.compatibilityPolicy.snapshot();this.note("Adaptive compatibility: "+(compatibility.enabled?"enabled":"disabled")+"; "+compatibility.runRecoveryCount+" safe recovery(s) this run.");const runRecoveries=compatibility.runRecoveryCount?compatibility.recentRecoveries.slice(-compatibility.runRecoveryCount):[];for(const recovery of runRecoveries)this.note("COMPATIBILITY RECOVERY ["+recovery.category+"] at "+recovery.cs.toString(16).padStart(4,"0")+":"+recovery.ip.toString(16).padStart(4,"0")+" → "+recovery.resumeAt.toString(16)+": "+recovery.reason+".");if(r.hotspots?.length)this.note("Execution hotspots this batch: "+r.hotspots.map(x=>x.address+" ("+x.count+" visits)").join(", ")+".");const q=r.registers;this.note("CPU registers: AX="+q.AX.toString(16).padStart(4,"0")+" BX="+q.BX.toString(16).padStart(4,"0")+" CX="+q.CX.toString(16).padStart(4,"0")+" DX="+q.DX.toString(16).padStart(4,"0")+" SI="+q.SI.toString(16).padStart(4,"0")+" DI="+q.DI.toString(16).padStart(4,"0")+" BP="+q.BP.toString(16).padStart(4,"0")+" SP="+q.SP.toString(16).padStart(4,"0")+" FLAGS="+q.FLAGS.toString(16).padStart(4,"0")+".");this.note("Recent instructions: "+(r.recentInstructions||[]).slice(-12).map(x=>x.cs.toString(16).padStart(4,"0")+":"+x.ip.toString(16).padStart(4,"0")+" op="+x.opcode.toString(16).padStart(2,"0")+"→"+x.nextCS.toString(16).padStart(4,"0")+":"+x.nextIP.toString(16).padStart(4,"0")).join(" | ")+".");if(r.recentInterrupts?.length)this.note("Recent software interrupts: "+r.recentInterrupts.slice(-12).map(x=>x.cs.toString(16).padStart(4,"0")+":"+x.ip.toString(16).padStart(4,"0")+" INT "+x.vector.toString(16).padStart(2,"0")+"h").join(" | ")+".");else this.note("No software interrupts executed in this batch.");if(r.recentControlFlow?.length)this.note("Recent control transfers: "+r.recentControlFlow.slice(-12).map(x=>x.cs.toString(16).padStart(4,"0")+":"+x.ip.toString(16).padStart(4,"0")+" op="+x.opcode.toString(16).padStart(2,"0")+"→"+x.nextCS.toString(16).padStart(4,"0")+":"+x.nextIP.toString(16).padStart(4,"0")+(x.interruptVector===null?"":" INT "+x.interruptVector.toString(16).padStart(2,"0")+"h")).join(" | ")+".");else this.note("No control-transfer instructions recorded in this batch.");return r;}catch(error){this.state="failed";this.note("CPU FAULT: "+(error?.message||error));throw error;}}
     snapshot(){return {state:this.state,bootInfo:this.bootInfo,isoProgress:{...this.isoProgress},log:this.log.slice(),output:this.output,cpu:this.cpu.snapshot(),diskAttached:!!this.disk,blockDevice:this.blockDevice?{id:this.blockDevice.id,model:this.blockDevice.model,blockSize:this.blockDevice.blockSize,blockCount:this.blockDevice.blockCount,status:this.blockDevice.status}:null,limitations:["El Torito no-emulation entries only","BIOS INT 13h EDD reset, status, extension check, parameter query and extended reads for CD-ROM drive E0h","BIOS INT 15h A20 enable/query/disable; unsupported optional functions return AH=86h and CF=1 only in Adaptive Compatibility Mode","Keyboard input is not connected to browser input; display BIOS services are not yet connected"]};}
@@ -4974,7 +5098,7 @@ self.onmessage=async function(ev){try{
   let virtualBIOS=new VirtualBIOS(virtualMachineHardware);
   const powerOnVmButton=document.getElementById("powerOnVm"),runVmCpuButton=document.getElementById("runVmCpu"),resetVmButton=document.getElementById("resetVm"),vmBootState=document.getElementById("vmBootState"),vmBootStatus=document.getElementById("vmBootStatus"),vmBootLog=document.getElementById("vmBootLog"),isoReadProgress=document.getElementById("isoReadProgress"),isoReadProgressFill=document.getElementById("isoReadProgressFill"),isoReadProgressText=document.getElementById("isoReadProgressText"),openVmMenuButton=document.getElementById("openVmMenu");
   function renderIsoReadProgress(progress){const total=Math.max(0,Number(progress?.totalBytes)||0),read=Math.max(0,Number(progress?.bytesRead)||0),percent=total?Math.min(100,read/total*100):0;if(isoReadProgress){isoReadProgress.setAttribute("aria-valuenow",percent.toFixed(1));isoReadProgress.setAttribute("aria-valuetext",fmtSize(read)+" of "+fmtSize(total)+" read");}if(isoReadProgressFill)isoReadProgressFill.style.width=percent.toFixed(2)+"%";if(isoReadProgressText)isoReadProgressText.textContent=(progress?.phase||"ISO data read")+": "+fmtSize(read)+" / "+fmtSize(total);}
-  function renderVmBootState(){const x=virtualBIOS.snapshot();renderIsoReadProgress(x.isoProgress);if(vmBootState)vmBootState.textContent=x.state.toUpperCase();if(vmBootStatus)vmBootStatus.textContent=x.bootInfo?"Loaded "+x.bootInfo.name+" · "+x.bootInfo.byteLength.toLocaleString()+" bytes · "+x.cpu.architecture:"Select an ISO to begin POST.";if(vmBootLog)vmBootLog.textContent=x.log.join("\n");if(runVmCpuButton)runVmCpuButton.disabled=!["booted","paused"].includes(x.state);if(openVmMenuButton)openVmMenuButton.disabled=!x.bootInfo;const textIcon=document.getElementById("vmTextIcon"),mediaIcon=document.getElementById("vmMediaIcon");if(textIcon)textIcon.disabled=false;if(mediaIcon)mediaIcon.disabled=false;if(resetVmButton)resetVmButton.disabled=x.state==="powered-off";}
+  function renderVmBootState(){const x=virtualBIOS.snapshot();renderIsoReadProgress(x.isoProgress);if(vmBootState)vmBootState.textContent=x.state.toUpperCase();if(vmBootStatus)vmBootStatus.textContent=x.bootInfo?"Loaded "+x.bootInfo.name+" · "+x.bootInfo.byteLength.toLocaleString()+" bytes · "+x.cpu.architecture:"Select an ISO to begin POST.";if(vmBootLog)vmBootLog.textContent=x.log.join("\n");const videoOutput=document.getElementById("runtimeVideoOutput");if(videoOutput)videoOutput.textContent=x.output||"(Guest text display is empty.)";if(runVmCpuButton)runVmCpuButton.disabled=!["booted","paused"].includes(x.state);if(openVmMenuButton)openVmMenuButton.disabled=!x.bootInfo;const textIcon=document.getElementById("vmTextIcon"),mediaIcon=document.getElementById("vmMediaIcon");if(textIcon)textIcon.disabled=false;if(mediaIcon)mediaIcon.disabled=false;if(resetVmButton)resetVmButton.disabled=x.state==="powered-off";}
   powerOnVmButton?.addEventListener("click",async()=>{const record=state.operatingSystems.find(x=>x.id===selectedOsId);if(!record){toast("Select an operating system image first.");return;}powerOnVmButton.disabled=true;if(vmBootStatus)vmBootStatus.textContent="Running BIOS POST and reading El Torito boot catalog…";try{virtualBIOS=new VirtualBIOS(virtualMachineHardware,progress=>{renderIsoReadProgress(progress);if(vmBootStatus)vmBootStatus.textContent=progress.phase+" · "+fmtSize(progress.bytesRead)+" / "+fmtSize(progress.totalBytes)+" read";});await virtualBIOS.powerOn(record);renderVmBootState();toast("BIOS POST complete; boot image loaded.");document.getElementById("vmRuntimeOverlay").hidden=false;document.getElementById("runtimeState").textContent="VM "+virtualBIOS.snapshot().state.toUpperCase();document.getElementById("runtimeLog").textContent=virtualBIOS.snapshot().log.join("\n");}catch(e){renderVmBootState();if(vmBootStatus)vmBootStatus.textContent="Boot failed: "+(e.message||e);toast("VM boot failed: "+(e.message||e));console.error("[Virtual BIOS]",e);}finally{powerOnVmButton.disabled=false;}});
   document.getElementById("runtimeRun").addEventListener("click",()=>runVmCpuButton?.click());document.getElementById("runtimeInspect").addEventListener("click",()=>openVmMenuButton?.click());document.getElementById("closeVmRuntime").addEventListener("click",()=>document.getElementById("vmRuntimeOverlay").hidden=true);document.getElementById("runtimeReset").addEventListener("click",()=>resetVmButton?.click());
   runVmCpuButton?.addEventListener("click",async()=>{runVmCpuButton.disabled=true;try{await virtualBIOS.run(50000);renderVmBootState();const rt=document.getElementById("vmRuntimeOverlay");if(rt&&!rt.hidden){document.getElementById("runtimeState").textContent="VM "+virtualBIOS.snapshot().state.toUpperCase();document.getElementById("runtimeLog").textContent=virtualBIOS.snapshot().log.join("\n");}}catch(e){renderVmBootState();if(vmBootStatus)vmBootStatus.textContent="Guest CPU fault: "+(e.message||e);toast("Guest CPU fault: "+(e.message||e));console.error("[Virtual CPU]",e);}finally{renderVmBootState();}});

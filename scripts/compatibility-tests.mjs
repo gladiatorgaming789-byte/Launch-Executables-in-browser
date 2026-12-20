@@ -28,7 +28,7 @@ function extractClass(declaration){
     const ch=source[i],next=source[i+1];
     if(inLine){if(ch==="\\n")inLine=false;continue;}
     if(inBlock){if(ch==="*"&&next==="/"){inBlock=false;i++;}continue;}
-    if(q){if(escape)escape=false;else if(ch==="\\\\")escape=true;else if(ch===q)q="";continue;}
+    if(q){if(escape)escape=false;else if(ch==="\\")escape=true;else if(ch===q)q="";continue;}
     if(ch==="/"&&next==="/"){inLine=true;i++;continue;}
     if(ch==="/"&&next==="*"){inBlock=true;i++;continue;}
     if(ch==="'"||ch==='"'||ch==="\`"){q=ch;continue;}

@@ -17,7 +17,24 @@ class FakeMemory{
   read(address,length){if(address<0||address+length>this.sizeBytes)throw new RangeError("out of bounds");return this.bytes.slice(address,address+length);}
   write(address,bytes){if(address<0||address+bytes.length>this.sizeBytes)throw new RangeError("out of bounds");this.bytes.set(bytes,address);}
 }
-const VirtualVGA=new Function("VirtualMemory","return ("+classSource+")")(FakeMemory);
+
+const method=(signature)=>{const start=source.indexOf(signature);assert.ok(start>=0,"Missing CPU I/O method "+signature);const end=source.indexOf("\\n    ",start);assert.ok(end>start,"Could not isolate CPU I/O method "+signature);return source.slice(start,end).trim();};
+const ioMethods=new Function("return ({"+[
+  method("registerIoPort(port,handlers){"),
+  method("_checkIoPrivilege(){"),
+  method("_readIoPort(port,width=1){"),
+  method("_writeIoPort(port,value,width=1){")
+].join(",")+"})")();
+let written=null,readWidth=0;
+const ioCpu=Object.assign({ioPorts:new Map(),protectedMode:false,cpl:0,registers:{FLAGS:2}},ioMethods);
+ioCpu.registerIoPort(0x456,{read:width=>{readWidth=width;return 0x12345678;},write:(value,width)=>{written={value,width};}});
+assert.equal(ioCpu._readIoPort(0x456,4),0x12345678);
+assert.equal(readWidth,4);
+ioCpu._writeIoPort(0x456,0xabcdef01,4);
+assert.deepEqual(written,{value:0xabcdef01,width:4});
+ioCpu.protectedMode=true;ioCpu.cpl=3;ioCpu.registers.FLAGS=0;
+assert.throws(()=>ioCpu._readIoPort(0x456,1),/IOPL privilege check/);
+\nconst VirtualVGA=new Function("VirtualMemory","return ("+classSource+")")(FakeMemory);
 const memory=new FakeMemory();
 const vga=new VirtualVGA(memory);
 assert.equal(vga.mode,3);

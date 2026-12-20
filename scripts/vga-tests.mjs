@@ -80,7 +80,7 @@ assert.equal(rendered.data[(199*320+319)*4+3],255);
 // Mode switching restores the text aperture and renderer.
 vga.setMode(3);
 assert.equal(vga.mode,3);
-vga.writeTextBuffer("HELLO\\nWORLD");
+vga.writeTextBuffer("HELLO\nWORLD");
 assert.equal(memory.read(0xb8000,2)[0],"H".charCodeAt(0));
 assert.equal(memory.read(0xb8000+80*2,2)[0],"W".charCodeAt(0));
 vga.setDac(12,63,0,32);

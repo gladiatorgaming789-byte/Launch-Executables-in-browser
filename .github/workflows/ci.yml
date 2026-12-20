@@ -46,3 +46,6 @@ jobs:
 
       - name: Run real-mode memory regression tests
         run: node scripts/real-mode-memory-tests.mjs
+
+      - name: Run real-mode dword stack regression tests
+        run: node scripts/real-mode-stack-tests.mjs

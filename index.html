@@ -3358,6 +3358,7 @@ self.onmessage=e=>{const d=e.data||{};let guest=null;try{if(d.type==="self-test"
     step(){
       if(this.state==="halted")return {halted:true};if(this.state==="faulted")throw new Error("Real-mode CPU is faulted; reset it before execution.");
       this.state="running";const startCS=this.registers.CS,startIP=this._code32()?this.registers.EIP>>>0:this.registers.IP;
+      const ignoreSnapshot=this.compatibilityPolicy.ignoreAllErrors?{registers:{...this.registers},segmentCache:Object.fromEntries(Object.entries(this.segmentCache).map(([k,v])=>[k,{...v}])),controlRegisters:{...this.controlRegisters},cpl:this.cpl,protectedMode:this.protectedMode,a20Enabled:this.a20Enabled}:null;
       let faultOpcode=0;try{let op=this._fetch8();faultOpcode=op;this.segmentOverride=null;let operand32=this._code32(),repeatPrefix=0;this.addressSizeOverride=this._code32();
         while(true){
           if([0x26,0x2e,0x36,0x3e,0x64,0x65].includes(op)){this.segmentOverride=({0x26:"ES",0x2e:"CS",0x36:"SS",0x3e:"DS",0x64:"FS",0x65:"GS"})[op];op=this._fetch8();continue;}
@@ -3585,6 +3586,7 @@ case 0x06:this._push(this.registers.ES);break;
       }catch(error){
         this.segmentOverride=null;this.addressSizeOverride=false;
         if(this.compatibilityPolicy.ignoreAllErrors){
+          if(ignoreSnapshot){for(const [key,value] of Object.entries(ignoreSnapshot.registers))if(key!=="IP")this.registers[key]=value;this.segmentCache=ignoreSnapshot.segmentCache;this.controlRegisters=ignoreSnapshot.controlRegisters;this.cpl=ignoreSnapshot.cpl;this.protectedMode=ignoreSnapshot.protectedMode;this.a20Enabled=ignoreSnapshot.a20Enabled;}
           const code32=this._code32(),nextIP=code32?(startIP+1)>>>0:(startIP+1)&0xffff;
           this.registers.CS=startCS;if(code32)this.registers.EIP=nextIP;else this.registers.IP=nextIP;
           this.state="ready";this.lastError={cs:startCS,ip:startIP,eip:this.registers.EIP>>>0,message:error?.message||String(error),ignored:true};

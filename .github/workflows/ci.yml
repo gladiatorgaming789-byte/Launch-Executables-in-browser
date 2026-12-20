@@ -43,3 +43,6 @@ jobs:
 
       - name: Run adaptive compatibility regression tests
         run: node scripts/compatibility-tests.mjs
+
+      - name: Run real-mode memory regression tests
+        run: node scripts/real-mode-memory-tests.mjs

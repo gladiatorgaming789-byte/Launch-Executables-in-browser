@@ -2,45 +2,38 @@
 
 ## UI design rules for this branch
 
-These rules define the visual direction for **`feature/ubuntu-linux-runtime`**. They apply to every screen and component added or modified on this branch, including the boot menu, firmware/BIOS setup, console, dialogs, virtual-hardware controls, status panels, and future runtime tools.
+The interface should feel like a **slightly advanced PC firmware / UEFI setup utility**: more structured and refined than a legacy text BIOS, while remaining unmistakably firmware rather than a desktop operating system.
 
 ### Visual direction
 
-The interface must look like a **classic PC firmware setup / BIOS utility**, with practical quality-of-life improvements for mouse and touch input. It must not look like Windows 11 or a modern Windows desktop.
+- Use a restrained, flat palette: dark navy firmware title bars and outer background, cool light-gray work surfaces, darker gray separators, and muted blue for small structural accents.
+- Keep layouts compact, information-dense, and clearly grouped with section headings, aligned labels, concise status text, and consistent spacing.
+- Use square geometry throughout: no rounded corners, pill controls, rounded cards, or decorative shapes.
+- Use flat colors only. Do not use gradients, glossy bevels, glass, blur, translucency, or decorative shadows.
+- Avoid persistent bright selection/highlight fills. Selected items should be identified quietly through typography, a thin border, or a restrained indicator. Hover should not flood controls with a contrasting background.
+- Maintain clear keyboard focus visibility without turning focused or selected controls into large colored highlight blocks.
+- Use compact system typography such as Tahoma and Lucida Console where appropriate. Keep headings restrained and avoid oversized dashboard-style typography.
+- Apply the same visual language to tabs, buttons, inputs, lists, dialogs, notifications, console panels, and virtual-machine utility windows.
+- Preserve usability on touch and narrow screens without changing the firmware visual identity.
+- Keep desktop application icons on the desktop background, not inside the firmware setup window. Their button surfaces remain transparent; only the square icon glyph tile may use a gray surface.
+- All utility windows must remain movable and resizable where supported, and the desktop behind them must not be dimmed.
 
-- Use the existing branch UI as the source of truth. Before changing a component, inspect the current markup, styles, and neighboring controls and follow their established visual language.
-- Prefer compact, information-dense layouts with clear hierarchy, similar to a traditional firmware configuration screen.
-- Use the established restrained firmware palette: light and medium neutral gray surfaces, dark navy/blue text, and the branch's existing blue title bars, highlights, and selection states.
-- Use thin, simple borders and mostly square corners. Panels and controls should have the crisp, beveled/raised or inset treatment already used by the firmware UI where appropriate.
-- Keep typography consistent with the existing firmware interface: compact system/terminal-style fonts such as Tahoma and Lucida Console where the surrounding component uses them. Do not introduce a new typography system casually.
-- Buttons, selects, inputs, tabs, lists, status indicators, and dialogs must look like parts of the same firmware interface. Reuse existing component styles and interaction patterns instead of inventing a separate visual system.
-- Preserve the current layout conventions, spacing, sizing, focus indicators, selected/disabled states, and hover behavior. New controls should fit naturally beside existing controls.
-- Keep the interface usable at narrow viewport sizes. Responsive changes may rearrange or stack controls, but must retain the same firmware visual language.
+### Avoid
 
-### Explicitly prohibited visual direction
-
-Do not introduce Windows 11, Fluent Design, or contemporary desktop styling, including:
-
-- Large rounded cards, pill-shaped buttons, or heavily rounded window corners.
-- Acrylic, Mica, glassmorphism, translucent blur, or floating translucent surfaces.
-- Windows 11-style Start menus, taskbars, settings pages, title bars, or window chrome.
-- Modern dark dashboard cards, oversized spacing, oversized headings, or decorative gradients and shadows.
-- Segoe UI as a blanket replacement for the branch's existing typography.
-- A component that looks like it was copied from a different application or an earlier LaunchBox design.
+- Windows 11 / Fluent Design or conventional desktop taskbar and Start-menu styling.
+- Gradients, rounded corners, pill buttons, glossy bevels, glass effects, blur, translucent cards, and decorative shadows.
+- Large bright selection backgrounds, glowing focus rings, animated highlight effects, or hover fills that obscure the underlying layout.
+- Oversized spacing, oversized headings, decorative dashboard cards, or unnecessary visual ornament.
 
 ### Implementation and review checklist
 
-When adding or updating UI:
+1. Inspect the affected markup and neighboring styles before changing a component.
+2. Reuse the shared flat firmware palette and square control treatment.
+3. Review normal, selected, hovered, focused, disabled, error, and notification states; remove visual highlights that are stronger than the surrounding firmware UI.
+4. Preserve keyboard access and a subtle visible focus indicator.
+5. Verify mobile layout, window dragging, resizing, and non-modal behavior when relevant.
 
-1. Inspect the active branch's existing component and CSS before writing new styles.
-2. Reuse existing classes, tokens, colors, borders, and control patterns whenever possible. Avoid duplicate or competing style systems.
-3. Search the affected markup and styles for leftover Windows 11/Fluent styling and remove it when it conflicts with these rules. Do not preserve old styling merely for backward visual consistency.
-4. Check the complete component—not just its main panel—including nested buttons, inputs, badges, tooltips, menus, dialogs, and error states.
-5. Verify dragging, resizing, focus, keyboard interaction, and responsive behavior where relevant; visual consistency must not break functionality.
-6. Keep shared UI behavior and styling consistent across the BIOS menu, console, and other movable/resizable panels.
-7. If a design decision is unclear, match the closest existing component in this branch rather than introducing a new look.
-
-**Acceptance rule:** a newly added or modified component is not finished if any part of it still reads visually as Windows 11 or Fluent Design. It must blend into the current classic firmware interface.
+**Acceptance rule:** the result should read as a refined firmware setup utility—not a modern desktop OS—and must use flat colors with square corners throughout.
 
 ## Operating-system ISO boot menu
 

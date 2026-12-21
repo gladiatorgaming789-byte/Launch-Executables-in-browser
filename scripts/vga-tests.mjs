@@ -37,7 +37,7 @@ assert.equal(vga.verticalDisplayEnd(),127);assert.equal(vga.height,128,"CRTC ver
 vga.writePort(0x3d4,7);vga.writePort(0x3d5,(vga.crtc[7]&~0x40)|0x40);
 assert.equal(vga.verticalDisplayEnd(),639,"CRTC overflow bit 6 supplies vertical display end bit 9.");
 vga.setMode(18);vga.attr[0x12]=0x05;vga.planes.forEach(p=>p[0]=0xff);
-assert.equal(vga.readPixel(0,0),5,"Attribute plane enable masks planar color bits.");
+assert.deepEqual(vga.color(15),vga.color(5),"Attribute plane enable masks planar color bits before palette lookup.");
 vga.attr[0x12]=0x0f;vga.attr[0x13]=4;vga.planes.forEach(p=>p.fill(0));
 vga.planes[0][0]=0x08;vga.planes[1][0]=0x00;vga.planes[2][0]=0x00;vga.planes[3][0]=0x00;
 vga.dirty=true;vga.renderToCanvas({width:0,height:0,style:{},getContext(){return {createImageData(w,h){return {width:w,height:h,data:new Uint8ClampedArray(w*h*4)};},putImageData(){}};}});

@@ -202,7 +202,7 @@ const canvas={width:0,height:0,style:{},getContext(){return {createImageData(w,h
 assert.equal(vga.renderToCanvas(canvas),true);assert.equal(canvas.width,640);assert.equal(canvas.height,480);
 vga.setMode(3);memory.write(0xb8000,new Uint8Array([65,7]));
 assert.equal(vga.renderToCanvas(canvas),true);assert.equal(canvas.width,640);assert.equal(canvas.height,400);
-vga.setMode(3);vga.timingTicks=0;vga.crtc[0x0c]=0;vga.crtc[0x0d]=0;vga.crtc[0x12]=0x8f;vga.crtc[7]=(vga.crtc[7]&~0x42)|2;vga.updateTextGeometry();
+vga.setMode(3);vga.timingTicks=0;vga.attr[0x13]=0;vga.attr[0x10]&=~8;vga.crtc[0x0c]=0;vga.crtc[0x0d]=0;vga.crtc[0x12]=0x8f;vga.crtc[7]=(vga.crtc[7]&~0x42)|2;vga.updateTextGeometry();
 vga.attrPhase=false;vga.writePort(0x3c0,0x20);
 memory.write(0xb8000,new Uint8Array([65,0x1f]));
 vga.fontData[65*32]=0x80;

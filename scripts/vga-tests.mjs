@@ -215,6 +215,16 @@ assert.deepEqual(Array.from(lastImage.data.slice(0,3)),[255,255,255],"Cursor bli
 vga.crtc[0x0a]=0x20;vga.dirty=true;vga.dirtyRect={x:0,y:0,w:vga.width,h:vga.height};
 vga.renderToCanvas(canvas);
 assert.deepEqual(Array.from(lastImage.data.slice(0,3)),[255,255,255],"Cursor disable bit hides the hardware cursor.");
+vga.setMode(3);vga.timingTicks=0;vga.attr[0x10]|=8;vga.attr[0x13]=0;vga.crtc[0x0a]=0x20;vga.fontData[65*32]=0x80;
+memory.write(0xb8000,new Uint8Array([65,0x8f]));vga.dirty=true;vga.dirtyRect={x:0,y:0,w:vga.width,h:vga.height};
+vga.renderToCanvas(canvas);
+assert.deepEqual(Array.from(lastImage.data.slice(0,3)),[255,255,255],"Text blink attribute displays the glyph during its on phase.");
+vga.advanceTiming(16000);vga.renderToCanvas(canvas);
+assert.deepEqual(Array.from(lastImage.data.slice(0,3)),[0,0,0],"Text blink attribute hides the glyph during its off phase.");
+vga.setMode(18);vga.attr[0x13]=4;vga.attr[0x12]=15;vga.planes.forEach(p=>p.fill(0));vga.planes[0][0]=0x08;
+vga.dirty=true;vga.dirtyRect={x:0,y:0,w:vga.width,h:vga.height};vga.renderToCanvas(canvas);
+assert.deepEqual(Array.from(lastImage.data.slice(0,3)),[0,0,170],"Horizontal pel panning shifts planar pixels into the viewport.");
+
 
 // Exercise CPU port helper methods, including protected-mode IOPL enforcement.
 const method=sig=>{const start=source.indexOf(sig);assert.ok(start>=0,"Missing "+sig);const end=source.indexOf("\n    ",start);assert.ok(end>start,"Could not isolate "+sig);return source.slice(start,end).trim();};

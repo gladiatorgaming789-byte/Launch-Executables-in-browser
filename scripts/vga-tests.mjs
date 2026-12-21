@@ -221,7 +221,7 @@ vga.renderToCanvas(canvas);
 assert.deepEqual(Array.from(lastImage.data.slice(0,3)),[255,255,255],"Text blink attribute displays the glyph during its on phase.");
 vga.advanceTiming(16000);vga.renderToCanvas(canvas);
 assert.deepEqual(Array.from(lastImage.data.slice(0,3)),[0,0,0],"Text blink attribute hides the glyph during its off phase.");
-vga.setMode(18);vga.attr[0x13]=4;vga.attr[0x12]=15;vga.planes.forEach(p=>p.fill(0));vga.planes[0][0]=0x08;
+vga.setMode(18);vga.attr[0x13]=4;vga.attr[0x12]=15;vga.attr[0]=1;vga.attr[0x14]=0;vga.attr[0x10]=0;vga.planes.forEach(p=>p.fill(0));vga.planes[0][0]=0x08;
 vga.dirty=true;vga.dirtyRect={x:0,y:0,w:vga.width,h:vga.height};vga.renderToCanvas(canvas);
 assert.deepEqual(Array.from(lastImage.data.slice(0,3)),[0,0,170],"Horizontal pel panning shifts planar pixels into the viewport.");
 

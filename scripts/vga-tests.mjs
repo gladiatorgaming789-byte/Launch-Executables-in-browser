@@ -224,6 +224,10 @@ assert.deepEqual(Array.from(lastImage.data.slice(0,3)),[0,0,0],"Text blink attri
 vga.setMode(18);vga.attr[0x13]=4;vga.attr[0x12]=15;vga.attr[1]=1;vga.attr[0x14]=0;vga.attr[0x10]=0;vga.planes.forEach(p=>p.fill(0));vga.planes[0][0]=0x08;
 vga.dirty=true;vga.dirtyRect={x:0,y:0,w:vga.width,h:vga.height};vga.renderToCanvas(canvas);
 assert.deepEqual(Array.from(lastImage.data.slice(0,3)),[0,0,170],"Horizontal pel panning shifts planar pixels into the viewport.");
+vga.setMode(19);vga.attr[0x13]=1;vga.attr[0x12]=15;vga.attr[0x10]|=0x40;vga.framebuffer[0]=0;vga.framebuffer[1]=1;
+vga.dirty=true;vga.dirtyRect={x:0,y:0,w:vga.width,h:vga.height};vga.renderToCanvas(canvas);
+assert.deepEqual(Array.from(lastImage.data.slice(0,3)),[0,0,170],"Horizontal pel panning shifts Mode 13h indexed pixels.");
+
 
 
 // Exercise CPU port helper methods, including protected-mode IOPL enforcement.

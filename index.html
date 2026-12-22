@@ -4102,9 +4102,9 @@ case 0x06:this._push(this.registers.ES);break;
           emit(ch);
           if(this.videoMode!==0x13&&this.videoMode!==0x12){this.vga.writeTextBuffer(this.output);const base=this.videoMode===7?0xb0000:0xb8000,cell=rowBefore*this.videoColumns+columnBefore;if(al>=32&&cell>=0&&cell<2000){const address=base+cell*2;if(address+1<this.hw.memory.sizeBytes)this.hw.memory.write(address,new Uint8Array([al,0x07]));}}
         }else if(ah===0x11){
-          const sub=al,count=c.registers.CX&65535,first=c.registers.DX&255,per=(c.registers.BX>>>8)&255;
-          if(sub!==0x10||!count||count>256||!per||per>32||first+count>256)handled=false;
-          else{try{const address=c.physical(c.registers.ES,c.registers.BP),length=count*per;if(address+length>this.hw.memory.sizeBytes)throw new RangeError("Font data exceeds guest RAM.");this.vga.loadFont(this.hw.memory.read(address,length),count,first,per);}catch(error){this.note("VGA font load failed: "+(error?.message||error));handled=false;}}
+          const sub=al,count=c.registers.CX&65535,first=c.registers.DX&255,per=(c.registers.BX>>>8)&255,map=c.registers.BX&255;
+          if(sub!==0x10||!count||count>256||!per||per>32||first+count>256||map>7)handled=false;
+          else{try{const address=c.physical(c.registers.ES,c.registers.BP),length=count*per;if(address+length>this.hw.memory.sizeBytes)throw new RangeError("Font data exceeds guest RAM.");this.vga.loadFont(this.hw.memory.read(address,length),count,first,per,map);}catch(error){this.note("VGA font load failed: "+(error?.message||error));handled=false;}}
         }else if(ah===0x10){
           const sub=al,index=c.registers.BX&255,count=Math.min(c.registers.CX&65535,256);
           try{

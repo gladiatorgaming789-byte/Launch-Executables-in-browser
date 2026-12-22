@@ -209,7 +209,7 @@ assert.throws(()=>vga.loadFont(new Uint8Array(10),4,254,4),/font data/i);
 // Canvas output works for both graphics modes and text mode.
 let lastImage=null;
 const canvas={width:0,height:0,style:{},getContext(){return {createImageData(w,h){return {width:w,height:h,data:new Uint8ClampedArray(w*h*4)};},putImageData(img){lastImage=img;},fillRect(){},fillText(){}};}};
-vga.setMode(3);vga.crtc[0x0a]=0x20;vga.attr[0x10]=0x04;vga.seq[3]=0;vga.fontData[0xc4*32]=0x01;
+vga.setMode(3);vga.crtc[0x0a]=0x20;vga.attr[0x13]=0;vga.attr[0x10]=0x04;vga.seq[3]=0;vga.fontData[0xc4*32]=0x01;
 memory.write(0xb8000,new Uint8Array([0xc4,0x0f]));
 vga.dirty=true;vga.dirtyRect={x:0,y:0,w:vga.width,h:vga.height};vga.renderToCanvas(canvas);
 assert.deepEqual(Array.from(lastImage.data.slice(7*4,7*4+3)),[255,255,255],"Nine-dot line-graphics characters retain their eighth glyph pixel.");

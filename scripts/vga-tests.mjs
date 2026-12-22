@@ -19,6 +19,8 @@ const VirtualVGA=new Function("VirtualMemory","return ("+extractClass("class Vir
 const memory=new VirtualMemory(4);memory.map(0,memory.sizeBytes,"rwx");
 const vga=new VirtualVGA(memory);
 assert.equal(vga.textColumns(),80,"Default text mode exposes 80 columns.");
+assert.equal(vga.characterWidth(),9,"Default VGA text mode uses nine-dot character cells.");
+assert.equal(vga.width,720,"Default 80-column text mode includes the ninth character dot.");
 assert.equal(vga.characterHeight(),16,"Default text mode uses 16 scanlines per character.");
 assert.equal(vga.verticalDisplayEnd(),399,"Default text mode exposes 400 scanlines.");
 assert.equal(vga.readStatus()&1,1,"Display is active at the start of the virtual frame.");
@@ -191,9 +193,17 @@ assert.deepEqual(vga.planes.map(p=>p[0]),[0x6c,0x6c,0x6c,0x6c],"GC memory-map se
 // DAC register component sequencing and programmable font storage.
 vga.writePort(0x3c8,7);assert.equal(vga.readPort(0x3c7),3,"DAC reports write state.");[63,32,16].forEach(x=>vga.writePort(0x3c9,x));
 vga.writePort(0x3c7,7);assert.equal(vga.readPort(0x3c7),0,"DAC reports read state.");assert.deepEqual([vga.readPort(0x3c9),vga.readPort(0x3c9),vga.readPort(0x3c9)],[63,32,16]);
-vga.loadFont(new Uint8Array([0x80,0x40,0x20,0x10]),4,65,1);
-assert.equal(vga.fontData[65*32],0x80);
-assert.equal(vga.fontData[68*32],0x10);
+vga.loadFont(new Uint8Array([0x80,0x40,0x20,0x10]),4,65,1,2);
+assert.equal(vga.fontData[2*8192+65*32],0x80);
+assert.equal(vga.fontData[2*8192+68*32],0x10);
+assert.deepEqual(vga.characterMapSelection(),{a:0,b:0},"Default sequencer font-map selectors address map zero.");
+vga.writePort(0x3c4,3);vga.writePort(0x3c5,0x1b);
+assert.deepEqual(vga.characterMapSelection(),{a:2,b:7},"Sequencer character-map register selects independent A and B font maps.");
+vga.writePort(0x3c4,1);vga.writePort(0x3c5,1);
+assert.equal(vga.characterWidth(),8,"Sequencer clocking mode selects eight-dot character cells.");
+assert.equal(vga.width,640,"Eight-dot mode updates text geometry without changing the CRTC column count.");
+vga.writePort(0x3c5,0);
+assert.equal(vga.characterWidth(),9);
 assert.throws(()=>vga.loadFont(new Uint8Array(10),4,254,4),/font data/i);
 
 // Canvas output works for both graphics modes and text mode.

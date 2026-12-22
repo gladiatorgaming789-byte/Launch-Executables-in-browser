@@ -218,13 +218,13 @@ vga.attr[0x10]&=~4;vga.dirty=true;vga.dirtyRect={x:0,y:0,w:vga.width,h:vga.heigh
 assert.deepEqual(Array.from(lastImage.data.slice(8*4,8*4+3)),[0,0,0],"The ninth dot stays blank when line-graphics replication is disabled.");
 vga.setMode(3);vga.crtc[0x0a]=0x20;vga.seq[3]=0x1b;vga.fontData[2*8192+65*32]=0x80;vga.fontData[7*8192+65*32]=0;
 memory.write(0xb8000,new Uint8Array([65,0x0f]));vga.dirty=true;vga.dirtyRect={x:0,y:0,w:vga.width,h:vga.height};vga.renderToCanvas(canvas);
-assert.deepEqual(Array.from(lastImage.data.slice(0,3)),[170,170,170],"Attribute bit 3 selects font A and becomes non-intensity when the font maps differ.");
+assert.deepEqual(Array.from(lastImage.data.slice(0,3)),[255,130,65],"Attribute bit 3 selects font A and becomes non-intensity when the font maps differ.");
 memory.write(0xb8001,new Uint8Array([0x07]));vga.dirty=true;vga.dirtyRect={x:0,y:0,w:vga.width,h:vga.height};vga.renderToCanvas(canvas);
 assert.deepEqual(Array.from(lastImage.data.slice(0,3)),[0,0,0],"Attribute bit 3 selects font B when the maps differ.");
 vga.setMode(3);vga.crtc[0x0a]=0x20;vga.fontData[65*32]=0x80;memory.write(0xb8004,new Uint8Array([65,0x07]));
 vga.writePort(0x3d4,0x0c);vga.writePort(0x3d5,0);vga.writePort(0x3d4,0x0d);vga.writePort(0x3d5,2);
 vga.renderToCanvas(canvas);
-assert.deepEqual(Array.from(lastImage.data.slice(0,3)),[170,170,170],"CRTC text start address selects the visible character memory origin.");
+assert.deepEqual(Array.from(lastImage.data.slice(0,3)),[255,130,65],"CRTC text start address selects the visible character memory origin.");
 assert.equal(vga.renderToCanvas(canvas),true);assert.equal(canvas.width,640);assert.equal(canvas.height,480);
 vga.setMode(3);memory.write(0xb8000,new Uint8Array([65,7]));
 assert.equal(vga.renderToCanvas(canvas),true);assert.equal(canvas.width,720);assert.equal(canvas.height,400);

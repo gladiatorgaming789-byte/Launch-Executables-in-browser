@@ -225,6 +225,7 @@ vga.setMode(3);vga.crtc[0x0a]=0x20;vga.fontData[65*32]=0x80;memory.write(0xb8004
 vga.writePort(0x3d4,0x0c);vga.writePort(0x3d5,0);vga.writePort(0x3d4,0x0d);vga.writePort(0x3d5,2);
 vga.renderToCanvas(canvas);
 assert.deepEqual(Array.from(lastImage.data.slice(0,3)),[255,130,65],"CRTC text start address selects the visible character memory origin.");
+vga.setMode(18);
 assert.equal(vga.renderToCanvas(canvas),true);assert.equal(canvas.width,640);assert.equal(canvas.height,480);
 vga.setMode(3);memory.write(0xb8000,new Uint8Array([65,7]));
 assert.equal(vga.renderToCanvas(canvas),true);assert.equal(canvas.width,720);assert.equal(canvas.height,400);
